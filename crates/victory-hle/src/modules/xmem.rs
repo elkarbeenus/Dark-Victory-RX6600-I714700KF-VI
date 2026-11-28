@@ -184,6 +184,9 @@ pub extern "system" fn XMemVirtualAlloc(
         LOW_RESERVATIONS.lock().unwrap_or_else(|e| e.into_inner()).push((at as usize, size));
         victory_gpu::port::reserve(at as u64, size as u64);
     }
+    if !at.is_null() && placeholder {
+        victory_gpu::title_placeholder_reserved(at as usize, size);
+    }
     note_protection(asked, kind, flags, at as usize, size);
     at
 }
