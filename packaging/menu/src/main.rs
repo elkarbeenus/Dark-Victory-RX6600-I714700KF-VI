@@ -36,9 +36,13 @@ struct Values {
     hud: bool,
     ambient: f32,
     series_x: bool,
-    buffers_on_card: bool,
+    /// Where the card reads the title's memory: 0 copies, 1 copies on the
+    /// card, 2 in place (play.ps1).
+    memory: usize,
     framegen: bool,
 }
+
+const MEMORY: [&str; 3] = ["copies", "card", "ps1"];
 
 fn on(value: &str) -> bool {
     !value.is_empty() && value != "0"
@@ -53,7 +57,11 @@ impl Values {
             hud: on(get("LEONUESEN_HUD")),
             ambient: (ambient.clamp(0.0, 2.0) * 10.0).round() / 10.0,
             series_x: get("LEONUESEN_CONSOLE") == "series-x",
-            buffers_on_card: get("LEONUESEN_BUFFERS") == "card",
+            memory: match get("LEONUESEN_BUFFERS") {
+                "card" => 1,
+                "ps1" | "pc" => 2,
+                _ => 0,
+            },
             framegen: on(get("LEONUESEN_FRAMEGEN")),
         }
     }
@@ -66,7 +74,7 @@ impl Values {
             ("LEONUESEN_HUD", flag(self.hud)),
             ("VICTORY_AMBIENT", format!("{:.1}", self.ambient)),
             ("LEONUESEN_CONSOLE", if self.series_x { "series-x" } else { "series-s" }.to_owned()),
-            ("LEONUESEN_BUFFERS", if self.buffers_on_card { "card" } else { "pc" }.to_owned()),
+            ("LEONUESEN_BUFFERS", MEMORY[self.memory.min(2)].to_owned()),
             ("LEONUESEN_FRAMEGEN", flag(self.framegen)),
         ]
     }
@@ -182,6 +190,23 @@ fn choice(ui: &mut egui::Ui, second: &mut bool, labels: [&str; 2]) {
     }
 }
 
+/// Several choices side by side; `chosen` is the index of the one chosen.
+fn choices(ui: &mut egui::Ui, chosen: &mut usize, labels: &[&str]) {
+    ui.spacing_mut().item_spacing.x = 4.0;
+    // Right to left: the last first.
+    for (index, label) in labels.iter().enumerate().rev() {
+        let on = *chosen == index;
+        let text = RichText::new(*label).color(if on { INK } else { INK_SOFT });
+        let button = egui::Button::new(text)
+            .fill(if on { BRAND } else { RAISED_HOVER })
+            .stroke(Stroke::new(1.0, if on { BRAND_HOVER } else { LINE_STRONG }))
+            .min_size(egui::vec2(92.0, 30.0));
+        if ui.add(button).clicked() {
+            *chosen = index;
+        }
+    }
+}
+
 /// A row: a title with a line below it on the left, the control on the right.
 fn row(ui: &mut egui::Ui, title: &str, hint: &str, control: impl FnOnce(&mut egui::Ui)) {
     ui.horizontal(|ui| {
@@ -270,11 +295,11 @@ impl eframe::App for Menu {
                         choice(ui, &mut now.series_x, ["Series S", "Series X"]);
                     });
                     ui.separator();
-                    row(ui, "Puffer des Spiels", "PC-Speicher wie play.ps1, Grafikkarte als Versuch", |ui| {
-                        choice(ui, &mut now.buffers_on_card, ["PC-Speicher", "Grafikkarte"]);
+                    row(ui, "Speicher des Spiels", "Kopien = sicher · Grafikkarte = Versuch", |ui| {
+                        choices(ui, &mut now.memory, &["Kopien", "Grafikkarte", "direkt"]);
                     });
                     ui.separator();
-                    row(ui, "Frame-Generierung", "FidelityFX, experimentell", |ui| {
+                    row(ui, "Frame-Generierung", "FidelityFX, experimentell · erst ab ~30 fps sinnvoll, bremst sonst", |ui| {
                         switch(ui, &mut now.framegen);
                     });
                 });
@@ -338,8 +363,8 @@ fn main() -> eframe::Result<()> {
         viewport: egui::ViewportBuilder::default()
             .with_title("Leonuesen – Einstellungen")
             .with_app_id("leonuesen-menu")
-            .with_inner_size([620.0, 640.0])
-            .with_min_inner_size([560.0, 600.0])
+            .with_inner_size([680.0, 660.0])
+            .with_min_inner_size([640.0, 620.0])
             .with_always_on_top(),
         centered: true,
         ..Default::default()

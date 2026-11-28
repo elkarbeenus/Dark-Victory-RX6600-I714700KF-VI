@@ -32,8 +32,10 @@
 #              still 1920x1080), LEONUESEN_HUD=1 (MangoHud's frame-rate overlay,
 #              if installed), LEONUESEN_WARM_ALL=1 (make every pipeline the
 #              title created before the start, not only those drawn with),
-#              LEONUESEN_BUFFERS=pc|card (play.ps1's buffer limits, the default,
-#              or copies of title buffers from 64 KiB on the card)
+#              LEONUESEN_BUFFERS=copies|card|ps1 (where the card reads the
+#              title's memory from: copies taken when a submission is made,
+#              the default; those copies on the card from 64 KiB; or play.ps1's
+#              title memory in place)
 
 set -u
 
@@ -880,16 +882,23 @@ dark_profile() {
 	# fullscreen with LEONUESEN_FULLSCREEN=1.
 	local -a display=(VICTORY_BORDERLESS=0 VICTORY_WINDOW_MAX=1600x900)
 	if [[ -n "${LEONUESEN_FULLSCREEN:-}" ]]; then display=(VICTORY_BORDERLESS=1); fi
-	# Where the title's buffers have their copies. play.ps1 (Windows, an 8 GB
-	# card with 200 MB to spare) keeps those under 4 MiB in the PC's memory,
-	# where every load and store of a shader crosses the bus; under Proton the
-	# first runs left 1 to 2 GB of the card unused and the card waited 300 to
-	# 450 ms a frame. LEONUESEN_BUFFERS=card: those of 64 KiB and more on
-	# the card, up to 1 GB; =pc (default, what reached the game first):
-	# play.ps1's. The F1 menu switches between them.
-	local -a buffers=()
-	case "${LEONUESEN_BUFFERS:-pc}" in
-	card) buffers=(VICTORY_CARD_BUFFERS_MIN_KB=64 VICTORY_CARD_BUFFERS_MB=1024 VICTORY_CARD_SMALL_MB=512) ;;
+	# Where the card reads the title's memory from. play.ps1 (Windows, an
+	# 8 GB card with 200 MB to spare) reads windows of it and buffers under
+	# 4 MiB in place (VICTORY_INPLACE=2), in the PC's memory, together with
+	# late submissions: what a submission run later reads there may already
+	# be the next frame's (inplace.rs: "do not combine 2 with late wait"),
+	# as the intro video showed, a step forward and back again. And every
+	# load of a shader there crosses the bus: under Proton the card stood at
+	# 20 W and low clocks while the frame waited 950 ms for it.
+	#   copies (default): copies made when a submission is made, no memory
+	#                     in place; play.ps1's card limits otherwise.
+	#   card:             the same, and copies from 64 KiB on the card, up to
+	#                     1 GB (512 MB of them under 16 MiB).
+	#   ps1 (or pc):      play.ps1's, as the first builds that reached the game.
+	local -a buffers=(VICTORY_INPLACE=0)
+	case "${LEONUESEN_BUFFERS:-copies}" in
+	card) buffers=(VICTORY_INPLACE=0 VICTORY_CARD_BUFFERS_MIN_KB=64 VICTORY_CARD_BUFFERS_MB=1024 VICTORY_CARD_SMALL_MB=512) ;;
+	ps1 | pc) buffers=() ;;
 	esac
 	local -a all=("${common[@]}" "${display[@]}" "${buffers[@]}")
 	if [[ "$console" == series-s ]]; then all+=("${series_s[@]}"); else all+=("${series_x[@]}"); fi
@@ -906,7 +915,7 @@ dark_profile() {
 		log "display: a window of at most ${VICTORY_WINDOW_MAX:-the screen}, the picture ${VICTORY_DISPLAY_MODE:-1920x1080} (LEONUESEN_FULLSCREEN=1: borderless fullscreen)"
 	fi
 	log "ray tracing: off (VICTORY_BVH_BUILDER=${VICTORY_BVH_BUILDER:-0}; the title's own estimate lights the rooms)"
-	log "buffers: ${LEONUESEN_BUFFERS:-pc} (copies of title buffers from ${VICTORY_CARD_BUFFERS_MIN_KB:-?} KiB on the card, up to ${VICTORY_CARD_BUFFERS_MB:-?} MB; LEONUESEN_BUFFERS=card: from 64 KiB, up to 1 GB; pc: play.ps1's 4 MiB and 768 MB)"
+	log "title memory: ${LEONUESEN_BUFFERS:-copies} (in place: VICTORY_INPLACE=${VICTORY_INPLACE:-0}; copies on the card from ${VICTORY_CARD_BUFFERS_MIN_KB:-?} KiB, up to ${VICTORY_CARD_BUFFERS_MB:-?} MB; LEONUESEN_BUFFERS=copies|card|ps1)"
 	hud
 	if [[ "$console" == series-s ]]; then
 		fidelityfx
@@ -1019,7 +1028,9 @@ menu_apply() {
 			export "$k=$v"
 		fi
 	done
-	log "settings of the F1 menu ($MENU_CONF) applied"
+	local shown=""
+	for k in "${MENU_KEYS[@]}"; do shown+=" $k=${!k:-}"; done
+	log "settings of the F1 menu ($MENU_CONF) applied:$shown"
 }
 
 # Ends the game (the menu's restart and quit): every process of the prefix.
@@ -1080,8 +1091,8 @@ menu_show() {
 			hud "FPS-Anzeige (MangoHud): $(on "$hud" && echo an || echo aus)  [nach Neustart]"
 			ambient "Dunkle Bereiche / dark areas (Lichtschätzung): ${amb:-0.8}  [nach Neustart]"
 			console "Konsolenprofil / console: ${con:-series-s}  [nach Neustart]"
-			buffers "Puffer des Spiels / buffers: $([[ "${buf:-pc}" == card ]] && echo "Grafikkarte (Versuch)" || echo "PC-Speicher (play.ps1)")  [nach Neustart]"
-			framegen "Frame-Generierung (FidelityFX, experimentell): $(on "$fg" && echo an || echo aus)  [nach Neustart]"
+			buffers "Speicher des Spiels / title memory: $(case "${buf:-copies}" in card) echo "Kopien auf der Grafikkarte" ;; ps1 | pc) echo "direkt (play.ps1)" ;; *) echo "Kopien (Standard)" ;; esac)  [nach Neustart]"
+			framegen "Frame-Generierung (FidelityFX, experimentell, erst ab ~30 fps sinnvoll): $(on "$fg" && echo an || echo aus)  [nach Neustart]"
 			restart "Spiel neu starten (übernimmt die Änderungen) / restart the game"
 			quit "Spiel beenden / quit the game"
 			back "Zurück zum Spiel / back to the game"
@@ -1100,7 +1111,10 @@ menu_show() {
 		hud) if on "$hud"; then menu_set LEONUESEN_HUD 0; else menu_set LEONUESEN_HUD 1; fi ;;
 		framegen) if on "$fg"; then menu_set LEONUESEN_FRAMEGEN 0; else menu_set LEONUESEN_FRAMEGEN 1; fi ;;
 		console) if [[ "${con:-series-s}" == series-s ]]; then menu_set LEONUESEN_CONSOLE series-x; else menu_set LEONUESEN_CONSOLE series-s; fi ;;
-		buffers) if [[ "${buf:-pc}" == card ]]; then menu_set LEONUESEN_BUFFERS pc; else menu_set LEONUESEN_BUFFERS card; fi ;;
+		buffers)
+			case "${buf:-copies}" in
+			copies) menu_set LEONUESEN_BUFFERS card ;; card) menu_set LEONUESEN_BUFFERS ps1 ;; *) menu_set LEONUESEN_BUFFERS copies ;;
+			esac ;;
 		ambient)
 			case "${amb:-0.8}" in
 			0.6) menu_set VICTORY_AMBIENT 0.8 ;; 0.8) menu_set VICTORY_AMBIENT 1.0 ;;
@@ -1145,6 +1159,52 @@ menu_watch_stop() {
 	rm -f "$DATA_ROOT/run/keys-$$"
 }
 
+# The processor beside it (cpu_line, every 5 s from gpu_monitor_start): all
+# cores, the wineserver, and the title's busiest threads by name, in percent
+# of one core since the last line. A thread at 100 % is a limit; a
+# wineserver near it means Wine's own bookkeeping.
+declare -A CPU_WAS=()
+cpu_line() {
+	local hz now total=0 idle=0 line f tid name t was busy=() pids server=0
+	hz=$(getconf CLK_TCK 2>/dev/null || echo 100)
+	read -r _ a b c d e f g h _ </proc/stat
+	total=$((a + b + c + d + e + f + g + h)); idle=$((d + e))
+	local all=""
+	if [[ -n "${CPU_WAS[total]:-}" ]] && ((total > CPU_WAS[total])); then
+		all=$((100 - 100 * (idle - CPU_WAS[idle]) / (total - CPU_WAS[total])))
+	fi
+	CPU_WAS[total]=$total; CPU_WAS[idle]=$idle
+	now=$(date +%s%N)
+	local span=$(((now - ${CPU_WAS[now]:-$now}) / 1000000))
+	CPU_WAS[now]=$now
+	((span > 0)) || span=5000
+	# The wineserver(s).
+	local pid
+	for pid in $(grep -lx 'wineserver' /proc/[0-9]*/comm 2>/dev/null | cut -d/ -f3); do
+		read -r -a st <"/proc/$pid/stat" 2>/dev/null || continue
+		t=$((st[13] + st[14])); was=${CPU_WAS[ws$pid]:-$t}; CPU_WAS[ws$pid]=$t
+		server=$((server + (t - was) * 100000 / hz / span))
+	done
+	# The title's threads (the process Wine names victory.exe).
+	pids=$(grep -lx 'victory.exe' /proc/[0-9]*/comm 2>/dev/null | cut -d/ -f3)
+	local rows=()
+	for pid in $pids; do
+		for f in /proc/"$pid"/task/[0-9]*; do
+			tid=${f##*/}
+			# Fields after the name, which may hold spaces.
+			line=$(sed 's/^.*) //' "$f/stat" 2>/dev/null) || continue
+			read -r -a st <<<"$line"
+			t=$((st[11] + st[12])); was=${CPU_WAS[t$tid]:-$t}; CPU_WAS[t$tid]=$t
+			((t > was)) || continue
+			name=$(tr ' ' '_' <"$f/comm" 2>/dev/null)
+			rows+=("$(((t - was) * 100000 / hz / span)) ${name:-?}")
+		done
+	done
+	local top
+	top=$(printf '%s\n' "${rows[@]}" | sort -rn | head -n 6 | awk '$1 > 0 {printf "%s %d %%, ", $2, $1}' | sed 's/, $//')
+	log "cpu: all cores ${all:-?} %, wineserver ${server} %, busiest threads: ${top:-none}"
+}
+
 # What the card does while the title runs, every 5 s in the master log
 # (amdgpu's own counters): busy, memory busy, clocks, link, memory in use,
 # power. A card busy at low clocks or with its link down waits on the bus.
@@ -1170,6 +1230,7 @@ gpu_monitor_start() {
 			[[ -n "$hw" && -r "$hw/power1_average" ]] && watts=$(awk '{printf "%.0f W", $1/1000000}' "$hw/power1_average" 2>/dev/null)
 			[[ -z "$watts" && -n "$hw" && -r "$hw/power1_input" ]] && watts=$(awk '{printf "%.0f W", $1/1000000}' "$hw/power1_input" 2>/dev/null)
 			log "card: busy ${b:-?} %, memory busy ${mb:-?} %, core ${sclk:-?}, memory ${mclk:-?}, PCIe ${pcie:-?}, VRAM ${vram:-?}, GTT ${gtt:-?}${watts:+, $watts}"
+			cpu_line
 		done
 	) &
 	GPU_MONITOR=$!
