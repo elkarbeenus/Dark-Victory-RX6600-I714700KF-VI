@@ -42,6 +42,9 @@ struct Values {
     memory: usize,
     /// The title's own upscaler (the default) or FidelityFX.
     fsr: bool,
+    /// Blocks the title wrote go up whole at every refresh while they rest,
+    /// as before, not by what differs (`VICTORY_REST_DIFF=0`).
+    whole_uploads: bool,
     framegen: bool,
 }
 
@@ -66,6 +69,7 @@ impl Values {
                 _ => 0,
             },
             fsr: get("LEONUESEN_UPSCALER") == "fsr",
+            whole_uploads: get("LEONUESEN_UPLOAD") == "whole",
             framegen: on(get("LEONUESEN_FRAMEGEN")),
         }
     }
@@ -80,6 +84,7 @@ impl Values {
             ("LEONUESEN_CONSOLE", if self.series_x { "series-x" } else { "series-s" }.to_owned()),
             ("LEONUESEN_BUFFERS", MEMORY[self.memory.min(2)].to_owned()),
             ("LEONUESEN_UPSCALER", if self.fsr { "fsr" } else { "game" }.to_owned()),
+            ("LEONUESEN_UPLOAD", if self.whole_uploads { "whole" } else { "diff" }.to_owned()),
             ("LEONUESEN_FRAMEGEN", flag(self.framegen)),
         ]
     }
@@ -309,6 +314,10 @@ impl eframe::App for Menu {
                         choice(ui, &mut now.fsr, ["Spiel", "FSR"]);
                     });
                     ui.separator();
+                    row(ui, "Upload zur Karte", "Änderungen = schneller (neu) · Ganze Blöcke = wie bis test.12, falls Licht oder Geometrie spinnen", |ui| {
+                        choice(ui, &mut now.whole_uploads, ["Änderungen", "Ganze Blöcke"]);
+                    });
+                    ui.separator();
                     row(ui, "Frame-Generierung", "FidelityFX, experimentell · erst ab ~30 fps sinnvoll, bremst sonst", |ui| {
                         switch(ui, &mut now.framegen);
                     });
@@ -387,8 +396,8 @@ fn main() -> eframe::Result<()> {
         viewport: egui::ViewportBuilder::default()
             .with_title("Leonuesen – Einstellungen")
             .with_app_id("leonuesen-menu")
-            .with_inner_size([680.0, 770.0])
-            .with_min_inner_size([640.0, 730.0])
+            .with_inner_size([680.0, 820.0])
+            .with_min_inner_size([640.0, 780.0])
             .with_always_on_top(),
         centered: true,
         ..Default::default()

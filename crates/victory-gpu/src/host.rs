@@ -8537,6 +8537,18 @@ fn split_line(frames: f64) {
         s[2] / 1048576.0,
         s[3],
     );
+    let r: Vec<f64> = crate::shadow::rest_diff_stats().iter().map(|&n| n as f64 / frames).collect();
+    tracing::info!(
+        "blocks that rest after a write fault, taken by copies in the card's memory per frame (VICTORY_REST_DIFF): {:.0} pages of \
+         64 KiB by what differs ({:.1} MB compared, {:.2} MB of it to go up in {:.0} runs), {:.0} whole as the first taking after \
+         their fault; {:.0} other pages taken again whole",
+        r[3],
+        r[0] / 1048576.0,
+        r[1] / 1048576.0,
+        r[2],
+        r[4],
+        r[5],
+    );
     tracing::info!(
         "the pass over the heap's views per frame: {:.1} ms looking at slots, {:.1} their copies' spans and refreshes, {:.1} textures; the \
          first two beside the recording (VICTORY_HEAP_PASS_ASIDE), {:.1} ms waited for at the lists' close",
@@ -10105,10 +10117,16 @@ impl Meter {
                 let [kept, dropped, slots, uploaded] =
                     [0, 1, 2, 3].map(|i| crate::descriptor::host::PAGE_WRITES[i].load(Ordering::Relaxed));
                 tracing::info!(
-                    "writes behind the guards, since the start: {writes} DirectStorage writes into physical pages at addresses the                      title had mapped ({} MB); {guarded} guarded 64 KiB blocks of host copies lay under them ({}); {plain} reads to                      plain addresses finished ({}); {kept} ranges under texture views kept for the texture pass ({dropped} dropped);                      {slots} slots of placed textures held their bytes, {uploaded} of them uploaded before the write ({})                      (VICTORY_PAGE_WRITES: unset or guards opens the guarded blocks, 0 counts only, 1, slots, all)",
+                    "writes behind the guards, since the start: {writes} DirectStorage writes into physical pages at addresses the                      title had mapped ({} MB); {guarded} guarded 64 KiB blocks of host copies lay under them ({}); {plain} reads to                      plain addresses finished ({}); {kept} ranges under texture views kept for the texture pass ({dropped} dropped);                      {slots} slots of placed textures held their bytes, {uploaded} of them uploaded before the write ({})                      (VICTORY_PAGE_WRITES: unset opens the guarded blocks and makes textures due, guards only opens, 0 counts only, 1, slots, all)",
                     bytes >> 20,
                     if mode & 1 != 0 { "opened, taken again" } else { "left as they were" },
-                    if mode & 4 != 0 { "told as well" } else { "counted only" },
+                    if mode & 4 != 0 {
+                        "told as well"
+                    } else if mode & 8 != 0 {
+                        "told to the textures"
+                    } else {
+                        "counted only"
+                    },
                     if mode & 2 != 0 { "made due again" } else { "left as they were" }
                 );
             }

@@ -1761,8 +1761,10 @@ struct Guards {
     /// one opens them all. (A write's range can be huge, `fread`'s, so only
     /// these are looked up.)
     aliased: Blocks,
-    /// Blocks opened by a write fault, and when ([`rest`]).
-    opened: std::collections::HashMap<usize, std::time::Instant, std::hash::BuildHasherDefault<PageHash>>,
+    /// Blocks opened by a write fault: when, and the asking from which on a
+    /// copy's taking of the block is surely later than the fault
+    /// ([`rest`], [`resting_since`]).
+    opened: std::collections::HashMap<usize, (std::time::Instant, u64), std::hash::BuildHasherDefault<PageHash>>,
 }
 
 impl Guards {
@@ -1772,21 +1774,52 @@ impl Guards {
 
     /// Whether `block` is left open for now: the title has just written it.
     fn rests(&self, block: usize, rest: std::time::Duration) -> bool {
-        !rest.is_zero() && self.opened.get(&block).is_some_and(|at| at.elapsed() < rest)
+        !rest.is_zero() && self.opened.get(&block).is_some_and(|(at, _)| at.elapsed() < rest)
     }
 
     /// A write fault opened `block`.
     fn opened(&mut self, block: usize) {
         const MANY: usize = 1 << 13;
         if self.opened.len() >= MANY {
-            self.opened.retain(|_, at| at.elapsed().as_millis() < 50);
+            self.opened.retain(|_, (at, _)| at.elapsed().as_millis() < 50);
             if self.opened.len() >= MANY {
                 self.opened.clear();
             }
         }
         put_count(block).store(0, std::sync::atomic::Ordering::Relaxed);
-        self.opened.insert(block, std::time::Instant::now());
+        // The asking being made may have looked at the block before the
+        // fault, and get its number after it: one more is left to it.
+        let after = ASKED.load(std::sync::atomic::Ordering::Acquire) + 1;
+        self.opened.insert(block, (std::time::Instant::now(), after));
     }
+}
+
+/// Of the 64 KiB blocks `blocks`, each one that rests now ([`rest`]): the
+/// asking after which a copy that took it took it after the write fault
+/// that opened it (see [`Guards::opened`]); `None` for the others. In the
+/// order of `blocks`, under one look at the guards; empty without a rest.
+///
+/// A block that rests is told as written at every asking, written or not:
+/// with `VICTORY_GUARD_REST=50000` (the line's profile) some 50 ms, a dozen
+/// refreshes of the 174 MB heap, each of which copied the block whole and
+/// sent it up (test.12: 152 MB a frame up of that copy, of some 430 blocks
+/// made read-only a frame). A copy that took the block after its fault holds
+/// every byte the title wrote before that taking; what the title wrote since
+/// is what differs from it ([`crate::shadow`]'s rest diff).
+pub(crate) fn resting_since(blocks: &[usize]) -> Vec<Option<u64>> {
+    let rest = rest();
+    if rest.is_zero() || blocks.is_empty() {
+        return Vec::new();
+    }
+    inspect_guards(|g| {
+        if g.opened.is_empty() {
+            return vec![None; blocks.len()];
+        }
+        blocks
+            .iter()
+            .map(|block| g.opened.get(block).filter(|(at, _)| at.elapsed() < rest).map(|&(_, after)| after))
+            .collect()
+    })
 }
 
 static GUARDS: RwLock<Guards> = RwLock::new(Guards {
@@ -2581,23 +2614,34 @@ impl Drop for KernelWrite {
 /// 1, the guarded blocks under it are opened and count as written (host
 /// copies of buffers and textures read through tables take them again);
 /// 2, the placed textures picked by index that lie under it are due again;
-/// 4, both also for reads to plain addresses when they have finished.
-/// Unset or `guards`: bit 1 alone. `0`: nothing, counted only (the default
-/// until run 199). `1`: bits 1 and 2. `slots`: bit 2 alone. `all`:
-/// everything.
+/// 4, both also for reads to plain addresses when they have finished;
+/// 8, for reads to plain addresses the textures alone (bit 2's look).
+/// Unset: bits 1, 2 and 8. `guards`: bit 1 alone (the default up to
+/// test.12). `0`: nothing, counted only (the default until run 199). `1`:
+/// bits 1 and 2. `slots`: bit 2 alone. `all`: everything.
 /// (Bit 1 by default: in every run 10,000 to 50,000 guarded blocks of host
 /// copies lay under such writes and kept the bytes from before; runs 197
 /// and 198 opened them, 9,766 and 10,796 blocks, with nothing worse for
-/// it. Bit 2 makes texture slots due and is the one that flooded the
-/// queue in an earlier form: still asked for by name.)
+/// it.)
+///
+/// Bits 2 and 8 by default since test.13, after fxceless e4245f3c1 (its run
+/// gfx41, the black faces of the opening cutscene): a read makes the placed
+/// textures under it due before it begins ([`writing`]), and the texture
+/// pass uploads them while the read is under way, from memory that does not
+/// hold the bytes yet; nothing looked again once they were there (there: 282
+/// slots of placed textures uploaded before a DirectStorage write into their
+/// pages, left as they were). Only slots uploaded before the bytes landed
+/// are made due again (`HostHeap::texture_slots_page_written`): a slot still
+/// waiting for its first upload takes the bytes that are there by then.
 pub(crate) fn page_writes() -> u8 {
     static MODE: std::sync::OnceLock<u8> = std::sync::OnceLock::new();
     *MODE.get_or_init(|| match std::env::var("VICTORY_PAGE_WRITES").as_deref().map(str::trim) {
         Ok("0") => 0,
         Ok("1") => 3,
         Ok("slots") => 2,
-        Ok("all") => 7,
-        _ => 1,
+        Ok("guards") => 1,
+        Ok("all") => 15,
+        _ => 1 | 2 | 8,
     })
 }
 
@@ -2634,7 +2678,12 @@ pub fn title_memory_written(at: usize, len: usize, pages: bool) {
         WRITTEN[1].fetch_add(len as u64, Relaxed);
     } else {
         WRITTEN[3].fetch_add(1, Relaxed);
+        if mode & (4 | 8) == 0 {
+            return;
+        }
         if mode & 4 == 0 {
+            // (Bit 8 alone: the placed textures under it, not the guards.)
+            crate::descriptor::host::page_written(at, len);
             return;
         }
     }

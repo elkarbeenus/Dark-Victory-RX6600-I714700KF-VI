@@ -2386,6 +2386,54 @@ pub(crate) fn send_stats() -> [u64; 4] {
     [0, 1, 2, 3].map(|i| SEND[i].swap(0, Ordering::Relaxed))
 }
 
+/// Whether a copy in the card's memory takes a block that rests after a
+/// write fault, and that it took since that fault, by the dwords that differ
+/// from what it holds (`VICTORY_REST_DIFF`, on unless `0`).
+///
+/// A block the title opens by a write rests open ([`crate::watch`]'s
+/// `VICTORY_GUARD_REST`, 50 ms in the line's profile) and is told as written
+/// at every asking meanwhile, written or not: a dozen refreshes of the 174 MB
+/// heap copied it whole each time and sent it up. In test.12 that was 152 MB a
+/// frame up of that copy, for some 430 blocks made read-only a frame (28 MB):
+/// 13 ms of the submitting thread filling the upload, the card's copies and
+/// its hashes of the pieces sent.
+///
+/// The first taking after the fault stays whole, as before. A later one,
+/// while the block rests, compares title memory with the CPU's side (what
+/// the card's side was last known to hold) and takes and sends the dwords
+/// that differ. That holds every write of the title's since that taking but
+/// one that wrote a value over the same value: then the card keeps what it
+/// holds, which differs only where a shader wrote it through a view nobody
+/// declared. Sent whole, the block went over such writes at every refresh
+/// of its rest, whether the title had written it again or not.
+fn rest_diff() -> bool {
+    crate::toggled!("VICTORY_REST_DIFF")
+}
+
+/// Since the last frame-rate line, of the rest diff ([`rest_diff`]): bytes
+/// compared, bytes to go up, the runs they are, 64 KiB pages taken that way,
+/// resting pages taken whole (the first taking after their fault), and the
+/// other pages taken again whole.
+static REST_DIFF: [AtomicU64; 6] = [const { AtomicU64::new(0) }; 6];
+
+/// [`REST_DIFF`], taken.
+#[cfg(feature = "diagnostics")]
+pub(crate) fn rest_diff_stats() -> [u64; 6] {
+    [0, 1, 2, 3, 4, 5].map(|i| REST_DIFF[i].swap(0, Ordering::Relaxed))
+}
+
+/// How a run of a refresh is taken into the copy.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Take {
+    /// The copy never held it: whole.
+    New,
+    /// Written since the copy took it: whole.
+    Known,
+    /// Of a block that rests and that the copy took since its fault: the
+    /// dwords that differ ([`rest_diff`]).
+    Differing,
+}
+
 /// Whether what shaders wrote goes into title memory run by run
 /// ([`put_changed`]; on by default, `VICTORY_EXACT_BACK=0` writes the whole
 /// stretch from the first changed byte to the last, as before).
@@ -2955,6 +3003,88 @@ fn by_parts(runs: Vec<(usize, usize, bool)>, pages: &[(usize, u64)], parts: &[u1
         }
     }
     out
+}
+
+/// `runs` (from, to, whether the copy held it before), the parts held before
+/// that lie in `pages` (64 KiB page numbers, in order) taken by what differs
+/// ([`Take::Differing`]), the others as they were.
+fn cut_by_pages(runs: Vec<(usize, usize, bool)>, pages: &[usize]) -> Vec<(usize, usize, Take)> {
+    fn push(out: &mut Vec<(usize, usize, Take)>, from: usize, to: usize, how: Take) {
+        match out.last_mut() {
+            Some((_, end, last)) if *end == from && *last == how => *end = to,
+            _ => out.push((from, to, how)),
+        }
+    }
+    let mut out: Vec<(usize, usize, Take)> = Vec::with_capacity(runs.len() + 2 * pages.len());
+    let mut next = pages.iter().copied().peekable();
+    for (from, to, known) in runs {
+        if !known {
+            push(&mut out, from, to, Take::New);
+            continue;
+        }
+        let mut at = from;
+        while at < to {
+            let page = at / PAGE;
+            let end = ((page + 1) * PAGE).min(to);
+            while next.next_if(|&p| p < page).is_some() {}
+            let how = if next.peek() == Some(&page) { Take::Differing } else { Take::Known };
+            push(&mut out, at, end, how);
+            at = end;
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod rest_diff_tests {
+    use super::{PAGE, Take, cut_by_pages};
+
+    /// Only the parts held before that lie in the pages named are taken by
+    /// what differs; runs never held stay whole, and neighbours of one kind
+    /// stay one run.
+    #[test]
+    fn the_resting_pages_of_runs_held_before_are_taken_by_what_differs() {
+        let p = |n: usize| n * PAGE;
+        let runs = vec![(p(1), p(4), true), (p(4), p(5), false), (p(6) + 4096, p(8) - 4096, true)];
+        let cut = cut_by_pages(runs, &[2, 4, 7, 9]);
+        assert_eq!(
+            cut,
+            [
+                (p(1), p(2), Take::Known),
+                (p(2), p(3), Take::Differing),
+                (p(3), p(4), Take::Known),
+                (p(4), p(5), Take::New),
+                (p(6) + 4096, p(7), Take::Known),
+                (p(7), p(8) - 4096, Take::Differing),
+            ]
+        );
+        assert_eq!(cut_by_pages(vec![(p(1), p(3), true)], &[]), [(p(1), p(3), Take::Known)]);
+        assert_eq!(cut_by_pages(vec![(p(1), p(3), true)], &[1, 2]), [(p(1), p(3), Take::Differing)]);
+    }
+
+    /// A resting block the copy took since its fault: only the dwords the
+    /// title changed are taken and go up; a page with nothing changed sends
+    /// nothing.
+    #[test]
+    fn a_resting_block_sends_only_what_the_title_changed() {
+        let room = vec![3u8; 3 * PAGE];
+        let title = (room.as_ptr() as usize).next_multiple_of(PAGE);
+        let mut side = vec![3u8; PAGE];
+        let copy = super::Shadow::unbacked(title as u64, side.as_mut_ptr(), side.len() as u64, true);
+        // SAFETY: in `room`.
+        unsafe {
+            ((title + 100) as *mut u8).write_volatile(9);
+            ((title + 40_000) as *mut u32).write_volatile(0x1234_5678);
+        }
+        assert_eq!(copy.take_differing(title, title + PAGE), PAGE);
+        let mut dirty = copy.take_dirty();
+        dirty.sort_unstable();
+        assert_eq!(super::joined(dirty), [(100, 104), (40_000, 40_004)]);
+        assert_eq!(side[100], 9);
+        assert_eq!(&side[40_000..40_004], &0x1234_5678u32.to_ne_bytes());
+        assert_eq!(copy.take_differing(title, title + PAGE), PAGE);
+        assert!(copy.take_dirty().is_empty(), "nothing changed since");
+    }
 }
 
 #[cfg(test)]
@@ -4393,6 +4523,7 @@ impl Shadow {
             runs.push(span(first, end, known));
         }
         let runs = by_parts(runs, &again_at, &crate::watch::parts_written(&again_at));
+        let runs = self.rest_runs(runs, &again_at);
         let bytes = self.take_all(runs);
         if crate::watch::light() {
             // All of the range is in the copy as of this asking.
@@ -4408,7 +4539,7 @@ impl Shadow {
     /// [`Shadow::take`] of `runs` (from, to, known), on several threads if
     /// they are long: the big heap's copy has some 4 MB of them in each of
     /// 14 refreshes a frame, on one thread while the others had nothing.
-    fn take_all(&self, runs: Vec<(usize, usize, bool)>) -> usize {
+    fn take_all(&self, runs: Vec<(usize, usize, Take)>) -> usize {
         const LONG: usize = 1 << 20;
         const PART: usize = 256 << 10;
         let bytes = runs.iter().map(|r| r.1 - r.0).sum();
@@ -4516,13 +4647,109 @@ impl Shadow {
         to - from
     }
 
+    /// The runs of a refresh (from, to, whether the copy held it before) as
+    /// they are taken: those of blocks that rest and that this copy took
+    /// since their fault by what differs ([`rest_diff`]). `pages`: the pages
+    /// taken before and written since, with the asking each was taken at, in
+    /// order.
+    fn rest_runs(&self, runs: Vec<(usize, usize, bool)>, pages: &[(usize, u64)]) -> Vec<(usize, usize, Take)> {
+        let plain = |runs: Vec<(usize, usize, bool)>| -> Vec<(usize, usize, Take)> {
+            runs.into_iter().map(|(a, b, known)| (a, b, if known { Take::Known } else { Take::New })).collect()
+        };
+        if pages.is_empty()
+            || self.card.is_none()
+            || self.place.is_some()
+            || self.changes_only.load(Ordering::Relaxed)
+            || send_changed()
+            || !rest_diff()
+            || crate::host::upcheck::on()
+        {
+            return plain(runs);
+        }
+        // (A page is a block of the guards': both 64 KiB.)
+        let blocks: Vec<usize> = pages.iter().map(|&(page, _)| page).collect();
+        let since = crate::watch::resting_since(&blocks);
+        if since.is_empty() {
+            return plain(runs);
+        }
+        let mut differing = Vec::new();
+        let (mut first, mut others) = (0u64, 0u64);
+        for (&(page, taken), after) in pages.iter().zip(&since) {
+            match after {
+                Some(after) if taken > *after => differing.push(page),
+                Some(_) => first += 1,
+                None => others += 1,
+            }
+        }
+        REST_DIFF[3].fetch_add(differing.len() as u64, Ordering::Relaxed);
+        REST_DIFF[4].fetch_add(first, Ordering::Relaxed);
+        REST_DIFF[5].fetch_add(others, Ordering::Relaxed);
+        if differing.is_empty() {
+            return plain(runs);
+        }
+        cut_by_pages(runs, &differing)
+    }
+
+    /// Takes title memory `[from, to)` (cut to the buffer) into the copy by
+    /// the dwords that differ from what it holds, and notes those to go up
+    /// ([`rest_diff`]).
+    fn take_differing(&self, from: usize, to: usize) -> usize {
+        thread_local! {
+            /// A page of title memory, as read, and the runs found in it.
+            static TITLE: std::cell::RefCell<(Vec<u8>, Vec<(usize, usize)>)> =
+                const { std::cell::RefCell::new((Vec::new(), Vec::new())) };
+        }
+        let (start, end) = (self.start as usize, (self.start + self.len) as usize);
+        let (from, to) = (from.max(start), to.min(end));
+        if from >= to {
+            return 0;
+        }
+        let (mut sent, mut count) = (0u64, 0u64);
+        TITLE.with_borrow_mut(|(title, runs)| {
+            title.resize(PAGE, 0);
+            let mut at = from;
+            while at < to {
+                let n = (PAGE - at % PAGE).min(to - at);
+                let title = &mut title[..n];
+                // (Pages that are not there read as zeros.)
+                crate::host::copy_mapped(title.as_mut_ptr(), at as *const u8, n, false);
+                // SAFETY: inside the mapping of the copy's CPU side, which
+                // nothing else writes there: no shader's range holds it, and
+                // the parts of a refresh lie apart.
+                let held = unsafe { std::slice::from_raw_parts_mut(self.data.add(at - start), n) };
+                runs.clear();
+                word_runs(at, title, held, runs);
+                if let (Some(&(lo, _)), Some(&(last, last_len))) = (runs.first(), runs.last()) {
+                    for &(a, len) in runs.iter() {
+                        held[a..a + len].copy_from_slice(&title[a..a + len]);
+                        sent += len as u64;
+                    }
+                    count += runs.len() as u64;
+                    // After the bytes are in: a snapshot taken meanwhile is
+                    // not current.
+                    self.changed(at - start + lo, at - start + last + last_len);
+                    self.card_changed_runs(runs.iter().map(|&(a, len)| (at - start + a, at - start + a + len)));
+                }
+                at += n;
+            }
+        });
+        REST_DIFF[0].fetch_add((to - from) as u64, Ordering::Relaxed);
+        REST_DIFF[1].fetch_add(sent, Ordering::Relaxed);
+        REST_DIFF[2].fetch_add(count, Ordering::Relaxed);
+        to - from
+    }
+
     /// Copies title memory `[from, to)` (inside the buffer) into the copy;
     /// `known`: the copy held it before ([`send_changed`]).
-    fn take(&self, from: usize, to: usize, known: bool) -> usize {
+    fn take(&self, from: usize, to: usize, how: Take) -> usize {
         thread_local! {
             /// A page of title memory, as read.
             static TITLE: std::cell::RefCell<Vec<u8>> = const { std::cell::RefCell::new(Vec::new()) };
         }
+        if how == Take::Differing {
+            return self.take_differing(from, to);
+        }
+        let known = how == Take::Known;
         let Some(card) = self.card.as_ref().filter(|_| self.changes_only.load(Ordering::Relaxed) || send_changed()) else {
             if known && self.card.is_some() && self.landing.load(Ordering::Acquire) && land_echo() && !crate::host::upcheck::on() {
                 return self.take_landed(from, to);

@@ -319,7 +319,7 @@ RUN_PROTON=""
 # The settings the F1 menu changes (menu.conf). One the environment set at
 # the start wins until the menu restarts the game.
 MENU_CONF="$CONFIG_DIR/menu.conf"
-MENU_KEYS=(LEONUESEN_FULLSCREEN LEONUESEN_HUD LEONUESEN_CONSOLE LEONUESEN_FRAMEGEN VICTORY_AMBIENT LEONUESEN_BUFFERS LEONUESEN_UPSCALER)
+MENU_KEYS=(LEONUESEN_FULLSCREEN LEONUESEN_HUD LEONUESEN_CONSOLE LEONUESEN_FRAMEGEN VICTORY_AMBIENT LEONUESEN_BUFFERS LEONUESEN_UPSCALER LEONUESEN_UPLOAD)
 MENU_FROM_ENV=" "
 for _k in "${MENU_KEYS[@]}"; do [[ -n "${!_k:-}" ]] && MENU_FROM_ENV+="$_k "; done
 unset _k
@@ -938,6 +938,15 @@ dark_profile() {
 	log "ray tracing: off (VICTORY_BVH_BUILDER=${VICTORY_BVH_BUILDER:-0}; the title's own estimate lights the rooms)"
 	log "title memory: ${LEONUESEN_BUFFERS:-card} (in place: VICTORY_INPLACE=${VICTORY_INPLACE:-0}; copies on the card from ${VICTORY_CARD_BUFFERS_MIN_KB:-?} KiB, up to ${VICTORY_CARD_BUFFERS_MB:-?} MB; LEONUESEN_BUFFERS=copies|card|ps1); present copy as a flight: ${VICTORY_ASYNC_PRESENT_COPY:-?} (LEONUESEN_ASYNC_PRESENT=1: play.ps1's)"
 	hud
+	# Blocks the title wrote that rest open after their write fault
+	# (VICTORY_GUARD_REST above) go up by what differs once a copy took them
+	# since the fault (VICTORY_REST_DIFF, test.13: in test.12 they went up
+	# whole at every refresh, 152 MB a frame of the 174 MB heap);
+	# LEONUESEN_UPLOAD=whole: whole, as before.
+	if [[ "${LEONUESEN_UPLOAD:-diff}" == whole ]]; then
+		export VICTORY_REST_DIFF="${VICTORY_REST_DIFF:-0}"
+	fi
+	log "uploads to the card: ${LEONUESEN_UPLOAD:-diff} (diff: resting blocks by what differs; LEONUESEN_UPLOAD=whole: whole, as up to test.12)"
 	if [[ "$console" == series-s ]]; then
 		fidelityfx
 		if [[ -n "${VICTORY_FFX_DIR:-}" ]]; then
