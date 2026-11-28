@@ -8,6 +8,10 @@
 //! here, over the scene's own texels; the interface over it is left as it
 //! is. The Series S profile's scene is upscaled by the title, and a window
 //! smaller than the picture scales it down again: soft.
+//!
+//! On top, the frame rate and the frame time (`VICTORY_FPS=1`, also while the
+//! title runs, [`crate::live`]): white figures on a dark box in the upper
+//! left corner, in a font of 3x5 dots drawn by the same pass.
 
 use windows::Win32::Graphics::Direct3D::Fxc::D3DCompile;
 use windows::Win32::Graphics::Direct3D::ID3DBlob;
@@ -18,7 +22,7 @@ use windows::core::{PCSTR, s};
 use crate::host::Host;
 
 const SOURCE: &str = r#"
-#define RS "DescriptorTable(SRV(t0, numDescriptors=2), visibility=SHADER_VISIBILITY_PIXEL), RootConstants(num32BitConstants=1, b0, visibility=SHADER_VISIBILITY_PIXEL), StaticSampler(s0, filter=FILTER_MIN_MAG_MIP_LINEAR, addressU=TEXTURE_ADDRESS_CLAMP, addressV=TEXTURE_ADDRESS_CLAMP)"
+#define RS "DescriptorTable(SRV(t0, numDescriptors=2), visibility=SHADER_VISIBILITY_PIXEL), RootConstants(num32BitConstants=4, b0, visibility=SHADER_VISIBILITY_PIXEL), StaticSampler(s0, filter=FILTER_MIN_MAG_MIP_LINEAR, addressU=TEXTURE_ADDRESS_CLAMP, addressV=TEXTURE_ADDRESS_CLAMP)"
 Texture2D<float4> scene : register(t0);
 Texture2D<float4> over : register(t1);
 SamplerState smooth_ : register(s0);
@@ -30,7 +34,45 @@ V vs(uint id : SV_VertexID) {
     v.at = float4(v.uv * float2(2, -2) + float2(-1, 1), 0, 1);
     return v;
 }
-cbuffer Look : register(b0) { float sharp; };
+cbuffer Look : register(b0) { float sharp; float fps; float frame_ms; uint show; };
+// Figures and a few letters of 3x5 dots, a bit a dot from the top left,
+// row by row: 0-9, F, P, S, M, the point and the space.
+static const uint GLYPHS[16] = {
+    31599, 29850, 29671, 31207, 18925, 31183, 31695, 18727,
+    31727, 31215, 4815, 5103, 31183, 23421, 8192, 0
+};
+// The character at column `col` of line `line`: "FPS" and the frame rate,
+// "MS" and the frame time, each with one decimal.
+uint glyph_at(uint row, uint col) {
+    if (col < 4) {
+        if (row == 0) return col == 0 ? 10 : col == 1 ? 11 : col == 2 ? 12 : 15;
+        return col == 0 ? 13 : col == 1 ? 12 : 15;
+    }
+    float v = row == 0 ? fps : frame_ms;
+    uint n = uint(clamp(v, 0.0, 999.9) * 10.0 + 0.5);
+    uint h = (n / 1000) % 10, t = (n / 100) % 10, o = (n / 10) % 10, d = n % 10;
+    if (col == 4) return h == 0 ? 15 : h;
+    if (col == 5) return (h == 0 && t == 0) ? 15 : t;
+    if (col == 6) return o;
+    if (col == 7) return 14;
+    return d;
+}
+// The numbers over the picture at pixel `at`: a dark box, white dots.
+float3 numbers(float2 at, float3 c) {
+    if (show == 0) return c;
+    const float DOT = 4.0, CELL_W = 16.0, LINE_H = 28.0;
+    float2 lo = float2(14.0, 14.0), hi = float2(14.0 + 9.0 * CELL_W + 16.0, 14.0 + 2.0 * LINE_H + 10.0);
+    if (any(at < lo) || any(at >= hi)) return c;
+    c *= 0.3;
+    float2 p = at - float2(22.0, 20.0);
+    if (p.x < 0.0 || p.y < 0.0) return c;
+    uint row = uint(p.y / LINE_H), col = uint(p.x / CELL_W);
+    if (row > 1 || col > 8) return c;
+    uint fx = uint(fmod(p.x, CELL_W) / DOT), fy = uint(fmod(p.y, LINE_H) / DOT);
+    if (fx > 2 || fy > 4) return c;
+    bool lit = ((GLYPHS[glyph_at(row, col)] >> (fy * 3 + fx)) & 1u) != 0u;
+    return lit ? float3(1.0, 1.0, 1.0) : c;
+}
 // The scene at `uv`, sharpened by `sharp`: each of the four neighbours a texel
 // away is weighed against the middle, less where they span much of the range
 // already (after AMD FidelityFX CAS).
@@ -54,7 +96,7 @@ float3 scene_at(float2 uv) {
 float4 ps(V v) : SV_Target {
     float3 s = scene_at(v.uv);
     float4 o = over.SampleLevel(smooth_, v.uv, 0);
-    return float4(saturate(o.rgb + s * (1 - saturate(o.a))), 1);
+    return float4(numbers(v.at.xy, saturate(o.rgb + s * (1 - saturate(o.a)))), 1);
 }
 [RootSignature(RS)]
 float4 ps_plane(V v) : SV_Target {
@@ -87,6 +129,40 @@ pub(crate) fn sharpness() -> f32 {
         sharp
     });
     crate::live::value("VICTORY_SHARPEN").map_or(start, |v| v.clamp(0.0, 1.0))
+}
+
+/// Whether the frame rate is shown over the picture (`VICTORY_FPS=1`;
+/// [`crate::live`] while the title runs).
+fn numbers_shown() -> bool {
+    static START: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    let start = *START.get_or_init(|| crate::switch::on("VICTORY_FPS"));
+    crate::live::value("VICTORY_FPS").map_or(start, |v| v >= 0.5)
+}
+
+/// Frames presented through the compositor, half a second at a time: the
+/// window's start, its frames, and the last rate and frame time.
+struct Rate {
+    began: Option<std::time::Instant>,
+    frames: u32,
+    shown: (f32, f32),
+}
+
+static RATE: std::sync::Mutex<Rate> = std::sync::Mutex::new(Rate { began: None, frames: 0, shown: (0.0, 0.0) });
+
+/// A frame is presented: the frame rate and frame time to show.
+fn rate() -> (f32, f32) {
+    let now = std::time::Instant::now();
+    let mut r = RATE.lock().unwrap_or_else(|e| e.into_inner());
+    let began = *r.began.get_or_insert(now);
+    r.frames += 1;
+    let took = now.duration_since(began).as_secs_f32();
+    if took >= 0.5 {
+        let frames = r.frames.saturating_sub(1).max(1) as f32;
+        r.shown = (frames / took, took * 1000.0 / frames);
+        r.began = Some(now);
+        r.frames = 1;
+    }
+    r.shown
 }
 
 fn compile(entry: PCSTR, target: PCSTR) -> windows::core::Result<ID3DBlob> {
@@ -225,7 +301,9 @@ impl Composer {
             list.SetGraphicsRootSignature(&self.root);
             list.SetPipelineState(&self.pso);
             list.SetGraphicsRootDescriptorTable(0, gpu);
-            list.SetGraphicsRoot32BitConstant(1, sharpness().to_bits(), 0);
+            let (fps, frame_ms) = rate();
+            let look = [sharpness().to_bits(), fps.to_bits(), frame_ms.to_bits(), u32::from(numbers_shown())];
+            list.SetGraphicsRoot32BitConstants(1, 4, look.as_ptr().cast(), 0);
             list.IASetPrimitiveTopology(
                 windows::Win32::Graphics::Direct3D::D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST,
             );
@@ -264,6 +342,22 @@ pub(crate) fn view(d: &D3D12_RESOURCE_DESC) -> Option<DXGI_FORMAT> {
         90 => Some(DXGI_FORMAT_B8G8R8A8_UNORM),
         10 | 11 | 13 | 24 | 26 | 28 | 29 | 31 | 67 | 87 | 91 => Some(d.Format),
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod compile_tests {
+    use super::compile;
+    use windows::core::s;
+
+    /// The compositor's programs compile with the system's compiler: a
+    /// program that does not is found here, not by a run that shows the
+    /// scene without its interface.
+    #[test]
+    fn the_programs_compile() {
+        for (entry, target) in [(s!("vs"), s!("vs_5_1")), (s!("ps"), s!("ps_5_1")), (s!("ps_plane"), s!("ps_5_1"))] {
+            assert!(compile(entry, target).is_ok(), "a compositor program must compile");
+        }
     }
 }
 

@@ -37,7 +37,9 @@
 #              the bundled view-tree one), LEONUESEN_FULLSCREEN=1 (borderless
 #              fullscreen; default: a window of at most 1600x900, the picture
 #              still 1920x1080), LEONUESEN_HUD=1 (MangoHud's frame-rate overlay,
-#              if installed), LEONUESEN_WARM_ALL=1 (make every pipeline the
+#              if installed), VICTORY_FPS=1 (the layer's own frame rate and
+#              frame time over the picture; F1 switches it while the game
+#              runs), LEONUESEN_WARM_ALL=1 (make every pipeline the
 #              title created before the start, not only those drawn with),
 #              LEONUESEN_BUFFERS=card|copies|ps1 (where the card reads the
 #              title's memory from: copies taken when a submission is made,
@@ -336,10 +338,10 @@ RUN_PROTON=""
 # The settings the F1 menu changes (menu.conf). One the environment set at
 # the start wins until the menu restarts the game.
 MENU_CONF="$CONFIG_DIR/menu.conf"
-MENU_KEYS=(LEONUESEN_FULLSCREEN LEONUESEN_HUD LEONUESEN_CONSOLE LEONUESEN_FRAMEGEN VICTORY_AMBIENT LEONUESEN_BUFFERS LEONUESEN_UPSCALER LEONUESEN_UPLOAD VICTORY_SHARPEN VICTORY_AMBIENT_REFLECT)
+MENU_KEYS=(LEONUESEN_FULLSCREEN LEONUESEN_CONSOLE LEONUESEN_FRAMEGEN VICTORY_AMBIENT LEONUESEN_BUFFERS LEONUESEN_UPSCALER LEONUESEN_UPLOAD VICTORY_SHARPEN VICTORY_AMBIENT_REFLECT VICTORY_FPS)
 # Of those, the ones the running game takes from live.conf (the layer looks
 # at VICTORY_LIVE_FILE twice a second): no restart for them.
-LIVE_KEYS=(VICTORY_AMBIENT VICTORY_SHARPEN VICTORY_AMBIENT_REFLECT)
+LIVE_KEYS=(VICTORY_AMBIENT VICTORY_SHARPEN VICTORY_AMBIENT_REFLECT VICTORY_FPS)
 LIVE_CONF="$CONFIG_DIR/live.conf"
 MENU_FROM_ENV=" "
 for _k in "${MENU_KEYS[@]}"; do [[ -n "${!_k:-}" ]] && MENU_FROM_ENV+="$_k "; done
@@ -979,9 +981,13 @@ dark_profile() {
 	#                     frame of copies the card could look through itself
 	#                     (the layer's own hint: VICTORY_CARD_BUFFERS_MIN_MB=1).
 	#   card (default):   the same, and copies from 64 KiB on the card, up to
-	#                     1 GB (512 MB of them under 16 MiB).
+	#                     1.25 GB (640 MB of them under 16 MiB). Up to test.14
+	#                     1 GB and 512 MB: the copies stood at 957 MB of it
+	#                     with 1.3 GB of the card's budget unused, and 11 MB a
+	#                     frame of copies in the PC's memory that shaders
+	#                     write were snapshotted by the CPU.
 	#   ps1 (or pc):      play.ps1's, as the first builds that reached the game.
-	local -a buffers=(VICTORY_INPLACE=0 VICTORY_CARD_BUFFERS_MIN_KB=64 VICTORY_CARD_BUFFERS_MB=1024 VICTORY_CARD_SMALL_MB=512)
+	local -a buffers=(VICTORY_INPLACE=0 VICTORY_CARD_BUFFERS_MIN_KB=64 VICTORY_CARD_BUFFERS_MB=1280 VICTORY_CARD_SMALL_MB=640)
 	case "${LEONUESEN_BUFFERS:-card}" in
 	copies) buffers=(VICTORY_INPLACE=0) ;;
 	ps1 | pc) buffers=() ;;
@@ -1119,6 +1125,9 @@ menu_value() {
 	local key="$1" line value="${!1:-}"
 	if [[ -f "$MENU_CONF" ]]; then
 		line="$(grep -E "^$key=" "$MENU_CONF" 2>/dev/null | tail -n 1)"
+		# Up to test.14 the menu's frame-rate switch was LEONUESEN_HUD
+		# (MangoHud); it is the layer's own overlay now.
+		[[ -z "$line" && "$key" == VICTORY_FPS ]] && line="$(grep -E "^LEONUESEN_HUD=" "$MENU_CONF" 2>/dev/null | tail -n 1)"
 		[[ -n "$line" ]] && value="${line#*=}"
 	fi
 	printf '%s' "$value"
@@ -1249,13 +1258,13 @@ menu_show() {
 	while :; do
 		local fs hud con fg amb buf
 		buf="$(menu_value LEONUESEN_BUFFERS)"
-		fs="$(menu_value LEONUESEN_FULLSCREEN)"; hud="$(menu_value LEONUESEN_HUD)"
+		fs="$(menu_value LEONUESEN_FULLSCREEN)"; hud="$(menu_value VICTORY_FPS)"
 		con="$(menu_value LEONUESEN_CONSOLE)"; fg="$(menu_value LEONUESEN_FRAMEGEN)"
 		amb="$(menu_value VICTORY_AMBIENT)"
 		on() { [[ -n "$1" && "$1" != 0 ]]; }
 		local -a items=(
 			display "Anzeige / display: $(on "$fs" && echo "Vollbild / fullscreen" || echo "Fenster / window")  [nach Neustart]"
-			hud "FPS-Anzeige (MangoHud): $(on "$hud" && echo an || echo aus)  [nach Neustart]"
+			hud "FPS-Anzeige / frame rate: $(on "$hud" && echo an || echo aus)  [sofort]"
 			ambient "Dunkle Bereiche / dark areas (Lichtschätzung): ${amb:-0.8}  [nach Neustart]"
 			console "Konsolenprofil / console: ${con:-series-s}  [nach Neustart]"
 			buffers "Speicher des Spiels / title memory: $(case "${buf:-card}" in copies) echo "Kopien" ;; ps1 | pc) echo "direkt (play.ps1)" ;; *) echo "Kopien auf der Grafikkarte (Standard)" ;; esac)  [nach Neustart]"
@@ -1275,7 +1284,7 @@ menu_show() {
 		fi
 		case "${choice:-back}" in
 		display) if on "$fs"; then menu_set LEONUESEN_FULLSCREEN 0; else menu_set LEONUESEN_FULLSCREEN 1; fi ;;
-		hud) if on "$hud"; then menu_set LEONUESEN_HUD 0; else menu_set LEONUESEN_HUD 1; fi ;;
+		hud) if on "$hud"; then menu_set VICTORY_FPS 0; else menu_set VICTORY_FPS 1; fi ;;
 		framegen) if on "$fg"; then menu_set LEONUESEN_FRAMEGEN 0; else menu_set LEONUESEN_FRAMEGEN 1; fi ;;
 		console) if [[ "${con:-series-s}" == series-s ]]; then menu_set LEONUESEN_CONSOLE series-x; else menu_set LEONUESEN_CONSOLE series-s; fi ;;
 		buffers)

@@ -1762,19 +1762,50 @@ pub(crate) fn targets_room_kept() -> u64 {
     }
     // The most the targets came to, and when that last grew (ms).
     static PEAK: [std::sync::atomic::AtomicU64; 2] = [const { std::sync::atomic::AtomicU64::new(0) }; 2];
+    // A world's targets: more than before any world (652 MB measured).
+    const WORLD: u64 = 1 << 30;
+    const LITTLE: u64 = 256 << 20;
+    // Whether a world's targets have settled once ([`targets_growth_kept`]).
+    static SETTLED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    if targets < WORLD {
+        SETTLED.store(false, Relaxed);
+    }
+    let grown = |kept: u64| if SETTLED.load(Relaxed) { kept.min(targets_growth_kept()) } else { kept };
     let now = crate::host::now_ms();
     if targets > PEAK[0].load(Relaxed) + (64 << 20) || PEAK[1].load(Relaxed) == 0 {
         PEAK[0].store(targets, Relaxed);
         PEAK[1].store(now.max(1), Relaxed);
-        return kept;
+        return grown(kept);
     }
-    // A world's targets: more than before any world (652 MB measured).
-    const WORLD: u64 = 1 << 30;
-    const LITTLE: u64 = 256 << 20;
     if targets >= WORLD && now.saturating_sub(PEAK[1].load(Relaxed)) >= settle {
+        SETTLED.store(true, Relaxed);
         return kept.min(LITTLE);
     }
-    kept
+    grown(kept)
+}
+
+/// The room kept for targets while they grow again after a world's had
+/// settled (another place, a cutscene): `VICTORY_TARGETS_GROWTH_MB` (512;
+/// 0: the full room of [`targets_room_kept`] again, as up to test.14).
+///
+/// Measured (v0.9.0-test.14, RX 6600 XT, Series S profile): after the
+/// world's first frame the targets grew by 20 to 190 MB at a time, and each
+/// time more than 64 MB of growth took the full room back, 1.7 to 1.9 GB,
+/// for the 30 seconds of settling. The texture queue then stood at "no
+/// room, textures wait" (three times in nine minutes of play, 30 to 50
+/// seconds each, besides the world's first 40 seconds), and the sweep let go of the textures
+/// idle for 1.5 s down to 85 % of the budget (`host::vram_keep`): 5.2 GB
+/// let go and 1.7 GB of it made again, faces and trees late each time.
+#[cfg(windows)]
+fn targets_growth_kept() -> u64 {
+    static MOST: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
+    *MOST.get_or_init(|| {
+        match std::env::var("VICTORY_TARGETS_GROWTH_MB").ok().and_then(|v| v.trim().parse::<u64>().ok()) {
+            Some(0) => u64::MAX,
+            Some(mb) => mb.min(8192) << 20,
+            None => 512 << 20,
+        }
+    })
 }
 
 /// For the texture room line in every build ([`room_line`]): the budget we

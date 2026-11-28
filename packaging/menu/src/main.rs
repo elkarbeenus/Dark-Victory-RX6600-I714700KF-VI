@@ -73,7 +73,7 @@ impl Values {
     /// Whether something changed that only a new start of the game takes
     /// (the picture's sliders take effect while it runs).
     fn needs_restart(&self, before: &Values) -> bool {
-        let live = |v: &Values| Values { ambient: 0.0, sharpen: 0.0, reflect: 0.0, ..v.clone() };
+        let live = |v: &Values| Values { ambient: 0.0, sharpen: 0.0, reflect: 0.0, hud: false, ..v.clone() };
         live(self) != live(before)
     }
 
@@ -84,7 +84,7 @@ impl Values {
         let reflect = get("VICTORY_AMBIENT_REFLECT").parse::<f32>().ok().filter(|a| a.is_finite()).unwrap_or(0.5);
         Values {
             fullscreen: on(get("LEONUESEN_FULLSCREEN")),
-            hud: on(get("LEONUESEN_HUD")),
+            hud: on(get("VICTORY_FPS")),
             ambient: (ambient.clamp(0.0, 2.0) * 10.0).round() / 10.0,
             sharpen: (sharpen.clamp(0.0, 1.0) * 10.0).round() / 10.0,
             reflect: (reflect.clamp(0.0, 1.5) * 10.0).round() / 10.0,
@@ -105,7 +105,7 @@ impl Values {
         let flag = |b: bool| if b { "1" } else { "0" }.to_owned();
         vec![
             ("LEONUESEN_FULLSCREEN", flag(self.fullscreen)),
-            ("LEONUESEN_HUD", flag(self.hud)),
+            ("VICTORY_FPS", flag(self.hud)),
             ("VICTORY_AMBIENT", format!("{:.1}", self.ambient)),
             ("VICTORY_SHARPEN", format!("{:.1}", self.sharpen)),
             ("VICTORY_AMBIENT_REFLECT", format!("{:.1}", self.reflect)),
@@ -298,7 +298,7 @@ fn picture_rows(ui: &mut egui::Ui, now: &mut Values) {
         ui.add(egui::Slider::new(&mut now.reflect, 0.0..=1.5).step_by(0.1).fixed_decimals(1).show_value(true));
     });
     ui.separator();
-    row(ui, "FPS-Anzeige", "MangoHud-Overlay oben links, falls installiert", |ui| {
+    row(ui, "FPS-Anzeige", "Bildrate und Frametime oben links im Bild · wirkt sofort", |ui| {
         switch(ui, &mut now.hud);
     });
 }
@@ -432,7 +432,7 @@ impl eframe::App for Menu {
                         });
                 } else if self.now != self.before {
                     ui.label(
-                        RichText::new("Schärfe, dunkle Bereiche und Spiegelungen wirken sofort, wenn du zurück im Spiel bist.")
+                        RichText::new("Die Grafik-Regler wirken sofort, wenn du zurück im Spiel bist.")
                             .size(13.0)
                             .color(GO),
                     );

@@ -535,6 +535,23 @@ fn card_room_for(size: u64) -> Option<ID3D12Resource> {
         SMALL_CARD_BYTES.load(Ordering::Relaxed),
         small_card_limit(),
     ) {
+        // Said once, then every 256th: test.14 held 957 MB of copies at a
+        // limit of 1,024 and no line told whether more were turned down.
+        static AT_LIMIT: AtomicU64 = AtomicU64::new(0);
+        let n = AT_LIMIT.fetch_add(1, Ordering::Relaxed) + 1;
+        if n == 1 || n.is_multiple_of(256) {
+            tracing::info!(
+                "no card copy for a title buffer of {} KiB: the copies made hold {} MB of at most {} MB ({} MB of at most {:?} MB of them \
+                 under 16 MiB; VICTORY_CARD_BUFFERS_MB, VICTORY_CARD_SMALL_MB); {} buffers turned down at the limit so far, frame {}",
+                size >> 10,
+                CARD_BYTES[0].load(Ordering::Relaxed) >> 20,
+                most >> 20,
+                SMALL_CARD_BYTES.load(Ordering::Relaxed) >> 20,
+                small_card_limit().map(|bytes| bytes >> 20),
+                n,
+                crate::frame::current()
+            );
+        }
         return None;
     }
     let host = host()?;

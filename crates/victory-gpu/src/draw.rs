@@ -22,6 +22,17 @@ use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT;
 use windows::core::Interface;
 
 use crate::host::HostList;
+
+/// Diagnostics: the time `$e` takes, as a part of recording a list call
+/// (`crate::copystat::Part`, which notes it when dropped); the value of `$e`
+/// either way.
+macro_rules! part {
+    ($name:literal, $e:expr) => {{
+        #[cfg(feature = "diagnostics")]
+        let _part = crate::copystat::Part::new($name);
+        $e
+    }};
+}
 use crate::object::This;
 use crate::pipeline::host::HostPipeline;
 
@@ -1563,10 +1574,12 @@ impl State {
             // Its geometry stage would turn each triangle into a rectangle.
             once!("a rectangle pipeline drawn with another topology");
         }
-        if !self.bind(list, p, false) {
+        if !part!("draw: bind", self.bind(list, p, false)) {
             drop_why(NOT_BOUND, self.pipeline);
             return false;
         }
+        #[cfg(feature = "diagnostics")]
+        let started_buffers = std::time::Instant::now();
         let l = &list.list;
         // Vertex buffers the input layout reads.
         let mut views = [D3D12_VERTEX_BUFFER_VIEW::default(); 32];
@@ -1609,6 +1622,8 @@ impl State {
             // SAFETY: an open list; the view names a live host buffer.
             unsafe { l.IASetIndexBuffer(Some(&view)) };
         }
+        #[cfg(feature = "diagnostics")]
+        crate::copystat::part("draw: vertex and index buffers", started_buffers);
         const RENDER_TARGET: u32 = 0x4;
         for &t in &self.targets {
             crate::list::ensure_state(list, t as This, RENDER_TARGET);
@@ -1703,7 +1718,7 @@ impl State {
     pub(crate) fn bind(&mut self, list: &HostList, p: &HostPipeline, compute: bool) -> bool {
         let l = &list.list;
         // Textures picked by index, before anything asks for them.
-        self.early_textures(list, p, compute);
+        part!("bind: textures picked by index", self.early_textures(list, p, compute));
         if crate::host::walls_trace() {
             self.walls_census(p, compute);
         }
@@ -1716,6 +1731,8 @@ impl State {
             once!("a dispatch without a view heap that needs one gets the title's");
             self.heaps[0] = heap;
         }
+        #[cfg(feature = "diagnostics")]
+        let started_state = std::time::Instant::now();
         // Heaps first: a root signature with directly indexed heaps must be
         // set after them.
         if self.host_heaps != self.heaps {
@@ -1768,6 +1785,8 @@ impl State {
             // The title may release the pipeline before it submits the list.
             list.bind_pipeline(&p.name, &p.pso, &p.root);
         }
+        #[cfg(feature = "diagnostics")]
+        crate::copystat::part("bind: heaps, root signature, pipeline", started_state);
         for stage in &p.stages {
             let t = stage.translated();
             let bindings = if uav_write_proof() && write_skip() { t.host.buffer_writes.as_deref() } else { None };
@@ -1775,7 +1794,10 @@ impl State {
             if t.stores && crate::picked::on() && crate::picked::picks(&stage.shader, &t.picks) {
                 crate::picked::runs_in(list);
             }
-            let made = self.tables(list, &t.used, &t.host.root_indexed_views, &t.host.half_views, bindings, compute);
+            let made = part!(
+                "bind: descriptor tables",
+                self.tables(list, &t.used, &t.host.root_indexed_views, &t.host.half_views, bindings, compute)
+            );
             STORES.set(true);
             if made.iter().any(|m| m.1 == u32::MAX) {
                 once!("a draw whose descriptor table found no free slots is dropped");
@@ -1798,7 +1820,7 @@ impl State {
                 } else {
                     crate::memory::Use::Reads
                 };
-                let Some(ready) = self.memory_ready(list, t, compute, use_) else {
+                let Some(ready) = part!("bind: title memory by address", self.memory_ready(list, t, compute, use_)) else {
                     once!("a shader that reads title memory by address without a view heap to hold its views: the draw is dropped");
                     return false;
                 };
@@ -1806,6 +1828,8 @@ impl State {
             } else {
                 None
             };
+            #[cfg(feature = "diagnostics")]
+            let started_user = std::time::Instant::now();
             if let Some((param, dwords)) = stage.user_data {
                 // (A root signature holds 64 dwords.)
                 let mut room = [0u32; 64];
@@ -1838,6 +1862,10 @@ impl State {
                 }
                 self.root_constants(list, compute, param, dwords, values);
             }
+            #[cfg(feature = "diagnostics")]
+            crate::copystat::part("bind: user data", started_user);
+            #[cfg(feature = "diagnostics")]
+            let started_views = std::time::Instant::now();
             for (views, srv) in [(&stage.root_cbvs, false), (&stage.root_srvs, true)] {
                 for &(slot, param) in views {
                     if srv && slot == victory_shader::emit::SLOT_MEMORY {
@@ -1919,6 +1947,8 @@ impl State {
                     return false;
                 }
             }
+            #[cfg(feature = "diagnostics")]
+            crate::copystat::part("bind: root views", started_views);
         }
         // Depth textures it writes through unordered access: their colour
         // twins hold what they lack from here on.
@@ -2905,7 +2935,7 @@ impl State {
             once!("a dispatch with a graphics pipeline");
             return;
         }
-        if !self.bind(list, p, true) {
+        if !part!("dispatch: bind", self.bind(list, p, true)) {
             DROPPED.fetch_add(1, Ordering::Relaxed);
             drop_why(NOT_BOUND, self.pipeline);
             // A stage of the structure builder that cannot be bound is a
@@ -2942,8 +2972,8 @@ impl State {
             }
         }
         // SAFETY: an open list with everything set.
-        unsafe { list.list.Dispatch(x, y, z) };
-        self.buffers_written();
+        part!("dispatch: the call", unsafe { list.list.Dispatch(x, y, z) });
+        part!("dispatch: buffers written", self.buffers_written());
         DISPATCHED.fetch_add(1, Ordering::Relaxed);
         if let Some(role) = p.stages.first().and_then(|s| s.shader.ambient)
             && crate::ambient::on()
@@ -4078,12 +4108,12 @@ impl State {
             return false;
         }
         let len = u64::from(stride) * u64::from(max.max(1));
-        let Some(args) = crate::shadow::find_any(arguments, len) else {
+        let Some(args) = part!("indirect: finding the arguments' copy", crate::shadow::find_any(arguments, len)) else {
             why("arguments outside title buffers");
             return false;
         };
         let counter = match count {
-            Some(at) => match crate::shadow::find_any(at, 4) {
+            Some(at) => match part!("indirect: finding the arguments' copy", crate::shadow::find_any(at, 4)) {
                 Some(s) => Some((s, at)),
                 None => {
                     why("count outside title buffers");
@@ -4135,8 +4165,8 @@ impl State {
         }
         // One record without a count: clamped in a batch (`batches`).
         let batch = if batches() > 0 && max == 1 && count.is_none() {
-            args.refresh(list, arguments, len);
-            self.batched(list, &args, arguments, kind)
+            part!("indirect: refreshes", args.refresh(list, arguments, len));
+            part!("indirect: clamp in a batch", self.batched(list, &args, arguments, kind))
         } else {
             None
         };
@@ -4190,9 +4220,9 @@ impl State {
                     }
                     _ => (stride, max),
                 };
-                args.refresh(list, arguments, len.max(u64::from(step) * u64::from(records)));
+                part!("indirect: refreshes", args.refresh(list, arguments, len.max(u64::from(step) * u64::from(records))));
                 if let Some((s, at)) = &counter {
-                    s.refresh(list, *at, 4);
+                    part!("indirect: refreshes", s.refresh(list, *at, 4));
                 }
                 // Bounded first: the clamp binds a compute pipeline of its
                 // own and copies clamped active records into a scratch
@@ -4200,11 +4230,14 @@ impl State {
                 let count_arg = counter.as_ref().map(|(s, at)| (&s.buffer, s.offset(*at)));
                 // More than the record asked for: a window clamped ahead,
                 // whose unfilled slots must not spend the list's budget.
-                let bounded = if windowed && records > 1 {
-                    crate::indirect::bound_ahead(list, (&args.buffer, offset), (kind, step, records))
-                } else {
-                    crate::indirect::bound(list, (&args.buffer, offset), count_arg, (kind, step, records))
-                };
+                let bounded = part!(
+                    "indirect: clamp pass",
+                    if windowed && records > 1 {
+                        crate::indirect::bound_ahead(list, (&args.buffer, offset), (kind, step, records))
+                    } else {
+                        crate::indirect::bound(list, (&args.buffer, offset), count_arg, (kind, step, records))
+                    }
+                );
                 let Some(bounded) = bounded else {
                     self.window = None;
                     why("not bounded (no clamp, or arguments not 4-byte aligned)");
@@ -4224,12 +4257,15 @@ impl State {
                 (bounded, 0)
             }
         };
-        let ran = match kind {
-            DRAW | INDEXED => self.prepare(list, kind == INDEXED),
-            MESH => self.prepare_for(list, false, true),
-            DISPATCH => self.bind(list, p, true),
-            _ => false,
-        };
+        let ran = part!(
+            "indirect: prepare (bind and buffers)",
+            match kind {
+                DRAW | INDEXED => self.prepare(list, kind == INDEXED),
+                MESH => self.prepare_for(list, false, true),
+                DISPATCH => self.bind(list, p, true),
+                _ => false,
+            }
+        );
         if !ran {
             why("prepare failed");
             return false;
@@ -4245,7 +4281,7 @@ impl State {
         }
         // SAFETY: an open list with everything set; the scratch buffer and
         // host copies are kept alive by the list, and the signature is cached.
-        unsafe {
+        part!("indirect: the call", unsafe {
             list.list.ExecuteIndirect(
                 &signature,
                 max,
@@ -4254,14 +4290,14 @@ impl State {
                 counter.as_ref().map(|(s, _)| &s.buffer),
                 counter.as_ref().map_or(0, |(s, at)| s.offset(*at)),
             )
-        };
+        });
         if kind == MESH {
             self.mesh_scissor(list, false);
         }
         if kind == DISPATCH {
-            self.buffers_written();
+            part!("indirect: buffers written", self.buffers_written());
         } else {
-            self.drew(Some(p));
+            part!("indirect: after the draw", self.drew(Some(p)));
         }
         // The scratch buffer stays readable as arguments: the next draw of
         // the window reads it with no barrier, and the next clamp moves it
