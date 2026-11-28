@@ -294,7 +294,7 @@ fn picture_rows(ui: &mut egui::Ui, now: &mut Values) {
         ui.add(egui::Slider::new(&mut now.ambient, 0.2..=1.4).step_by(0.1).fixed_decimals(1).show_value(true));
     });
     ui.separator();
-    row(ui, "Spiegelungen", "Glanz auf Augen, Böden, Glas · weniger = matter, 0 = wie das Spiel · wirkt sofort", |ui| {
+    row(ui, "Spiegelungen", "Glanz auf Augen und Böden · 0 = wie das Spiel · wirkt sofort", |ui| {
         ui.add(egui::Slider::new(&mut now.reflect, 0.0..=1.5).step_by(0.1).fixed_decimals(1).show_value(true));
     });
     ui.separator();
