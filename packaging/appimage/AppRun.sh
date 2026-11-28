@@ -9,8 +9,9 @@
 #   3. asks once for the game folder and the title's executable,
 #   4. builds the shader cache and the compute pipelines ahead of time after
 #      an update or when the game files changed,
-#   5. starts the title; F1 in its window opens the settings menu (kdialog
-#      or zenity) over the running game, with restart and quit.
+#   5. starts the title; F1 in its window opens the settings menu (a window
+#      of its own, kdialog or zenity as a fallback) over the running game,
+#      with restart and quit.
 #
 # Commands: (none) | --setup | --prebuild | --run | --capture | --diag |
 #           --update | --report | --log | --version | --help
@@ -799,10 +800,10 @@ report() {
 # Console profile
 
 # The title sizes its memory, resolution and assets by the console it sees.
-# Series X is the default; LEONUESEN_CONSOLE=series-s asks for Series S,
-# which this base runs with its interface plane (menus and HUD) and which,
-# with the PC FidelityFX upscaler, is its recommended mode (720p upscaled):
-# less memory and less work for the card.
+# Series S is the default: this base runs it with its interface plane (menus
+# and HUD), and with the PC FidelityFX upscaler it is its recommended mode
+# (720p upscaled): less memory and less work for the card.
+# LEONUESEN_CONSOLE=series-x asks for Series X.
 console_choice() {
 	case "${LEONUESEN_CONSOLE:-}" in
 	series-x | series-s) echo "$LEONUESEN_CONSOLE"; return ;;
