@@ -462,6 +462,39 @@ pub(crate) fn making() -> u64 {
     make::waiting()
 }
 
+/// Draws and dispatches dropped for want of a host pipeline since the last
+/// [`take_missing`], in every build: why, with the shaders the pipeline is
+/// made of. The diagnostics build alone said which ones; the release build
+/// only counted them (300 to 3,000 a frame in v0.9.0-test.8).
+#[cfg(windows)]
+static MISSING: Mutex<Option<HashMap<String, u64>>> = Mutex::new(None);
+
+/// Counts a draw or dispatch of `this` dropped for want of a host pipeline
+/// ([`MISSING`]).
+#[cfg(windows)]
+pub(crate) fn note_missing(this: This) {
+    let why = if this.is_null() {
+        "no pipeline set".to_owned()
+    } else {
+        let p = pipeline(this);
+        let Some(why) = make::missing(&p.host) else {
+            return;
+        };
+        format!("{why}: {}", make::hashes(&p.host))
+    };
+    let mut missing = MISSING.lock().unwrap_or_else(|e| e.into_inner());
+    *missing.get_or_insert_with(HashMap::new).entry(why).or_default() += 1;
+}
+
+/// [`MISSING`] since the last call, most first.
+#[cfg(windows)]
+pub(crate) fn take_missing() -> Vec<(String, u64)> {
+    let missing = MISSING.lock().unwrap_or_else(|e| e.into_inner()).take();
+    let mut missing: Vec<(String, u64)> = missing.into_iter().flatten().collect();
+    missing.sort_unstable_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    missing
+}
+
 /// Draws and dispatches dropped since the last [`take_drops`], by reason
 /// (diagnostics).
 #[cfg(all(windows, feature = "diagnostics"))]

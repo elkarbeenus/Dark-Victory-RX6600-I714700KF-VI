@@ -887,6 +887,26 @@ pub(crate) static HEAP_TEXTURES_QUEUE: [AtomicU64; 5] = [const { AtomicU64::new(
 pub(crate) static HEAP_TEXTURES_PARTLY: [AtomicU64; 3] = [const { AtomicU64::new(0) }; 3];
 static DROPPED: AtomicU64 = AtomicU64::new(0);
 
+/// Of [`DROPPED`], in every build, since the last look: draws and
+/// dispatches without a host pipeline (`crate::pipeline::note_missing` says
+/// which), stages of the ray-tracing structure builder (ray tracing off),
+/// and those whose descriptor tables or root views found no free dynamic
+/// slots or that could not be bound otherwise. The rest are others (index
+/// buffers not found, rectangles nothing draws, mesh draws left out).
+pub(crate) static DROP_WHY: [AtomicU64; 3] = [const { AtomicU64::new(0) }; 3];
+
+/// [`DROP_WHY`] reasons.
+const NO_PIPELINE: usize = 0;
+const BUILDER: usize = 1;
+const NOT_BOUND: usize = 2;
+
+fn drop_why(why: usize, pipeline: usize) {
+    DROP_WHY[why].fetch_add(1, Ordering::Relaxed);
+    if why == NO_PIPELINE {
+        crate::pipeline::note_missing(pipeline as This);
+    }
+}
+
 /// Marks the last traced draw as not run on the host.
 #[cfg(feature = "diagnostics")]
 fn dropped(pipeline: usize) {
@@ -1532,6 +1552,7 @@ impl State {
             return false;
         }
         let Some(p) = crate::pipeline::host_pipeline(self.pipeline as This) else {
+            drop_why(NO_PIPELINE, self.pipeline);
             return false;
         };
         if p.compute || p.mesh != mesh {
@@ -1543,6 +1564,7 @@ impl State {
             once!("a rectangle pipeline drawn with another topology");
         }
         if !self.bind(list, p, false) {
+            drop_why(NOT_BOUND, self.pipeline);
             return false;
         }
         let l = &list.list;
@@ -2857,6 +2879,7 @@ impl State {
         // The ray-tracing structure builder's stages run all or none.
         if crate::pipeline::is_builder(self.pipeline as This) && !crate::pipeline::builder_runs() {
             DROPPED.fetch_add(1, Ordering::Relaxed);
+            drop_why(BUILDER, self.pipeline);
             #[cfg(feature = "diagnostics")]
             {
                 crate::pipeline::note_why("a stage of the ray-tracing structure builder, which is off".to_owned());
@@ -2870,6 +2893,7 @@ impl State {
                 "a dispatch without a host pipeline dropped"
             );
             DROPPED.fetch_add(1, Ordering::Relaxed);
+            drop_why(NO_PIPELINE, self.pipeline);
             #[cfg(feature = "diagnostics")]
             {
                 crate::pipeline::note_drop(self.pipeline as This);
@@ -2883,6 +2907,7 @@ impl State {
         }
         if !self.bind(list, p, true) {
             DROPPED.fetch_add(1, Ordering::Relaxed);
+            drop_why(NOT_BOUND, self.pipeline);
             // A stage of the structure builder that cannot be bound is a
             // dropped stage: the others stop too.
             if crate::pipeline::is_builder(self.pipeline as This) {

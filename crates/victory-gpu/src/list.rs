@@ -236,6 +236,18 @@ impl Detached {
     pub(crate) fn host(&self) -> &crate::host::HostList {
         &self.host
     }
+
+    /// Its submission has run on the card: the dynamic descriptor slots its
+    /// tables were made in go back now. The host list itself waits
+    /// [`crate::host::bury_lag`] landings more before it is reset, and the
+    /// slots waited with it: some 24 landings a frame, so the tables of
+    /// nearly three frames held the ring, and in busy places up to 5,232
+    /// tables a frame found no free slots and their draws did not run
+    /// (shadows and light flickered; v0.9.0-test.8 on an RX 6600 XT, whose
+    /// heap of 1,000,000 views leaves 262,144 dynamic slots).
+    pub(crate) fn ran(&mut self) {
+        self._state.tables_done();
+    }
 }
 
 /// A host list that has run and waits to be used again, and the bytes of

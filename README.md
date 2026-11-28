@@ -9,22 +9,25 @@ packed as a single AppImage. No game files are included.
 
 ### Status
 
-Test builds (current: v0.9.0-test.8). Test system: Ryzen 7 5800X3D, Radeon RX 6600 XT (8 GB, Resizable BAR off),
+Test builds (current: v0.9.0-test.9). Test system: Ryzen 7 5800X3D, Radeon RX 6600 XT (8 GB, Resizable BAR off),
 32 GB RAM plus 32 GiB swap, SteamOS, Proton Experimental.
 
-Measured on that system with v0.9.0-test.7 at 1920×1080, ray tracing off:
+Measured on that system at 1920×1080, ray tracing off:
 
 - The title starts, loads quickly and reaches gameplay; sound plays without faults.
-- 8 to 11 frames a second in play, about 10 in cutscenes (up from under 1 in v0.9.0-test.5).
-- The graphics card no longer waits for the PC's memory; the processor's preparation of each frame (75 to 108 ms)
-  is what limits it now.
+- v0.9.0-test.8: 11 to 15 frames a second in play, about 10 in cutscenes (v0.9.0-test.7: 8 to 11; v0.9.0-test.5:
+  under 1).
+- The graphics card no longer waits for the PC's memory; the processor's preparation of each frame (55 to 70 ms in
+  steady scenes) is what limits it now.
 
 Known open problems, being worked on:
 
-- The intro video stepped forward and back (v0.9.0-test.8 has the fix, not yet confirmed).
-- Shadows and lighting flicker at times.
-- Characters' mouths do not move in cutscenes.
-- Some textures appear late or not at all; the picture is somewhat soft.
+- Shadows and lighting flicker at times: in busy places up to 5,232 draws a frame found no free descriptor slots and
+  did not run. v0.9.0-test.9 gives the slots back as soon as the card has run their submission.
+- Some faces look pixelated and some textures appear late: the card's memory kept room for render targets that never
+  came. v0.9.0-test.9 gives most of it back once the targets have stopped growing.
+- Characters' mouths do not move in cutscenes; v0.9.0-test.9 logs which draws run without a host pipeline.
+- The intro video stepped forward and back (fixed in v0.9.0-test.8, not yet confirmed).
 - Switches for motion blur and bloom in the F1 menu are planned.
 
 ### Base
@@ -80,10 +83,15 @@ plus back, restart the game and quit. Each setting says when it takes effect; th
 - The title's memory is copied for the graphics card instead of read in place over the PCIe bus, which without
   Resizable BAR made the card wait about 950 ms a frame. By default the copies from 64 KiB live on the card.
 - The copy into the back buffer runs in order with the present, so a present cannot show an older frame.
-- Under Wine the plan for video memory leaves 512 MB for Proton and the desktop; small cards keep a tenth of the
-  texture budget in reserve.
+- Under Wine the plan for video memory leaves 512 MB for Proton and the desktop, and textures may fill 97 % of it;
+  the room kept for render targets shrinks to 256 MB once they have stopped growing for 30 s; small cards keep a
+  tenth of the texture budget in reserve.
+- Dynamic descriptor slots go back when the card has run their submission, not three frames later with the host
+  list.
 - Less of Wine's memory lock: the write watch works in pieces of 8 MiB, and memcmp compares 16 bytes a step (SSE2).
-- The log counts the descriptor slots made per draw and those refused, whose draws do not run.
+- The log counts the descriptor slots made per draw and those refused, says why draws did not run (no host
+  pipeline yet, which one; ray-tracing builder; not bound), and how the room for textures is counted.
+- More threads refresh the copies beside the submitting thread (half the processor's threads less two, 4 to 8).
 
 ### Use
 
@@ -138,22 +146,28 @@ Leonuesen Dark startet einen Xbox-Series-Titel aus deinen eigenen, legal erworbe
 
 ### Stand
 
-Testbuilds (aktuell: v0.9.0-test.8). Testsystem: Ryzen 7 5800X3D, Radeon RX 6600 XT (8 GB, Resizable BAR aus),
+Testbuilds (aktuell: v0.9.0-test.9). Testsystem: Ryzen 7 5800X3D, Radeon RX 6600 XT (8 GB, Resizable BAR aus),
 32 GB RAM plus 32 GiB Swap, SteamOS, Proton Experimental.
 
-Gemessen auf diesem System mit v0.9.0-test.7 bei 1920×1080, Raytracing aus:
+Gemessen auf diesem System bei 1920×1080, Raytracing aus:
 
 - Der Titel startet, lädt schnell und erreicht das Gameplay; der Ton läuft fehlerfrei.
-- 8 bis 11 Bilder pro Sekunde im Spiel, etwa 10 in Zwischensequenzen (vorher unter 1 in v0.9.0-test.5).
+- v0.9.0-test.8: 11 bis 15 Bilder pro Sekunde im Spiel, etwa 10 in Zwischensequenzen (v0.9.0-test.7: 8 bis 11;
+  v0.9.0-test.5: unter 1).
 - Die Grafikkarte wartet nicht mehr auf den Arbeitsspeicher des PCs; jetzt begrenzt die Vorbereitung jedes Bildes
-  durch den Prozessor (75 bis 108 ms).
+  durch den Prozessor (55 bis 70 ms in ruhigen Szenen).
 
 Bekannte offene Probleme, an denen gearbeitet wird:
 
-- Das Intro-Video sprang vor und zurück (v0.9.0-test.8 enthält die Behebung, noch nicht bestätigt).
-- Schatten und Beleuchtung flackern zeitweise.
-- Die Münder der Figuren bewegen sich in Zwischensequenzen nicht.
-- Manche Texturen erscheinen spät oder gar nicht; das Bild ist etwas weich.
+- Schatten und Beleuchtung flackern zeitweise: An belebten Stellen fanden bis zu 5.232 Zeichenbefehle pro Bild keine
+  freien Deskriptor-Plätze und liefen nicht. v0.9.0-test.9 gibt die Plätze zurück, sobald die Karte ihre Übergabe
+  ausgeführt hat.
+- Manche Gesichter wirken verpixelt, und manche Texturen erscheinen spät: Im Grafikspeicher blieb Platz für
+  Render-Ziele reserviert, die nie kamen. v0.9.0-test.9 gibt das meiste davon zurück, sobald die Ziele nicht mehr
+  wachsen.
+- Die Münder der Figuren bewegen sich in Zwischensequenzen nicht; v0.9.0-test.9 schreibt ins Log, welche
+  Zeichenbefehle ohne Host-Pipeline laufen.
+- Das Intro-Video sprang vor und zurück (behoben in v0.9.0-test.8, noch nicht bestätigt).
 - Schalter für Bewegungsunschärfe und Bloom im F1-Menü sind geplant.
 
 ### Basis
@@ -215,12 +229,18 @@ in `~/.config/leonuesen/menu.conf` gespeichert.
 - Der Speicher des Titels wird für die Grafikkarte kopiert, statt direkt über den PCIe-Bus gelesen zu werden, was ohne
   Resizable BAR die Karte etwa 950 ms pro Bild warten ließ. Standardmäßig liegen die Kopien ab 64 KiB auf der Karte.
 - Die Kopie in den Backbuffer läuft in fester Reihenfolge mit dem Anzeigen, damit kein älteres Bild erscheint.
-- Unter Wine lässt die Planung des Grafikspeichers 512 MB für Proton und den Desktop frei; kleine Karten halten ein
-  Zehntel des Texturbudgets in Reserve.
+- Unter Wine lässt die Planung des Grafikspeichers 512 MB für Proton und den Desktop frei, und Texturen dürfen 97 %
+  davon füllen; der für Render-Ziele frei gehaltene Platz schrumpft auf 256 MB, sobald sie 30 s nicht mehr gewachsen
+  sind; kleine Karten halten ein Zehntel des Texturbudgets in Reserve.
+- Dynamische Deskriptor-Plätze kommen zurück, wenn die Karte ihre Übergabe ausgeführt hat, nicht drei Bilder später
+  mit der Host-Liste.
 - Weniger von Wines Speichersperre: Die Schreibüberwachung arbeitet in Stücken von 8 MiB, und memcmp vergleicht
   16 Bytes pro Schritt (SSE2).
-- Das Log zählt die Deskriptor-Plätze, die pro Zeichenbefehl gemacht werden, und die abgelehnten, deren Zeichenbefehle
-  nicht laufen.
+- Das Log zählt die Deskriptor-Plätze, die pro Zeichenbefehl gemacht werden, und die abgelehnten, sagt, warum
+  Zeichenbefehle nicht liefen (noch keine Host-Pipeline, welche; Raytracing-Builder; nicht gebunden), und wie der
+  Platz für Texturen gerechnet wird.
+- Mehr Threads frischen die Kopien neben dem übergebenden Thread auf (die Hälfte der Threads des Prozessors weniger
+  zwei, 4 bis 8).
 
 ### Benutzung
 

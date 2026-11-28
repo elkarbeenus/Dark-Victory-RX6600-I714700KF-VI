@@ -5843,7 +5843,11 @@ impl Host {
                     if let Some(own) = flight.own {
                         own.landed();
                     }
-                    landed.push((flight.lists, flight.order));
+                    let mut lists = flight.lists;
+                    for list in &mut lists {
+                        list.ran();
+                    }
+                    landed.push((lists, flight.order));
                     crate::land::spent(crate::land::stat::READ_BACKS, telling)
                 }
                 Late::Write(at, what, bytes) => {
@@ -6332,7 +6336,11 @@ impl Host {
                         if let Some(card) = flight.card {
                             self.card_done(card);
                         }
-                        landed.push((flight.lists, flight.order));
+                        let mut lists = flight.lists;
+                        for list in &mut lists {
+                            list.ran();
+                        }
+                        landed.push((lists, flight.order));
                     }
                     Late::Write(at, what, bytes) => what.write(at as *mut u8, bytes),
                     Late::Signal(signal) => signal.publish(),
@@ -9922,11 +9930,28 @@ impl Meter {
             let every = *EVERY.get_or_init(|| {
                 std::env::var("VICTORY_VRAM_LINES").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(10)
             });
+            // Frames since the last of these lines, for the counts below.
+            static WINDOW: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+            WINDOW.fetch_add(frames as u64, Ordering::Relaxed);
             if every > 0
                 && LINES.fetch_add(1, Ordering::Relaxed).is_multiple_of(every)
                 && let Some(host) = host()
             {
                 host.log_video_memory("now");
+                if let Some(line) = crate::resource::room_line() {
+                    tracing::info!("{line}");
+                }
+                let window = WINDOW.swap(0, Ordering::Relaxed).max(1) as f64;
+                let [missing, builder, unbound] =
+                    [0, 1, 2].map(|i| crate::draw::DROP_WHY[i].swap(0, Ordering::Relaxed) as f64 / window);
+                tracing::info!(
+                    "draws and dispatches not run per frame since the last such line ({window:.0} frames), direct and indirect: \
+                     {missing:.1} without a host pipeline, {builder:.1} stages of the ray-tracing structure builder (off), \
+                     {unbound:.1} not bound (their descriptor tables or root views found no free slots, or another binding failed)"
+                );
+                for (why, n) in crate::pipeline::take_missing().iter().take(8) {
+                    tracing::info!("without a host pipeline, {:.1} a frame: {why}", *n as f64 / window);
+                }
             }
         }
         let mesh_largest = MESH_GROUPS[0].swap(0, Ordering::Relaxed);

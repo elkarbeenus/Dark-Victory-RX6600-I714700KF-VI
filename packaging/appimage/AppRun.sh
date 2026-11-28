@@ -867,7 +867,16 @@ hud() {
 
 dark_profile() {
 	local console="$1" kv set=()
-	local -a common=(VICTORY_DISPLAY_MODE=1920x1080 VICTORY_AMBIENT_HISTORY_LIMIT=0 VICTORY_TEXTURE_NO_WAIT=1
+	# The threads that refresh the copies, merge what comes back and scan
+	# for writes beside the submitting thread: the layer keeps a quarter of
+	# the processor's threads (4 of 16), and with 160 to 260 MB of copies a
+	# frame their refreshes took 22 to 66 ms of it while the processor as a
+	# whole was 60 % busy (test.8). Half less two (6 of 16, 4 to 8).
+	local wide
+	wide=$(($(nproc 2>/dev/null || echo 8) / 2 - 2))
+	((wide < 4)) && wide=4
+	((wide > 8)) && wide=8
+	local -a common=(VICTORY_WIDE_THREADS="$wide" VICTORY_DISPLAY_MODE=1920x1080 VICTORY_AMBIENT_HISTORY_LIMIT=0 VICTORY_TEXTURE_NO_WAIT=1
 		VICTORY_RELAY=2 VICTORY_WIDE_BACK=1 VICTORY_CARD_REHASH_RUNS=1 VICTORY_JOIN_COPIES=1 VICTORY_INDIRECT_WINDOW=1
 		VICTORY_RELAY_COPY=1 VICTORY_CARD_STEPS=2 VICTORY_INDIRECT_BATCH=2 VICTORY_MAP_THREADS=1
 		VICTORY_TITLE_PRIORITIES=0 VICTORY_CARD_AWAKE=1 VICTORY_SHOW_AFTER=1 VICTORY_AMBIENT=0.8

@@ -1743,7 +1743,65 @@ pub(crate) fn targets_room_kept() -> u64 {
     });
     // Every host texture's bytes less those of the copies the title fills.
     let targets = HOST_TEXTURES[1].load(Relaxed).saturating_sub(KINDS[1].load(Relaxed));
-    most.saturating_sub(targets)
+    let kept = most.saturating_sub(targets);
+    // Once the targets have stopped growing for a while, the world has
+    // made its own: only a little stays kept, and the full room again
+    // while they grow (another place, another resolution). With the
+    // Series S profile at 1920x1080 on an RX 6600 XT the targets stayed
+    // well under the 3,072 MB measured on a bigger card, the rest of that
+    // room stood empty for the whole session, the textures waited
+    // (pixelated faces, late ground) and the card's memory was 5.5 GB in
+    // use of a 6.7 GB budget (v0.9.0-test.8). `VICTORY_TARGETS_SETTLE_MS`
+    // (30,000; 0: always the full room, as before).
+    static SETTLE: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
+    let settle = *SETTLE.get_or_init(|| {
+        std::env::var("VICTORY_TARGETS_SETTLE_MS").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(30_000)
+    });
+    if settle == 0 {
+        return kept;
+    }
+    // The most the targets came to, and when that last grew (ms).
+    static PEAK: [std::sync::atomic::AtomicU64; 2] = [const { std::sync::atomic::AtomicU64::new(0) }; 2];
+    let now = crate::host::now_ms();
+    if targets > PEAK[0].load(Relaxed) + (64 << 20) || PEAK[1].load(Relaxed) == 0 {
+        PEAK[0].store(targets, Relaxed);
+        PEAK[1].store(now.max(1), Relaxed);
+        return kept;
+    }
+    // A world's targets: more than before any world (652 MB measured).
+    const WORLD: u64 = 1 << 30;
+    const LITTLE: u64 = 256 << 20;
+    if targets >= WORLD && now.saturating_sub(PEAK[1].load(Relaxed)) >= settle {
+        return kept.min(LITTLE);
+    }
+    kept
+}
+
+/// For the texture room line in every build ([`room_line`]): the budget we
+/// plan with, the card's memory in use, the empty blocks of the texture
+/// pool, the room kept for card copies of title buffers and for targets,
+/// and the share of the budget textures may fill, all in MB, and whether
+/// there is room.
+#[cfg(windows)]
+pub(crate) fn room_line() -> Option<String> {
+    let [budget, used, ..] = crate::host::host()?.video_memory()?;
+    let free = crate::pool::texture_room();
+    let buffers = crate::shadow::card_room_kept();
+    let targets = targets_room_kept();
+    let percent = room_percent();
+    let line = budget / 100 * percent;
+    let counted = used.saturating_sub(free) + buffers + targets;
+    Some(format!(
+        "texture room: {} MB counted ({} MB of the card in use, less {} MB of empty texture blocks, plus {} MB kept for card copies of title buffers and {} MB for targets) against {} MB ({percent} % of the {} MB we plan with): {}",
+        counted >> 20,
+        used >> 20,
+        free >> 20,
+        buffers >> 20,
+        targets >> 20,
+        line >> 20,
+        budget >> 20,
+        if counted < line { "room" } else { "no room, textures wait" }
+    ))
 }
 
 /// [`room`] as it was at most a tenth of a second ago, for a question
@@ -1765,7 +1823,7 @@ pub(crate) fn room_lately() -> bool {
 }
 
 /// The share of the card's budget, in percent, up to which host copies of
-/// textures picked by index are made ([`room`]): 90 unless
+/// textures picked by index are made ([`room`]): 90 (97 under Wine) unless
 /// `VICTORY_TEXTURE_ROOM_PERCENT` says another (50 to 97). At 90 about a
 /// tenth of the budget, 1,020 MB of 10,200, stays unused while thousands of
 /// textures wait (runs 170-174); the card copies of title buffers from
@@ -1778,7 +1836,13 @@ fn room_percent() -> u64 {
         std::env::var("VICTORY_TEXTURE_ROOM_PERCENT")
             .ok()
             .and_then(|v| v.trim().parse::<u64>().ok())
-            .map_or(90, |percent| percent.clamp(50, 97))
+            .map_or_else(
+                // Under Wine the budget we plan with already leaves
+                // `VICTORY_CARD_MARGIN_MB` free (`crate::host::planned_card_budget`):
+                // a tenth more of it stood unused as well.
+                || if crate::host::under_wine() { 97 } else { 90 },
+                |percent| percent.clamp(50, 97),
+            )
     })
 }
 
