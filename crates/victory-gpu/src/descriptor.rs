@@ -674,6 +674,17 @@ static SYNC_FALLBACK: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU6
 #[cfg(windows)]
 pub(crate) fn sync_line(frames: f64) {
     crate::port_descriptors::line(frames);
+    let [asked, refused] = [0, 1].map(|i| host::DYNAMIC_NOTES[i].swap(0, std::sync::atomic::Ordering::Relaxed));
+    let fewest = host::DYNAMIC_NOTES[2].swap(u64::MAX, std::sync::atomic::Ordering::Relaxed);
+    if asked > 0 {
+        let size = host::DYNAMIC_SIZE.load(std::sync::atomic::Ordering::Relaxed);
+        let fewest = if fewest == u64::MAX { "none made".to_owned() } else { format!("at least {fewest} of {size} free") };
+        tracing::info!(
+            "dynamic descriptor slots (tables made per draw): {:.0} asked per frame, {:.1} refused (their draws do not run), {fewest}",
+            asked as f64 / frames,
+            refused as f64 / frames
+        );
+    }
     let [twins, moved, lost] = [0, 1, 2].map(|i| host::TWINS[i].swap(0, std::sync::atomic::Ordering::Relaxed));
     if twins > 0 {
         tracing::info!(

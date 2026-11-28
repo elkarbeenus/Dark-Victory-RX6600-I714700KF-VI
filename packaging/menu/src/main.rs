@@ -36,13 +36,13 @@ struct Values {
     hud: bool,
     ambient: f32,
     series_x: bool,
-    /// Where the card reads the title's memory: 0 copies, 1 copies on the
-    /// card, 2 in place (play.ps1).
+    /// Where the card reads the title's memory: 0 copies on the card (the
+    /// default), 1 copies in the PC's memory, 2 in place (play.ps1).
     memory: usize,
     framegen: bool,
 }
 
-const MEMORY: [&str; 3] = ["copies", "card", "ps1"];
+const MEMORY: [&str; 3] = ["card", "copies", "ps1"];
 
 fn on(value: &str) -> bool {
     !value.is_empty() && value != "0"
@@ -58,7 +58,7 @@ impl Values {
             ambient: (ambient.clamp(0.0, 2.0) * 10.0).round() / 10.0,
             series_x: get("LEONUESEN_CONSOLE") == "series-x",
             memory: match get("LEONUESEN_BUFFERS") {
-                "card" => 1,
+                "copies" => 1,
                 "ps1" | "pc" => 2,
                 _ => 0,
             },
@@ -295,8 +295,8 @@ impl eframe::App for Menu {
                         choice(ui, &mut now.series_x, ["Series S", "Series X"]);
                     });
                     ui.separator();
-                    row(ui, "Speicher des Spiels", "Kopien = sicher · Grafikkarte = Versuch", |ui| {
-                        choices(ui, &mut now.memory, &["Kopien", "Grafikkarte", "direkt"]);
+                    row(ui, "Speicher des Spiels", "Grafikkarte = schnell · Kopien, direkt = zum Vergleich", |ui| {
+                        choices(ui, &mut now.memory, &["Grafikkarte", "Kopien", "direkt"]);
                     });
                     ui.separator();
                     row(ui, "Frame-Generierung", "FidelityFX, experimentell · erst ab ~30 fps sinnvoll, bremst sonst", |ui| {

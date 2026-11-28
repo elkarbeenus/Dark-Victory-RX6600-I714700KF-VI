@@ -32,10 +32,11 @@
 #              still 1920x1080), LEONUESEN_HUD=1 (MangoHud's frame-rate overlay,
 #              if installed), LEONUESEN_WARM_ALL=1 (make every pipeline the
 #              title created before the start, not only those drawn with),
-#              LEONUESEN_BUFFERS=copies|card|ps1 (where the card reads the
+#              LEONUESEN_BUFFERS=card|copies|ps1 (where the card reads the
 #              title's memory from: copies taken when a submission is made,
-#              the default; those copies on the card from 64 KiB; or play.ps1's
-#              title memory in place)
+#              those from 64 KiB on the card, the default; the same copies
+#              all in the PC's memory; or play.ps1's title memory in place),
+#              LEONUESEN_ASYNC_PRESENT=1 (play.ps1's present copy as a flight)
 
 set -u
 
@@ -890,16 +891,26 @@ dark_profile() {
 	# as the intro video showed, a step forward and back again. And every
 	# load of a shader there crosses the bus: under Proton the card stood at
 	# 20 W and low clocks while the frame waited 950 ms for it.
-	#   copies (default): copies made when a submission is made, no memory
-	#                     in place; play.ps1's card limits otherwise.
-	#   card:             the same, and copies from 64 KiB on the card, up to
+	#   copies:           copies made when a submission is made, no memory
+	#                     in place; play.ps1's card limits otherwise. Reached
+	#                     8 to 12 fps in the prison (test.7), the card idle a
+	#                     third of the time, while the CPU snapshotted 77 MB a
+	#                     frame of copies the card could look through itself
+	#                     (the layer's own hint: VICTORY_CARD_BUFFERS_MIN_MB=1).
+	#   card (default):   the same, and copies from 64 KiB on the card, up to
 	#                     1 GB (512 MB of them under 16 MiB).
 	#   ps1 (or pc):      play.ps1's, as the first builds that reached the game.
-	local -a buffers=(VICTORY_INPLACE=0)
-	case "${LEONUESEN_BUFFERS:-copies}" in
-	card) buffers=(VICTORY_INPLACE=0 VICTORY_CARD_BUFFERS_MIN_KB=64 VICTORY_CARD_BUFFERS_MB=1024 VICTORY_CARD_SMALL_MB=512) ;;
+	local -a buffers=(VICTORY_INPLACE=0 VICTORY_CARD_BUFFERS_MIN_KB=64 VICTORY_CARD_BUFFERS_MB=1024 VICTORY_CARD_SMALL_MB=512)
+	case "${LEONUESEN_BUFFERS:-card}" in
+	copies) buffers=(VICTORY_INPLACE=0) ;;
 	ps1 | pc) buffers=() ;;
 	esac
+	# play.ps1 sends the copy to the back buffer as a flight of its own
+	# (VICTORY_ASYNC_PRESENT_COPY=1). Under Proton the intro video, the one
+	# picture at 30 fps, stepped forward and back again in every build of
+	# this line: a present that overtakes its copy shows the back buffer's
+	# older frame. LEONUESEN_ASYNC_PRESENT=1: play.ps1's.
+	[[ "${LEONUESEN_ASYNC_PRESENT:-0}" == 1 ]] || buffers+=(VICTORY_ASYNC_PRESENT_COPY=0)
 	local -a all=("${common[@]}" "${display[@]}" "${buffers[@]}")
 	if [[ "$console" == series-s ]]; then all+=("${series_s[@]}"); else all+=("${series_x[@]}"); fi
 	for kv in "${all[@]}"; do
@@ -915,7 +926,7 @@ dark_profile() {
 		log "display: a window of at most ${VICTORY_WINDOW_MAX:-the screen}, the picture ${VICTORY_DISPLAY_MODE:-1920x1080} (LEONUESEN_FULLSCREEN=1: borderless fullscreen)"
 	fi
 	log "ray tracing: off (VICTORY_BVH_BUILDER=${VICTORY_BVH_BUILDER:-0}; the title's own estimate lights the rooms)"
-	log "title memory: ${LEONUESEN_BUFFERS:-copies} (in place: VICTORY_INPLACE=${VICTORY_INPLACE:-0}; copies on the card from ${VICTORY_CARD_BUFFERS_MIN_KB:-?} KiB, up to ${VICTORY_CARD_BUFFERS_MB:-?} MB; LEONUESEN_BUFFERS=copies|card|ps1)"
+	log "title memory: ${LEONUESEN_BUFFERS:-card} (in place: VICTORY_INPLACE=${VICTORY_INPLACE:-0}; copies on the card from ${VICTORY_CARD_BUFFERS_MIN_KB:-?} KiB, up to ${VICTORY_CARD_BUFFERS_MB:-?} MB; LEONUESEN_BUFFERS=copies|card|ps1); present copy as a flight: ${VICTORY_ASYNC_PRESENT_COPY:-?} (LEONUESEN_ASYNC_PRESENT=1: play.ps1's)"
 	hud
 	if [[ "$console" == series-s ]]; then
 		fidelityfx
@@ -1054,7 +1065,9 @@ menu_window() {
 	[[ -x "$bin" && -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]] || return 1
 	local -a args=(--version "$APP $(version_label "$VERSION")")
 	for k in "${MENU_KEYS[@]}"; do args+=("$k=$(menu_value "$k")"); done
-	out="$("$bin" "${args[@]}" 2>>"$LOG_DIR/menu.log")" || { log "menu: its window did not start (see $LOG_DIR/menu.log); the simple menu instead"; return 1; }
+	# Through X like the game (under XWayland): there it is placed in the
+	# middle of the screen, which Wayland leaves to the desktop.
+	out="$(env -u WAYLAND_DISPLAY "$bin" "${args[@]}" 2>>"$LOG_DIR/menu.log")" || { log "menu: its window did not start (see $LOG_DIR/menu.log); the simple menu instead"; return 1; }
 	while IFS= read -r line; do
 		case "$line" in
 		"set "*=*) kv="${line#set }"; menu_set "${kv%%=*}" "${kv#*=}" ;;
@@ -1091,7 +1104,7 @@ menu_show() {
 			hud "FPS-Anzeige (MangoHud): $(on "$hud" && echo an || echo aus)  [nach Neustart]"
 			ambient "Dunkle Bereiche / dark areas (Lichtschätzung): ${amb:-0.8}  [nach Neustart]"
 			console "Konsolenprofil / console: ${con:-series-s}  [nach Neustart]"
-			buffers "Speicher des Spiels / title memory: $(case "${buf:-copies}" in card) echo "Kopien auf der Grafikkarte" ;; ps1 | pc) echo "direkt (play.ps1)" ;; *) echo "Kopien (Standard)" ;; esac)  [nach Neustart]"
+			buffers "Speicher des Spiels / title memory: $(case "${buf:-card}" in copies) echo "Kopien" ;; ps1 | pc) echo "direkt (play.ps1)" ;; *) echo "Kopien auf der Grafikkarte (Standard)" ;; esac)  [nach Neustart]"
 			framegen "Frame-Generierung (FidelityFX, experimentell, erst ab ~30 fps sinnvoll): $(on "$fg" && echo an || echo aus)  [nach Neustart]"
 			restart "Spiel neu starten (übernimmt die Änderungen) / restart the game"
 			quit "Spiel beenden / quit the game"
@@ -1112,8 +1125,8 @@ menu_show() {
 		framegen) if on "$fg"; then menu_set LEONUESEN_FRAMEGEN 0; else menu_set LEONUESEN_FRAMEGEN 1; fi ;;
 		console) if [[ "${con:-series-s}" == series-s ]]; then menu_set LEONUESEN_CONSOLE series-x; else menu_set LEONUESEN_CONSOLE series-s; fi ;;
 		buffers)
-			case "${buf:-copies}" in
-			copies) menu_set LEONUESEN_BUFFERS card ;; card) menu_set LEONUESEN_BUFFERS ps1 ;; *) menu_set LEONUESEN_BUFFERS copies ;;
+			case "${buf:-card}" in
+			card) menu_set LEONUESEN_BUFFERS copies ;; copies) menu_set LEONUESEN_BUFFERS ps1 ;; *) menu_set LEONUESEN_BUFFERS card ;;
 			esac ;;
 		ambient)
 			case "${amb:-0.8}" in
@@ -1143,8 +1156,16 @@ menu_watch_start() {
 	export VICTORY_LAUNCHER_KEYS
 	VICTORY_LAUNCHER_KEYS="$(winpath "$keys")"
 	(
+		local closed=0 now
 		tail -n 0 -F "$keys" 2>/dev/null | while IFS= read -r key; do
-			[[ "$key" == F1* ]] && { log "menu: F1 pressed in the game"; menu_show; }
+			[[ "$key" == F1* ]] || continue
+			# F1 pressed again while the menu was open (or the key that
+			# closed it) does not open it once more.
+			now=$(date +%s%N)
+			((now - closed > 1500000000)) || continue
+			log "menu: F1 pressed in the game"
+			menu_show
+			closed=$(date +%s%N)
 		done
 	) &
 	MENU_WATCH=$!
@@ -1186,7 +1207,16 @@ cpu_line() {
 		server=$((server + (t - was) * 100000 / hz / span))
 	done
 	# The title's threads (the process Wine names victory.exe).
-	pids=$(grep -lx 'victory.exe' /proc/[0-9]*/comm 2>/dev/null | cut -d/ -f3)
+	# The process running victory.exe with the most threads (Wine names
+	# processes differently between versions; the launcher's own shells and
+	# Proton's script name it in their command lines too, with few threads).
+	pids=""
+	local most=0 n
+	for f in $(grep -l -a 'victory\.exe' /proc/[0-9]*/cmdline 2>/dev/null); do
+		pid=${f#/proc/}; pid=${pid%/cmdline}
+		n=$(ls "/proc/$pid/task" 2>/dev/null | wc -l)
+		((n > most)) && { most=$n; pids=$pid; }
+	done
 	local rows=()
 	for pid in $pids; do
 		for f in /proc/"$pid"/task/[0-9]*; do

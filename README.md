@@ -66,9 +66,13 @@ Commands: `--setup`, `--prebuild`, `--run`, `--capture` (diagnostics build: save
 `--version`, `--help`.
 
 Settings: `LEONUESEN_FULLSCREEN=1`, `LEONUESEN_HUD=1`, `LEONUESEN_WARM_ALL=1` (builds every pipeline the title created
-before the start, not only those it drew with; takes much longer), `LEONUESEN_BUFFERS=copies|card|ps1` (where the graphics
-card reads the title's memory: copies made with each submission, the default; those copies on the card from 64 KiB;
-or play.ps1's memory in place, which with late submissions can show a later frame's bytes), `LEONUESEN_CONSOLE=series-x|series-s`,
+before the start, not only those it drew with; takes much longer), `LEONUESEN_BUFFERS=card|copies|ps1` (where the graphics
+card reads the title's memory: copies made with each submission, those from 64 KiB on the card, the default; the same
+copies all in the PC's memory; or play.ps1's memory in place, which with late submissions can show a later frame's
+bytes and makes the card wait on the PCIe bus), `LEONUESEN_ASYNC_PRESENT=1` (play.ps1's copy to the back buffer as a
+flight of its own; off by default because the intro video stepped back and forth with it),
+`VICTORY_CARD_MARGIN_MB=<MB>` (how much of the card's memory stays free for Proton and the desktop, default 512),
+`LEONUESEN_CONSOLE=series-x|series-s`,
 `LEONUESEN_FIDELITYFX=<folder>`, `LEONUESEN_FRAMEGEN=1`,
 `LEONUESEN_PROTON=<path>`, `LEONUESEN_STOCK_WINESERVER=1`
 (Proton's own wineserver), `LEONUESEN_POOL_ASSERT=1` (keeps the title's pool stop), `LEONUESEN_NO_UPDATE=1`,
@@ -152,10 +156,13 @@ Befehle: `--setup`, `--prebuild`, `--run`, `--capture` (Diagnose-Build: speicher
 `--version`, `--help`.
 
 Einstellungen: `LEONUESEN_FULLSCREEN=1`, `LEONUESEN_HUD=1`, `LEONUESEN_WARM_ALL=1` (baut vor dem Start jede Pipeline, die
-der Titel angelegt hat, nicht nur die, mit denen er gezeichnet hat; dauert viel länger), `LEONUESEN_BUFFERS=copies|card|ps1`
-(woher die Grafikkarte den Speicher des Titels liest: Kopien, die mit jeder Übergabe gemacht werden, Standard; diese
-Kopien ab 64 KiB auf der Grafikkarte; oder wie play.ps1 direkt, was mit späten Übergaben Bytes eines späteren Bildes
-zeigen kann),
+der Titel angelegt hat, nicht nur die, mit denen er gezeichnet hat; dauert viel länger), `LEONUESEN_BUFFERS=card|copies|ps1`
+(woher die Grafikkarte den Speicher des Titels liest: Kopien, die mit jeder Übergabe gemacht werden, die ab 64 KiB auf
+der Grafikkarte, Standard; dieselben Kopien alle im Arbeitsspeicher des PCs; oder wie play.ps1 direkt, was mit späten
+Übergaben Bytes eines späteren Bildes zeigen kann und die Grafikkarte auf den PCIe-Bus warten lässt),
+`LEONUESEN_ASYNC_PRESENT=1` (die Kopie in den Backbuffer wie bei play.ps1 als eigener Flight; standardmäßig aus, weil
+das Intro-Video damit vor und zurück sprang), `VICTORY_CARD_MARGIN_MB=<MB>` (wie viel Speicher der Grafikkarte für
+Proton und den Desktop frei bleibt, Standard 512),
 `LEONUESEN_CONSOLE=series-x|series-s`, `LEONUESEN_FIDELITYFX=<Ordner>`, `LEONUESEN_FRAMEGEN=1`,
 `LEONUESEN_PROTON=<Pfad>`, `LEONUESEN_STOCK_WINESERVER=1`
 (Protons eigener wineserver), `LEONUESEN_POOL_ASSERT=1` (behält den Pool-Halt des Titels), `LEONUESEN_NO_UPDATE=1`,

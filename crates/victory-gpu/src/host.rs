@@ -90,7 +90,11 @@ enum Retired {
 unsafe impl Send for Retired {}
 
 /// The card's budget we plan with, from the system's: `VICTORY_CARD_BUDGET_MB`
-/// if set (at most the system's), else under Wine the system's less 1 GiB.
+/// if set (at most the system's), else under Wine the system's less
+/// `VICTORY_CARD_MARGIN_MB` (512 MB; it was 1 GiB, and on an RX 6600 XT,
+/// whose system budget already leaves out what the desktop holds, the
+/// title's textures then waited for room while 1.5 GB of the card stood
+/// unused: some stayed missing).
 /// On Windows the system moves what does not fit to the PC's memory; on
 /// Linux nothing does, and what the desktop asks for next is refused: with
 /// the system's 6.2 GB budget on an 8 GB card the title went on to 7.7 GB
@@ -102,7 +106,14 @@ pub(crate) fn planned_card_budget(system: u64) -> u64 {
     });
     match asked {
         Some(budget) => budget.min(system),
-        None if under_wine() => system.saturating_sub(1 << 30),
+        None if under_wine() => {
+            static MARGIN: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
+            let margin = *MARGIN.get_or_init(|| {
+                std::env::var("VICTORY_CARD_MARGIN_MB").ok().and_then(|v| v.trim().parse::<u64>().ok()).unwrap_or(512)
+                    << 20
+            });
+            system.saturating_sub(margin)
+        }
         None => system,
     }
 }
