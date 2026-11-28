@@ -6,10 +6,14 @@
 #      the program's own output, crashes) to ~/.local/share/leonuesen/logs,
 #   2. checks the user's own GitHub releases for a newer AppImage and offers
 #      the update (download, SHA-256 check, replace, restart),
-#   3. asks once for the game folder and the title's executable,
-#   4. builds the shader cache and the compute pipelines ahead of time after
-#      an update or when the game files changed,
-#   5. starts the title; F1 in its window opens the settings menu (a window
+#   3. shows the start window (bin/leonuesen-menu --launcher): the game
+#      folder, the shader cache, the update if there is one, the settings,
+#      and "Spielen" or "Messen" (a measuring run); without a display, or if
+#      the window does not start, the dialogs and the terminal as before,
+#   4. asks once for the game folder and the title's executable,
+#   5. builds the shader cache and the compute pipelines ahead of time after
+#      an update or when the game files changed (its progress in a window),
+#   6. starts the title; F1 in its window opens the settings menu (a window
 #      of its own, kdialog or zenity as a fallback) over the running game,
 #      with restart and quit.
 #
@@ -22,7 +26,9 @@
 #   --report packs them in.
 # Environment: LEONUESEN_NO_UPDATE=1, LEONUESEN_DEBUG=1, LEONUESEN_PROTON=<path
 #              to a proton script or a wine binary>, LEONUESEN_PROTON_LOG=1,
-#              LEONUESEN_NO_TERMINAL=1, LEONUESEN_REPO=<owner/repo>,
+#              LEONUESEN_NO_TERMINAL=1, LEONUESEN_TERMINAL=1 (a terminal
+#              window beside the start window), LEONUESEN_NO_LAUNCHER=1 (no
+#              start window), LEONUESEN_REPO=<owner/repo>,
 #              LEONUESEN_CONSOLE=series-x|series-s (default: series-s, the
 #              fork's validated profile), LEONUESEN_FIDELITYFX=<folder with the PC
 #              FidelityFX SDK signedbin; default: the data folder's
@@ -287,8 +293,19 @@ ui_file() {
 	fi
 }
 
+# Whether the start window can show (the menu program and a display): it shows
+# the work and its progress, and no terminal window is opened for it.
+# LEONUESEN_NO_LAUNCHER=1: no start window, the dialogs and the terminal as before.
+launcher_possible() {
+	[[ -z "${LEONUESEN_NO_LAUNCHER:-}" && -x "$HERE/bin/leonuesen-menu" && -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]]
+}
+
 # Double-clicked from the file manager: show the work in a terminal window so
-# progress is visible (it is in the master log either way).
+# progress is visible (it is in the master log either way). Not when the
+# start window does that (LEONUESEN_TERMINAL=1: a terminal all the same).
+if [[ $# -eq 0 && -z "${LEONUESEN_TERMINAL:-}" ]] && launcher_possible; then
+	export LEONUESEN_NO_TERMINAL=1
+fi
 if [[ ! -t 2 && -z "${LEONUESEN_NO_TERMINAL:-}" && -z "${LEONUESEN_IN_TERMINAL:-}" ]]; then
 	for term in konsole gnome-terminal xterm; do
 		if have "$term"; then
@@ -598,9 +615,14 @@ mmss() { printf '%d:%02d' $(($1 / 60)) $(($1 % 60)); }
 # for a while it says so: one large pipeline can keep the driver busy for
 # minutes. Runs in the background until stopped.
 progress_watch() {
-	local file="$1" label="${2:-Shader-Vorbau / prebuild}" tty="" gui="" ref="" qd="" fifo=""
+	local file="$1" label="${2:-Shader-Vorbau / prebuild}" tty="" gui="" ref="" qd="" fifo="" own="" want_own=""
 	[[ -t 2 ]] && tty=1
-	if have zenity && [[ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]]; then
+	if launcher_possible; then
+		# The start window's look (it reads the file itself), once the step
+		# has taken two seconds: the pipelines' step at every start is mostly
+		# done sooner.
+		want_own=1
+	elif have zenity && [[ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]]; then
 		fifo="$(mktemp -u "${TMPDIR:-/tmp}/leonuesen-progress.XXXXXX")"
 		if mkfifo "$fifo"; then
 			exec 7<>"$fifo"
@@ -614,6 +636,7 @@ progress_watch() {
 	fi
 	stop() {
 		[[ -n "$tty" ]] && printf '\n' >&2
+		[[ -n "$own" ]] && kill "$own" 2>/dev/null
 		[[ -n "$gui" ]] && kill "$gui" 2>/dev/null
 		[[ -n "$fifo" ]] && { exec 7>&-; rm -f "$fifo"; }
 		# shellcheck disable=SC2086
@@ -625,6 +648,12 @@ progress_watch() {
 	local bar text rate eta width=30 fill
 	while :; do
 		sleep 1
+		if [[ -n "$want_own" && -z "$own" ]] && ((SECONDS - t0 >= 2)); then
+			env -u WAYLAND_DISPLAY "$HERE/bin/leonuesen-menu" --progress "$file" --label "${label%% / *}" \
+				--note "Das Spiel startet danach von selbst." \
+				--version "$APP $(version_label "$VERSION")" >/dev/null 2>>"$LOG_DIR/menu.log" &
+			own=$!
+		fi
 		i=$(((i + 1) % 4))
 		phase="" made=0 total=0 secs=0
 		[[ -r "$file" ]] && read -r phase made total secs <"$file" 2>/dev/null
@@ -740,18 +769,22 @@ prebuild_pipelines() {
 # ---------------------------------------------------------------------------
 # Updates from the user's own releases
 
-check_update() {
+# A newer release with the AppImage and its checksum: UPDATE_TAG, UPDATE_URL
+# and UPDATE_SUM set, and true; else false.
+UPDATE_TAG="" UPDATE_URL="" UPDATE_SUM=""
+find_update() {
 	section "Update check"
-	if [[ -n "${LEONUESEN_NO_UPDATE:-}" ]]; then log "off (LEONUESEN_NO_UPDATE)"; return 0; fi
-	if [[ -z "${APPIMAGE:-}" ]]; then log "not running as an AppImage; skipped"; return 0; fi
-	have curl || { log "curl missing; skipped"; return 0; }
+	UPDATE_TAG="" UPDATE_URL="" UPDATE_SUM=""
+	if [[ -n "${LEONUESEN_NO_UPDATE:-}" ]]; then log "off (LEONUESEN_NO_UPDATE)"; return 1; fi
+	if [[ -z "${APPIMAGE:-}" ]]; then log "not running as an AppImage; skipped"; return 1; fi
+	have curl || { log "curl missing; skipped"; return 1; }
 	local json code
 	json="$(mktemp)"
 	code="$(curl -sS -m 15 -o "$json" -w '%{http_code}' -H 'Accept: application/vnd.github+json' "https://api.github.com/repos/$REPO/releases/latest" 2>&9)"
 	if [[ "$code" != 200 ]]; then
 		log "no public release reachable (HTTP $code); the repository is probably private right now"
 		rm -f "$json"
-		return 0
+		return 1
 	fi
 	local tag url sum
 	tag="$(grep -m1 '"tag_name"' "$json" | sed -E 's/.*"tag_name": *"([^"]+)".*/\1/')"
@@ -759,17 +792,51 @@ check_update() {
 	sum="$(grep -o "\"browser_download_url\": *\"[^\"]*/$ASSET.sha256\"" "$json" | sed -E 's/.*"(https[^"]+)"/\1/')"
 	rm -f "$json"
 	log "installed: $(version_label "$VERSION"), latest release: $(version_label "$tag")"
-	if ! version_newer "$VERSION" "$tag"; then log "up to date"; return 0; fi
-	if [[ -z "$url" || -z "$sum" ]]; then log "release $tag has no $ASSET with checksum; skipped"; return 0; fi
+	if ! version_newer "$VERSION" "$tag"; then log "up to date"; return 1; fi
+	if [[ -z "$url" || -z "$sum" ]]; then log "release $tag has no $ASSET with checksum; skipped"; return 1; fi
+	UPDATE_TAG="$tag" UPDATE_URL="$url" UPDATE_SUM="$sum"
+	log "update available: $(version_label "$tag")"
+}
+
+# The update check with a question (without the start window).
+check_update() {
+	find_update || return 0
+	offer_update
+}
+
+offer_update() {
+	local tag="$UPDATE_TAG"
+	[[ -n "$tag" ]] || return 0
 	ui_yesno "Update verfügbar: $(version_label "$tag") (installiert: $(version_label "$VERSION")).\nJetzt aktualisieren? Einstellungen, Spielstände und Logs bleiben erhalten.\n\nUpdate available. Update now?" || return 0
-	do_update "$tag" "$url" "$sum"
+	do_update "$UPDATE_TAG" "$UPDATE_URL" "$UPDATE_SUM"
 }
 
 do_update() {
 	local tag="$1" url="$2" sum="$3" dest="${APPIMAGE}"
 	section "Update to $tag"
-	local tmp="$dest.download"
-	logged curl -fL --retry 3 -o "$tmp" "$url" || { rm -f "$tmp"; die "Download fehlgeschlagen / download failed"; }
+	local tmp="$dest.download" progress="$CACHE/update-progress.txt" total=0 window="" pid rc=0 t0=$SECONDS
+	if launcher_possible; then
+		# The download's progress in a window: the bytes there of the size the
+		# server gives.
+		mkdir -p "$CACHE"
+		total="$(curl -sIL -m 20 "$url" 2>/dev/null | tr -d '\r' | awk 'tolower($1) == "content-length:" { n = $2 } END { print n + 0 }')"
+		echo "download 0 ${total:-0} 0" >"$progress"
+		env -u WAYLAND_DISPLAY "$HERE/bin/leonuesen-menu" --progress "$progress" --bytes --label "Update auf $(version_label "$tag")" \
+			--note "Einstellungen, Spielstände und Logs bleiben erhalten. Danach startet Leonuesen neu." \
+			--version "$APP $(version_label "$VERSION")" >/dev/null 2>>"$LOG_DIR/menu.log" &
+		window=$!
+	fi
+	log "\$ curl -fL --retry 3 -o $tmp $url"
+	curl -fsSL --retry 3 -o "$tmp" "$url" 2>&9 &
+	pid=$!
+	while kill -0 "$pid" 2>/dev/null; do
+		sleep 1
+		[[ -n "$window" ]] && echo "download $(stat -c %s "$tmp" 2>/dev/null || echo 0) ${total:-0} $((SECONDS - t0))" >"$progress.part" && mv -f "$progress.part" "$progress"
+	done
+	wait "$pid" || rc=$?
+	[[ -n "$window" ]] && kill "$window" 2>/dev/null
+	log "download: exit code $rc, $(stat -c %s "$tmp" 2>/dev/null || echo 0) bytes in $(mmss $((SECONDS - t0))) min"
+	((rc == 0)) || { rm -f "$tmp"; die "Download fehlgeschlagen / download failed"; }
 	local want got
 	want="$(curl -fsSL "$sum" | awk '{print $1}')"
 	got="$(sha256sum "$tmp" | awk '{print $1}')"
@@ -1308,6 +1375,71 @@ gpu_monitor_stop() {
 
 # Starts the title, and again as long as the menu asks for a restart.
 MENU_RESTART="$DATA_ROOT/run/restart-$$"
+# Another game folder, from the start window: the folder, and the title's
+# executable in it (the only one, else asked for). Nothing chosen: the folder
+# stays as it was.
+choose_game() {
+	local dir exe="" k
+	local -a exes
+	dir="$(ui_folder "Spielordner / Game folder")"
+	if [[ -z "$dir" || ! -d "$dir" ]]; then
+		log "start window: no folder chosen; the game folder stays ${GAME_DIR:-(none)}"
+		return 0
+	fi
+	mapfile -t exes < <(find "$dir" -maxdepth 2 -iname '*.exe' -printf '%s\t%p\n' 2>/dev/null | sort -rn | cut -f2)
+	log "start window: folder $dir, executables found: ${#exes[@]}"
+	for k in "${exes[@]}"; do log "  $k"; done
+	if ((${#exes[@]} == 1)); then
+		exe="${exes[0]}"
+	elif ((${#exes[@]} > 1)); then
+		exe="$(ui_file "Titel-exe / Title executable" "$dir")"
+	fi
+	if [[ -z "$exe" || ! -f "$exe" ]]; then
+		ui_error "In $dir wurde keine ausführbare Datei (.exe) gewählt. Der bisherige Spielordner bleibt.\n\nNo executable chosen; the game folder stays as it was."
+		return 0
+	fi
+	GAME_DIR="$dir"
+	TITLE_EXE="$exe"
+	save_conf
+}
+
+# The start window: the game folder, the shader cache, an update, the
+# settings, and "Spielen" or "Messen". Sets LAUNCH (play, diag or quit); false
+# if the window did not start (the plain start then).
+LAUNCH=""
+launcher() {
+	local bin="$HERE/bin/leonuesen-menu" out line kv choice k shaders diag=0
+	[[ -f "$DIAG_EXE" ]] && diag=1
+	while :; do
+		shaders=stale
+		[[ -n "$GAME_DIR" && -f "$TITLE_EXE" ]] && shaders_current && shaders=current
+		local -a args=(--launcher --version "$APP $(version_label "$VERSION")" "GAME_DIR=$GAME_DIR" "TITLE_EXE=$TITLE_EXE"
+			"SHADERS=$shaders" "DIAG=$diag" "UPDATE=${UPDATE_TAG:+$(version_label "$UPDATE_TAG")}")
+		for k in "${MENU_KEYS[@]}"; do args+=("$k=$(menu_value "$k")"); done
+		section "Start window"
+		out="$(env -u WAYLAND_DISPLAY "$bin" "${args[@]}" 2>>"$LOG_DIR/menu.log")" || {
+			log "start window: it did not start (see $LOG_DIR/menu.log); the plain start instead"
+			return 1
+		}
+		choice=""
+		while IFS= read -r line; do
+			case "$line" in
+			"set "*=*) kv="${line#set }"; menu_set "${kv%%=*}" "${kv#*=}" ;;
+			"action "*) choice="${line#action }" ;;
+			esac
+		done <<<"$out"
+		log "start window: ${choice:-closed}"
+		case "$choice" in
+		play) LAUNCH=play; return 0 ;;
+		measure) LAUNCH=diag; return 0 ;;
+		update) do_update "$UPDATE_TAG" "$UPDATE_URL" "$UPDATE_SUM" ;;
+		folder) choose_game ;;
+		logs) (xdg-open "$LOG_DIR" >/dev/null 2>&1 &) ;;
+		*) LAUNCH=quit; return 0 ;;
+		esac
+	done
+}
+
 play() {
 	local rc mode="${1:-}"
 	while :; do
@@ -1331,7 +1463,7 @@ play() {
 main() {
 	case "${1:-}" in
 	--version) echo "$APP $(version_label "$VERSION")"; exit 0 ;;
-	--help | -h) sed -n '2,32p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+	--help | -h) sed -n '2,/^$/p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
 	--log) ${PAGER:-less} "$LOG_DIR/master-latest.log"; exit 0 ;;
 	esac
 	system_report
@@ -1344,11 +1476,24 @@ main() {
 	--capture) setup_proton; setup_game; play capture ;;
 	--diag) setup_proton; setup_game; prepare; play diag ;;
 	"")
-		check_update
-		setup_proton
-		setup_game
-		prepare
-		play
+		if launcher_possible; then
+			find_update || true
+			setup_proton
+			if launcher; then
+				[[ "$LAUNCH" == quit ]] && { log "start window closed; nothing started"; publish_log; exit 0; }
+			else
+				offer_update
+			fi
+			setup_game
+			prepare
+			if [[ "$LAUNCH" == diag ]]; then play diag; else play; fi
+		else
+			check_update
+			setup_proton
+			setup_game
+			prepare
+			play
+		fi
 		;;
 	*) die "unknown option: $1 (see --help)" ;;
 	esac

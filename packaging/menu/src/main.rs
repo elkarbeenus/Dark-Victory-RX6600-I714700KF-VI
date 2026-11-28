@@ -7,6 +7,17 @@
 //! measuring run) or `action quit`. It changes no file
 //! itself; the launcher writes the settings and ends or restarts the game.
 //! The look follows LaküenRecomp's builder (its dark theme and colours).
+//!
+//! `--launcher`: the window before the game. It shows the game folder, the
+//! state of the shader cache and an update when there is one, and the same
+//! settings; it prints the settings changed and `action play`, `action
+//! measure`, `action update`, `action folder` (choose another game folder),
+//! `action logs` or `action quit`.
+//!
+//! `--progress <file>`: a window for the launcher's long steps (the shader
+//! prebuild, an update's download). It reads `<phase> <done> <total>
+//! <seconds>` from the file twice a second until the launcher ends it;
+//! `--label`, `--note`, and `--bytes` when the numbers are bytes.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -250,6 +261,58 @@ fn big_button(text: &str, fill: Color32, ink: Color32, line: Color32) -> egui::B
         .min_size(egui::vec2(160.0, 42.0))
 }
 
+/// The picture's settings, in the F1 menu and in the launcher.
+fn picture_rows(ui: &mut egui::Ui, now: &mut Values) {
+    ui.label(RichText::new("BILD").size(11.5).strong().color(INK_FAINT));
+    row(ui, "Anzeige", "Fenster bis 1600×900 oder randloses Vollbild", |ui| {
+        choice(ui, &mut now.fullscreen, ["Fenster", "Vollbild"]);
+    });
+    ui.separator();
+    row(ui, "Dunkle Bereiche", "Stärke der Lichtschätzung (Raytracing ist aus)", |ui| {
+        ui.add(egui::Slider::new(&mut now.ambient, 0.2..=1.4).step_by(0.1).fixed_decimals(1).show_value(true));
+    });
+    ui.separator();
+    row(ui, "FPS-Anzeige", "MangoHud-Overlay oben links, falls installiert", |ui| {
+        switch(ui, &mut now.hud);
+    });
+}
+
+/// The settings of speed, in the F1 menu and in the launcher.
+fn performance_rows(ui: &mut egui::Ui, now: &mut Values) {
+    ui.label(RichText::new("LEISTUNG").size(11.5).strong().color(INK_FAINT));
+    row(ui, "Konsolenprofil", "Series S ist das für 8-GB-Karten abgestimmte", |ui| {
+        choice(ui, &mut now.series_x, ["Series S", "Series X"]);
+    });
+    ui.separator();
+    row(ui, "Speicher des Spiels", "Grafikkarte = schnell · Kopien, direkt = zum Vergleich", |ui| {
+        choices(ui, &mut now.memory, &["Grafikkarte", "Kopien", "direkt"]);
+    });
+    ui.separator();
+    row(ui, "Hochskalierung", "Spiel = weniger Kopien, schneller · FSR = wie bisher (nötig für Frame-Gen.)", |ui| {
+        choice(ui, &mut now.fsr, ["Spiel", "FSR"]);
+    });
+    ui.separator();
+    row(ui, "Upload zur Karte", "Änderungen = schneller (neu) · Ganze Blöcke = wie bis test.12, falls Licht oder Geometrie spinnen", |ui| {
+        choice(ui, &mut now.whole_uploads, ["Änderungen", "Ganze Blöcke"]);
+    });
+    ui.separator();
+    row(ui, "Frame-Generierung", "FidelityFX, experimentell · erst ab ~30 fps sinnvoll, bremst sonst", |ui| {
+        switch(ui, &mut now.framegen);
+    });
+}
+
+/// The header of every window: the name and the version.
+fn header(ui: &mut egui::Ui, version: &str, line: &str) {
+    ui.horizontal(|ui| {
+        ui.label(RichText::new("Leonuesen").size(26.0).strong().color(INK));
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            ui.label(RichText::new(version).size(12.0).color(INK_FAINT));
+        });
+    });
+    ui.label(RichText::new(line).size(13.0).color(INK_SOFT));
+    ui.add_space(6.0);
+}
+
 impl eframe::App for Menu {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         if ctx.input(|i| i.key_pressed(egui::Key::Escape) || i.key_pressed(egui::Key::F1)) {
@@ -281,46 +344,9 @@ impl eframe::App for Menu {
 
                 let mut measure = false;
                 let now = &mut self.now;
+                card(ui, |ui| picture_rows(ui, now));
                 card(ui, |ui| {
-                    ui.label(RichText::new("BILD").size(11.5).strong().color(INK_FAINT));
-                    row(ui, "Anzeige", "Fenster bis 1600×900 oder randloses Vollbild", |ui| {
-                        choice(ui, &mut now.fullscreen, ["Fenster", "Vollbild"]);
-                    });
-                    ui.separator();
-                    row(ui, "Dunkle Bereiche", "Stärke der Lichtschätzung (Raytracing ist aus)", |ui| {
-                        ui.add(
-                            egui::Slider::new(&mut now.ambient, 0.2..=1.4)
-                                .step_by(0.1)
-                                .fixed_decimals(1)
-                                .show_value(true),
-                        );
-                    });
-                    ui.separator();
-                    row(ui, "FPS-Anzeige", "MangoHud-Overlay oben links, falls installiert", |ui| {
-                        switch(ui, &mut now.hud);
-                    });
-                });
-                card(ui, |ui| {
-                    ui.label(RichText::new("LEISTUNG").size(11.5).strong().color(INK_FAINT));
-                    row(ui, "Konsolenprofil", "Series S ist das für 8-GB-Karten abgestimmte", |ui| {
-                        choice(ui, &mut now.series_x, ["Series S", "Series X"]);
-                    });
-                    ui.separator();
-                    row(ui, "Speicher des Spiels", "Grafikkarte = schnell · Kopien, direkt = zum Vergleich", |ui| {
-                        choices(ui, &mut now.memory, &["Grafikkarte", "Kopien", "direkt"]);
-                    });
-                    ui.separator();
-                    row(ui, "Hochskalierung", "Spiel = weniger Kopien, schneller · FSR = wie bisher (nötig für Frame-Gen.)", |ui| {
-                        choice(ui, &mut now.fsr, ["Spiel", "FSR"]);
-                    });
-                    ui.separator();
-                    row(ui, "Upload zur Karte", "Änderungen = schneller (neu) · Ganze Blöcke = wie bis test.12, falls Licht oder Geometrie spinnen", |ui| {
-                        choice(ui, &mut now.whole_uploads, ["Änderungen", "Ganze Blöcke"]);
-                    });
-                    ui.separator();
-                    row(ui, "Frame-Generierung", "FidelityFX, experimentell · erst ab ~30 fps sinnvoll, bremst sonst", |ui| {
-                        switch(ui, &mut now.framegen);
-                    });
+                    performance_rows(ui, now);
                     ui.separator();
                     row(ui, "Messlauf", "Einmal neu mit Zeitmessung (langsamer) · das Log zeigt, wohin die Zeit geht", |ui| {
                         let button = egui::Button::new(RichText::new("Messen").size(13.5).color(INK))
@@ -379,48 +405,380 @@ impl eframe::App for Menu {
     }
 }
 
+/// The window before the game ([`main`]'s `--launcher`).
+struct Launcher {
+    before: Values,
+    now: Values,
+    version: String,
+    game_dir: String,
+    title_exe: String,
+    shaders_current: bool,
+    update: String,
+    diag: bool,
+    outcome: Rc<RefCell<Outcome>>,
+    closing: bool,
+}
+
+impl Launcher {
+    fn finish(&mut self, ctx: &egui::Context, action: &'static str) {
+        if self.closing {
+            return;
+        }
+        self.closing = true;
+        let before = self.before.pairs();
+        let mut outcome = self.outcome.borrow_mut();
+        outcome.changed = self.now.pairs().into_iter().filter(|pair| !before.contains(pair)).collect();
+        outcome.action = Some(action);
+        drop(outcome);
+        ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+    }
+}
+
+/// The last part of a path, or all of it.
+fn file_name(path: &str) -> &str {
+    path.rsplit('/').find(|part| !part.is_empty()).unwrap_or(path)
+}
+
+/// A small button of the launcher's.
+fn small_button(text: &str) -> egui::Button<'static> {
+    egui::Button::new(RichText::new(text.to_owned()).size(13.5).color(INK))
+        .fill(RAISED_HOVER)
+        .stroke(Stroke::new(1.0, LINE))
+        .rounding(Rounding::same(8.0))
+        .min_size(egui::vec2(96.0, 30.0))
+}
+
+impl eframe::App for Launcher {
+    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        if ctx.input(|i| i.viewport().close_requested()) && !self.closing {
+            // The window's own close button: nothing starts, what was changed is kept.
+            let before = self.before.pairs();
+            let mut outcome = self.outcome.borrow_mut();
+            outcome.changed = self.now.pairs().into_iter().filter(|pair| !before.contains(pair)).collect();
+            outcome.action = Some("quit");
+            self.closing = true;
+        }
+        let ready = !self.game_dir.is_empty();
+        if ready && ctx.input(|i| i.key_pressed(egui::Key::Enter)) {
+            self.finish(ctx, "play");
+        }
+        egui::TopBottomPanel::bottom("start")
+            .frame(egui::Frame::none().fill(PAGE).inner_margin(egui::Margin::symmetric(22.0, 14.0)))
+            .show(ctx, |ui| {
+                let hint = if !ready {
+                    "Zuerst den Ordner mit deinen Spieldateien wählen."
+                } else if self.diag {
+                    "Messen: einmal mit Zeitmessung (Diagnose-Build, langsamer) · das Master-Log zeigt, wohin die Zeit geht."
+                } else {
+                    "Diese Version hat keinen Diagnose-Build: Messen geht nicht."
+                };
+                ui.label(RichText::new(hint).size(12.5).color(INK_FAINT));
+                ui.add_space(4.0);
+                ui.horizontal(|ui| {
+                    if ui.add_enabled(ready, big_button("▶  Spielen", GO, GO_INK, GO_HOVER)).clicked() {
+                        self.finish(ctx, "play");
+                    }
+                    if ui.add_enabled(ready && self.diag, big_button("Messen", BRAND, INK, BRAND_HOVER)).clicked() {
+                        self.finish(ctx, "measure");
+                    }
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        let quit = big_button("Beenden", RAISED_HOVER, BAD, BAD).min_size(egui::vec2(110.0, 42.0));
+                        if ui.add(quit).clicked() {
+                            self.finish(ctx, "quit");
+                        }
+                        if ui.add(small_button("Logs").min_size(egui::vec2(80.0, 42.0))).clicked() {
+                            self.finish(ctx, "logs");
+                        }
+                    });
+                });
+            });
+        egui::CentralPanel::default()
+            .frame(egui::Frame::none().fill(PAGE).inner_margin(egui::Margin::same(22.0)))
+            .show(ctx, |ui| {
+                header(ui, &self.version, "Start · Einstellungen vor dem Spiel. Im Spiel öffnet F1 das Menü.");
+                let mut action = None;
+                if !self.update.is_empty() {
+                    egui::Frame::none()
+                        .fill(Color32::from_rgba_unmultiplied(0x3D, 0x63, 0xE6, 0x26))
+                        .stroke(Stroke::new(1.0, BRAND_HOVER))
+                        .rounding(Rounding::same(12.0))
+                        .inner_margin(egui::Margin::symmetric(16.0, 10.0))
+                        .show(ui, |ui| {
+                            ui.set_width(ui.available_width());
+                            row(
+                                ui,
+                                &format!("Update verfügbar: {}", self.update),
+                                "Einstellungen, Spielstände und Logs bleiben erhalten · danach startet Leonuesen neu",
+                                |ui| {
+                                    if ui.add(big_button("Aktualisieren", BRAND, INK, BRAND_HOVER)).clicked() {
+                                        action = Some("update");
+                                    }
+                                },
+                            );
+                        });
+                    ui.add_space(4.0);
+                }
+                egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+                    card(ui, |ui| {
+                        ui.label(RichText::new("SPIEL").size(11.5).strong().color(INK_FAINT));
+                        let folder = if ready { self.game_dir.as_str() } else { "noch nicht gewählt" };
+                        row(ui, "Spielordner", folder, |ui| {
+                            let text = if ready { "Ändern …" } else { "Wählen …" };
+                            if ui.add(small_button(text)).clicked() {
+                                action = Some("folder");
+                            }
+                        });
+                        if !self.title_exe.is_empty() {
+                            ui.separator();
+                            row(ui, "Programm", file_name(&self.title_exe), |_| {});
+                        }
+                        ui.separator();
+                        let (state, color) = if self.shaders_current {
+                            ("aktuell", GO)
+                        } else {
+                            ("wird vor dem Start übersetzt", WARN)
+                        };
+                        row(
+                            ui,
+                            "Shader-Cache",
+                            "einmalig nach einem Update oder neuen Spieldateien, das dauert einige Minuten",
+                            |ui| {
+                                ui.label(RichText::new(state).size(13.5).color(color));
+                            },
+                        );
+                    });
+                    let now = &mut self.now;
+                    card(ui, |ui| picture_rows(ui, now));
+                    card(ui, |ui| performance_rows(ui, now));
+                    ui.label(
+                        RichText::new("Die Einstellungen gelten für den nächsten Start und stehen im Spiel auch im F1-Menü.")
+                            .size(12.5)
+                            .color(INK_FAINT),
+                    );
+                });
+                if let Some(action) = action {
+                    self.finish(ctx, action);
+                }
+            });
+    }
+}
+
+/// A window for the launcher's long steps ([`main`]'s `--progress`).
+struct Progress {
+    file: std::path::PathBuf,
+    label: String,
+    note: String,
+    version: String,
+    bytes: bool,
+    started: std::time::Instant,
+    looked: Option<std::time::Instant>,
+    /// Done, total and seconds as last read.
+    state: Option<(u64, u64, u64)>,
+    /// The done count last seen to move, and when.
+    moved: (u64, std::time::Instant),
+}
+
+/// Seconds as minutes and seconds: 75 -> "1:15".
+fn mmss(seconds: u64) -> String {
+    format!("{}:{:02}", seconds / 60, seconds % 60)
+}
+
+impl Progress {
+    fn look(&mut self) {
+        let due = self.looked.is_none_or(|at| at.elapsed() >= std::time::Duration::from_millis(500));
+        if !due {
+            return;
+        }
+        self.looked = Some(std::time::Instant::now());
+        let Ok(text) = std::fs::read_to_string(&self.file) else {
+            return;
+        };
+        let mut words = text.split_whitespace();
+        let _phase = words.next();
+        let numbers: Vec<u64> = words.take(3).filter_map(|w| w.parse().ok()).collect();
+        if let &[done, total, seconds] = numbers.as_slice() {
+            if done != self.moved.0 {
+                self.moved = (done, std::time::Instant::now());
+            }
+            self.state = Some((done, total, seconds));
+        }
+    }
+
+    fn amount(&self, n: u64) -> String {
+        if self.bytes {
+            format!("{:.0} MB", n as f64 / 1e6)
+        } else {
+            n.to_string()
+        }
+    }
+}
+
+impl eframe::App for Progress {
+    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.look();
+        ctx.request_repaint_after(std::time::Duration::from_millis(500));
+        egui::CentralPanel::default()
+            .frame(egui::Frame::none().fill(PAGE).inner_margin(egui::Margin::same(22.0)))
+            .show(ctx, |ui| {
+                header(ui, &self.version, "Vorbereitung");
+                card(ui, |ui| {
+                    ui.label(RichText::new(&self.label).size(16.5).strong().color(INK));
+                    ui.add_space(4.0);
+                    match self.state {
+                        Some((done, total, seconds)) if total > 0 => {
+                            let share = (done as f32 / total as f32).clamp(0.0, 1.0);
+                            ui.add(egui::ProgressBar::new(share).show_percentage().fill(BRAND));
+                            let mut line = format!("{} von {} · {}", self.amount(done), self.amount(total), mmss(seconds));
+                            if done > 0 && seconds > 0 && done < total {
+                                line += &format!(" · noch etwa {}", mmss((total - done) * seconds / done));
+                            }
+                            ui.label(RichText::new(line).size(13.0).color(INK_SOFT));
+                            let still = self.moved.1.elapsed().as_secs();
+                            if still >= 90 && done < total {
+                                ui.label(
+                                    RichText::new(format!(
+                                        "Ein großer Schritt braucht gerade länger ({}) – bitte nicht abbrechen.",
+                                        mmss(still)
+                                    ))
+                                    .size(13.0)
+                                    .color(WARN),
+                                );
+                            }
+                        }
+                        _ => {
+                            ui.add(egui::ProgressBar::new(0.0).animate(true).fill(BRAND));
+                            ui.label(
+                                RichText::new(format!("startet … {}", mmss(self.started.elapsed().as_secs())))
+                                    .size(13.0)
+                                    .color(INK_SOFT),
+                            );
+                        }
+                    }
+                });
+                if !self.note.is_empty() {
+                    ui.add_space(4.0);
+                    ui.label(RichText::new(&self.note).size(12.5).color(INK_FAINT));
+                }
+            });
+    }
+}
+
 fn main() -> eframe::Result<()> {
     let mut version = String::new();
     let mut values = Vec::new();
+    let (mut launcher, mut progress, mut label, mut note, mut bytes) = (false, None, String::new(), String::new(), false);
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
-        if arg == "--version" {
-            version = args.next().unwrap_or_default();
-        } else if let Some((key, value)) = arg.split_once('=') {
-            values.push((key.to_owned(), value.to_owned()));
+        match arg.as_str() {
+            "--version" => version = args.next().unwrap_or_default(),
+            "--launcher" => launcher = true,
+            "--progress" => progress = args.next(),
+            "--label" => label = args.next().unwrap_or_default(),
+            "--note" => note = args.next().unwrap_or_default(),
+            "--bytes" => bytes = true,
+            _ => {
+                if let Some((key, value)) = arg.split_once('=') {
+                    values.push((key.to_owned(), value.to_owned()));
+                }
+            }
         }
     }
+    if let Some(file) = progress {
+        let options = eframe::NativeOptions {
+            viewport: egui::ViewportBuilder::default()
+                .with_title("Leonuesen – Vorbereitung")
+                .with_app_id("leonuesen-menu")
+                .with_inner_size([600.0, 300.0])
+                .with_min_inner_size([480.0, 260.0]),
+            centered: true,
+            ..Default::default()
+        };
+        let now = std::time::Instant::now();
+        return eframe::run_native(
+            "leonuesen-progress",
+            options,
+            Box::new(move |cc| {
+                theme(&cc.egui_ctx);
+                Ok(Box::new(Progress {
+                    file: file.into(),
+                    label,
+                    note,
+                    version,
+                    bytes,
+                    started: now,
+                    looked: None,
+                    state: None,
+                    moved: (0, now),
+                }))
+            }),
+        );
+    }
+    let get = |key: &str| values.iter().find(|(k, _)| k == key).map(|(_, v)| v.clone()).unwrap_or_default();
     let before = Values::from_args(&values);
     let outcome = Rc::new(RefCell::new(Outcome::default()));
-    let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default()
-            .with_title("Leonuesen – Einstellungen")
-            .with_app_id("leonuesen-menu")
-            .with_inner_size([680.0, 820.0])
-            .with_min_inner_size([640.0, 780.0])
-            .with_always_on_top(),
-        centered: true,
-        ..Default::default()
-    };
     let shared = outcome.clone();
-    eframe::run_native(
-        "leonuesen-menu",
-        options,
-        Box::new(move |cc| {
-            theme(&cc.egui_ctx);
-            Ok(Box::new(Menu {
-                now: before.clone(),
-                before,
-                version,
-                outcome: shared,
-                closing: false,
-            }))
-        }),
-    )?;
+    if launcher {
+        let options = eframe::NativeOptions {
+            viewport: egui::ViewportBuilder::default()
+                .with_title("Leonuesen – Start")
+                .with_app_id("leonuesen-menu")
+                .with_inner_size([700.0, 900.0])
+                .with_min_inner_size([640.0, 600.0]),
+            centered: true,
+            ..Default::default()
+        };
+        let (game_dir, title_exe, update) = (get("GAME_DIR"), get("TITLE_EXE"), get("UPDATE"));
+        let (shaders_current, diag) = (get("SHADERS") == "current", get("DIAG") != "0");
+        eframe::run_native(
+            "leonuesen-launcher",
+            options,
+            Box::new(move |cc| {
+                theme(&cc.egui_ctx);
+                Ok(Box::new(Launcher {
+                    now: before.clone(),
+                    before,
+                    version,
+                    game_dir,
+                    title_exe,
+                    shaders_current,
+                    update,
+                    diag,
+                    outcome: shared,
+                    closing: false,
+                }))
+            }),
+        )?;
+    } else {
+        let options = eframe::NativeOptions {
+            viewport: egui::ViewportBuilder::default()
+                .with_title("Leonuesen – Einstellungen")
+                .with_app_id("leonuesen-menu")
+                .with_inner_size([680.0, 820.0])
+                .with_min_inner_size([640.0, 780.0])
+                .with_always_on_top(),
+            centered: true,
+            ..Default::default()
+        };
+        eframe::run_native(
+            "leonuesen-menu",
+            options,
+            Box::new(move |cc| {
+                theme(&cc.egui_ctx);
+                Ok(Box::new(Menu {
+                    now: before.clone(),
+                    before,
+                    version,
+                    outcome: shared,
+                    closing: false,
+                }))
+            }),
+        )?;
+    }
     let outcome = outcome.borrow();
     for (key, value) in &outcome.changed {
         println!("set {key}={value}");
     }
-    println!("action {}", outcome.action.unwrap_or("back"));
+    let fallback = if launcher { "quit" } else { "back" };
+    println!("action {}", outcome.action.unwrap_or(fallback));
     Ok(())
 }
