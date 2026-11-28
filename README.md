@@ -39,7 +39,7 @@ README, with every credit and its measurements, is kept in
 
 ### Status
 
-Test builds. Main test system: Ryzen 7 5800X3D, Radeon RX 6600 XT (8 GB), 16 GB RAM, SteamOS, Proton Experimental.
+Test builds. Main test system: Ryzen 7 5800X3D, Radeon RX 6600 XT (8 GB), 32 GB RAM, SteamOS, Proton Experimental.
 
 ### Use
 
@@ -53,10 +53,16 @@ Series X profile instead:
 LEONUESEN_CONSOLE=series-x ./Leonuesen-Dark-x86_64.AppImage --run
 ```
 
-Commands: `--setup`, `--prebuild`, `--run`, `--capture` (diagnostics build: saves frames 1, 2, 4, 8 … as PNG),
-`--update`, `--report`, `--log`, `--version`, `--help`.
+The title runs in a window of at most 1600×900 (the picture stays 1920×1080); `LEONUESEN_FULLSCREEN=1` makes it
+borderless fullscreen. `LEONUESEN_HUD=1` shows MangoHud's frame-rate overlay if it is installed. Ray tracing is off.
 
-Settings: `LEONUESEN_CONSOLE=series-x|series-s`, `LEONUESEN_FIDELITYFX=<folder>`, `LEONUESEN_FRAMEGEN=1`,
+Commands: `--setup`, `--prebuild`, `--run`, `--capture` (diagnostics build: saves frames 1, 2, 4, 8 … as PNG),
+`--diag` (diagnostics build: the graphics card's time per kind of pass in the log), `--update`, `--report`, `--log`,
+`--version`, `--help`.
+
+Settings: `LEONUESEN_FULLSCREEN=1`, `LEONUESEN_HUD=1`, `LEONUESEN_WARM_ALL=1` (builds every pipeline the title created
+before the start, not only those it drew with; takes much longer), `LEONUESEN_CONSOLE=series-x|series-s`,
+`LEONUESEN_FIDELITYFX=<folder>`, `LEONUESEN_FRAMEGEN=1`,
 `LEONUESEN_PROTON=<path>`, `LEONUESEN_STOCK_WINESERVER=1`
 (Proton's own wineserver), `LEONUESEN_POOL_ASSERT=1` (keeps the title's pool stop), `LEONUESEN_NO_UPDATE=1`,
 `LEONUESEN_DEBUG=1`, `LEONUESEN_PROTON_LOG=1`; `VICTORY_*` variables pass through and win over the defaults.
@@ -110,7 +116,7 @@ ihren Autoren.
 
 ### Stand
 
-Testbuilds. Haupt-Testsystem: Ryzen 7 5800X3D, Radeon RX 6600 XT (8 GB), 16 GB RAM, SteamOS, Proton Experimental.
+Testbuilds. Haupt-Testsystem: Ryzen 7 5800X3D, Radeon RX 6600 XT (8 GB), 32 GB RAM, SteamOS, Proton Experimental.
 
 ### Benutzung
 
@@ -124,10 +130,17 @@ Stattdessen das Series-X-Profil:
 LEONUESEN_CONSOLE=series-x ./Leonuesen-Dark-x86_64.AppImage --run
 ```
 
-Befehle: `--setup`, `--prebuild`, `--run`, `--capture` (Diagnose-Build: speichert Frames 1, 2, 4, 8 … als PNG),
-`--update`, `--report`, `--log`, `--version`, `--help`.
+Der Titel läuft in einem Fenster von höchstens 1600×900 (das Bild bleibt 1920×1080); `LEONUESEN_FULLSCREEN=1` macht
+daraus randloses Vollbild. `LEONUESEN_HUD=1` zeigt das Bildraten-Overlay von MangoHud, falls es installiert ist.
+Raytracing ist aus.
 
-Einstellungen: `LEONUESEN_CONSOLE=series-x|series-s`, `LEONUESEN_FIDELITYFX=<Ordner>`, `LEONUESEN_FRAMEGEN=1`,
+Befehle: `--setup`, `--prebuild`, `--run`, `--capture` (Diagnose-Build: speichert Frames 1, 2, 4, 8 … als PNG),
+`--diag` (Diagnose-Build: die Zeit der Grafikkarte je Art von Durchgang im Log), `--update`, `--report`, `--log`,
+`--version`, `--help`.
+
+Einstellungen: `LEONUESEN_FULLSCREEN=1`, `LEONUESEN_HUD=1`, `LEONUESEN_WARM_ALL=1` (baut vor dem Start jede Pipeline, die
+der Titel angelegt hat, nicht nur die, mit denen er gezeichnet hat; dauert viel länger),
+`LEONUESEN_CONSOLE=series-x|series-s`, `LEONUESEN_FIDELITYFX=<Ordner>`, `LEONUESEN_FRAMEGEN=1`,
 `LEONUESEN_PROTON=<Pfad>`, `LEONUESEN_STOCK_WINESERVER=1`
 (Protons eigener wineserver), `LEONUESEN_POOL_ASSERT=1` (behält den Pool-Halt des Titels), `LEONUESEN_NO_UPDATE=1`,
 `LEONUESEN_DEBUG=1`, `LEONUESEN_PROTON_LOG=1`; `VICTORY_*`-Variablen werden durchgereicht und gehen den Vorgaben vor.

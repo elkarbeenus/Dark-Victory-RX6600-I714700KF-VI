@@ -9902,6 +9902,22 @@ impl Meter {
         });
         let dropped = crate::draw::take_dropped() as f64 / frames;
         let indirect = crate::list::take_indirect() as f64 / frames;
+        // The card's memory every tenth line: under Linux nothing that does
+        // not fit moves to the PC's memory by itself, and a card past its
+        // budget runs its passes over the bus (`VICTORY_VRAM_LINES=0`: not).
+        {
+            static LINES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+            static EVERY: OnceLock<u64> = OnceLock::new();
+            let every = *EVERY.get_or_init(|| {
+                std::env::var("VICTORY_VRAM_LINES").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(10)
+            });
+            if every > 0
+                && LINES.fetch_add(1, Ordering::Relaxed) % every == 0
+                && let Some(host) = host()
+            {
+                host.log_video_memory("now");
+            }
+        }
         let mesh_largest = MESH_GROUPS[0].swap(0, Ordering::Relaxed);
         let mesh_groups = MESH_GROUPS[1].swap(0, Ordering::Relaxed) as f64 / frames;
         let refused = BUDGET_NOTES[0].swap(0, Ordering::Relaxed) as f64 / frames;

@@ -11,10 +11,12 @@
 #      an update or when the game files changed,
 #   5. starts the title.
 #
-# Commands: (none) | --setup | --prebuild | --run | --capture | --update |
-#           --report | --log | --version | --help
+# Commands: (none) | --setup | --prebuild | --run | --capture | --diag |
+#           --update | --report | --log | --version | --help
 #   --capture runs the diagnostics build, which saves frames 1, 2, 4, 8 ...
 #   as PNG (half size) into the log folder;
+#   --diag runs the diagnostics build with the card's time per kind of pass
+#   in the log (VICTORY_PASS_TIMING=1), for finding where a frame goes;
 #   --report packs them in.
 # Environment: LEONUESEN_NO_UPDATE=1, LEONUESEN_DEBUG=1, LEONUESEN_PROTON=<path
 #              to a proton script or a wine binary>, LEONUESEN_PROTON_LOG=1,
@@ -24,7 +26,11 @@
 #              FidelityFX SDK signedbin; default: the data folder's
 #              fidelityfx/>, LEONUESEN_FRAMEGEN=1 (FidelityFX frame generation),
 #              LEONUESEN_STOCK_WINESERVER=1 (Proton's own wineserver instead of
-#              the bundled view-tree one)
+#              the bundled view-tree one), LEONUESEN_FULLSCREEN=1 (borderless
+#              fullscreen; default: a window of at most 1600x900, the picture
+#              still 1920x1080), LEONUESEN_HUD=1 (MangoHud's frame-rate overlay,
+#              if installed), LEONUESEN_WARM_ALL=1 (make every pipeline the
+#              title created before the start, not only those drawn with)
 
 set -u
 
@@ -339,8 +345,22 @@ system_report() {
 	if have lspci; then
 		lspci 2>/dev/null | grep -Ei 'vga|3d|display' | while read -r l; do log "gpu: $l"; done
 	fi
+	local vram vis
 	for card in /sys/class/drm/card[0-9]; do
-		[[ -r "$card/device/mem_info_vram_total" ]] && log "gpu: $(basename "$card") VRAM $(awk '{printf "%.1f GiB", $1/1073741824}' "$card/device/mem_info_vram_total")"
+		[[ -r "$card/device/mem_info_vram_total" ]] || continue
+		vram=$(cat "$card/device/mem_info_vram_total")
+		log "gpu: $(basename "$card") VRAM $(awk -v b="$vram" 'BEGIN{printf "%.1f GiB", b/1073741824}')"
+		# Resizable BAR (AMD: Smart Access Memory): with it the CPU writes
+		# straight into all of the card's memory, and vkd3d-proton puts
+		# upload memory there; without it, 256 MB of the card are visible.
+		if [[ -r "$card/device/mem_info_vis_vram_total" ]]; then
+			vis=$(cat "$card/device/mem_info_vis_vram_total")
+			if ((vis * 10 >= vram * 9)); then
+				log "gpu: $(basename "$card") Resizable BAR on (all of the card's memory visible to the CPU)"
+			else
+				log "gpu: $(basename "$card") Resizable BAR off ($(awk -v b="$vis" 'BEGIN{printf "%.0f MB", b/1048576}') of the card's memory visible to the CPU); turning on Resizable BAR / Smart Access Memory (and Above 4G Decoding) in the BIOS lets the layer's uploads go straight into the card's memory"
+			fi
+		fi
 	done
 	if have vulkaninfo; then
 		vulkaninfo --summary 2>/dev/null | grep -E 'apiVersion|driverName|driverInfo|deviceName' | sed 's/^[[:space:]]*//' | while read -r l; do log "vulkan: $l"; done
@@ -673,7 +693,13 @@ prebuild_pipelines() {
 	procs=$(($(nproc) / 4))
 	((procs < 1)) && procs=1
 	((procs > 4)) && procs=4
-	if prebuild_step "Pipelines bauen / building pipelines" warm --jobs "$procs"; then
+	# Those the title drew with (early-pipelines.txt) unless
+	# LEONUESEN_WARM_ALL=1: the title creates some 80,000 at loading, which
+	# take a quarter of an hour and more; the rest are made while playing,
+	# and no frame waits for one that takes long.
+	local -a which=(--used)
+	[[ -n "${LEONUESEN_WARM_ALL:-}" ]] && which=()
+	if prebuild_step "Pipelines bauen / building pipelines" warm --jobs "$procs" "${which[@]}"; then
 		log "pipelines written down by earlier runs: made in $(mmss $((SECONDS - t0))) min (none on the first start: they are written down while playing)"
 	else
 		log "making the pipelines stopped after $(mmss $((SECONDS - t0))) min; the next start goes on"
@@ -788,6 +814,27 @@ fidelityfx() {
 # FidelityFX picks its upscaler (auto; play.ps1 asks for FSR 4 on Windows);
 # frame generation, which replaces the swap chain, only with
 # LEONUESEN_FRAMEGEN=1 (not tried under Proton).
+# MangoHud's overlay (frame rate, frame time, the card's load and memory)
+# with LEONUESEN_HUD=1, if its Vulkan layer is installed; SteamOS brings one
+# for its own overlay.
+hud() {
+	[[ -n "${LEONUESEN_HUD:-}" ]] || return 0
+	local layer=""
+	for layer in /usr/share/vulkan/implicit_layer.d/*[Mm]ango[Hh]ud*.json \
+		/etc/vulkan/implicit_layer.d/*[Mm]ango[Hh]ud*.json \
+		"$HOME"/.local/share/vulkan/implicit_layer.d/*[Mm]ango[Hh]ud*.json; do
+		[[ -f "$layer" ]] && break
+		layer=""
+	done
+	if [[ -n "$layer" ]]; then
+		export MANGOHUD=1
+		export MANGOHUD_CONFIG="${MANGOHUD_CONFIG:-fps,frametime,gpu_stats,vram,cpu_stats,ram,position=top-left}"
+		log "overlay: MangoHud ($layer)"
+	else
+		log "overlay: LEONUESEN_HUD=1, but no MangoHud layer is installed (the frame rate is in this log once a second)"
+	fi
+}
+
 dark_profile() {
 	local console="$1" kv set=()
 	local -a common=(VICTORY_DISPLAY_MODE=1920x1080 VICTORY_AMBIENT_HISTORY_LIMIT=0 VICTORY_TEXTURE_NO_WAIT=1
@@ -796,13 +843,18 @@ dark_profile() {
 		VICTORY_TITLE_PRIORITIES=0 VICTORY_CARD_AWAKE=1 VICTORY_SHOW_AFTER=1 VICTORY_AMBIENT=0.8
 		VICTORY_D3D12_DRED=light VICTORY_SKIP_PIPELINES=none VICTORY_JOIN_PARTS=4 VICTORY_TEXTURE_STAGE_MS=16
 		VICTORY_COMMITTED_QUERY=1 VICTORY_GUARD_REST=50000)
-	local -a series_s=(VICTORY_BORDERLESS=1 VICTORY_PORT_DESCRIPTORS=1 VICTORY_PORT_GUARD=1 VICTORY_PORT_JOURNAL=1
+	local -a series_s=(VICTORY_PORT_DESCRIPTORS=1 VICTORY_PORT_GUARD=1 VICTORY_PORT_JOURNAL=1
 		VICTORY_PORT_CONSTANTS=1 VICTORY_LATE_WAIT=3 VICTORY_ASYNC_PRESENT_COPY=1 VICTORY_INPLACE=2
 		VICTORY_RECORDED_BUFFERS=1 VICTORY_UAV_WRITE_PROOF=1 VICTORY_CARD_BUFFERS_MB=768
 		VICTORY_CARD_BUFFERS_MIN_KB=4096 VICTORY_CARD_SMALL_MB=256 VICTORY_UNDER_WIDE=0 VICTORY_LAND_ECHO=0
 		VICTORY_LAND_THREADS=6)
-	local -a series_x=(VICTORY_BORDERLESS=0 VICTORY_WINDOW_MAX=1600x900)
-	local -a all=("${common[@]}")
+	local -a series_x=(VICTORY_WINDOW_MAX=1600x900)
+	# A window by default (screenshots, other programs beside it); the
+	# picture stays 1920x1080 and is scaled into it. play.ps1's borderless
+	# fullscreen with LEONUESEN_FULLSCREEN=1.
+	local -a display=(VICTORY_BORDERLESS=0 VICTORY_WINDOW_MAX=1600x900)
+	if [[ -n "${LEONUESEN_FULLSCREEN:-}" ]]; then display=(VICTORY_BORDERLESS=1); fi
+	local -a all=("${common[@]}" "${display[@]}")
 	if [[ "$console" == series-s ]]; then all+=("${series_s[@]}"); else all+=("${series_x[@]}"); fi
 	for kv in "${all[@]}"; do
 		if [[ -z "$(printenv "${kv%%=*}")" ]]; then
@@ -811,6 +863,13 @@ dark_profile() {
 		fi
 	done
 	log "settings of this fork ($console, scripts/play.ps1; Proton: from cool_fox): ${set[*]}"
+	if [[ "${VICTORY_BORDERLESS:-0}" == 1 ]]; then
+		log "display: borderless fullscreen (LEONUESEN_FULLSCREEN=1)"
+	else
+		log "display: a window of at most ${VICTORY_WINDOW_MAX:-the screen}, the picture ${VICTORY_DISPLAY_MODE:-1920x1080} (LEONUESEN_FULLSCREEN=1: borderless fullscreen)"
+	fi
+	log "ray tracing: off (VICTORY_BVH_BUILDER=${VICTORY_BVH_BUILDER:-0}; the title's own estimate lights the rooms)"
+	hud
 	if [[ "$console" == series-s ]]; then
 		fidelityfx
 		if [[ -n "${VICTORY_FFX_DIR:-}" ]]; then
@@ -823,6 +882,12 @@ dark_profile() {
 
 run_title() {
 	section "Start"
+	if [[ "${1:-}" == diag ]]; then
+		[[ -f "$DIAG_EXE" ]] || die "Diese Version enthält keinen Diagnose-Build / no diagnostics build in this AppImage"
+		EXE="$DIAG_EXE"
+		export VICTORY_PASS_TIMING="${VICTORY_PASS_TIMING:-1}"
+		log "diagnostics build: the card's time per kind of pass once a second (VICTORY_PASS_TIMING=1); slower than the release build"
+	fi
 	if [[ "${1:-}" == capture ]]; then
 		[[ -f "$DIAG_EXE" ]] || die "Diese Version enthält keinen Diagnose-Build / no diagnostics build in this AppImage"
 		EXE="$DIAG_EXE"
@@ -872,7 +937,7 @@ run_title() {
 main() {
 	case "${1:-}" in
 	--version) echo "$APP $(version_label "$VERSION")"; exit 0 ;;
-	--help | -h) sed -n '2,23p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+	--help | -h) sed -n '2,32p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
 	--log) ${PAGER:-less} "$LOG_DIR/master-latest.log"; exit 0 ;;
 	esac
 	system_report
@@ -883,6 +948,7 @@ main() {
 	--prebuild) setup_proton; setup_game; prebuild ;;
 	--run) setup_proton; setup_game; prepare; run_title ;;
 	--capture) setup_proton; setup_game; run_title capture ;;
+	--diag) setup_proton; setup_game; prepare; run_title diag ;;
 	"")
 		check_update
 		setup_proton
