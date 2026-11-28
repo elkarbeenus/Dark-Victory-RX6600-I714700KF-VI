@@ -61,12 +61,23 @@ fn spares(memory: Option<[u64; 4]>, keep: bool, headroom: Option<u64>) -> usize 
         Some([budget, used, ..]) if keep && u128::from(used) * 100 < u128::from(budget) * 85 => {
             match headroom {
                 Some(bytes) if bytes < 768 << 20 => SPARE,
-                Some(bytes) if bytes < 2 << 30 => 4,
-                _ => SPARE_KEPT,
+                Some(bytes) if bytes < 2 << 30 => 4.min(kept_for(budget)),
+                _ => kept_for(budget),
             }
         }
         _ => SPARE,
     }
+}
+
+/// Empty blocks kept while the card has room: [`SPARE_KEPT`], or below a
+/// 12 GiB budget a tenth of it. On an 8 GB card under Proton (a 6 GB
+/// budget planned with) 64 were 4 GiB of empty blocks; Linux moves nothing
+/// that does not fit to the PC's memory. From cool_fox (f97fdade5).
+fn kept_for(budget: u64) -> usize {
+    if budget >= 12 << 30 {
+        return SPARE_KEPT;
+    }
+    ((budget / 10 / BLOCK) as usize).clamp(SPARE, SPARE_KEPT)
 }
 
 /// Milliseconds until a piece given back is used again. (It was three
@@ -621,12 +632,16 @@ mod tests {
 
     #[test]
     fn empty_blocks_stay_while_the_card_has_room() {
-        assert_eq!(spares(Some([100, 84, 0, 0]), true, None), SPARE_KEPT);
-        assert_eq!(spares(Some([100, 85, 0, 0]), true, None), SPARE);
-        assert_eq!(spares(Some([100, 10, 0, 0]), false, None), SPARE);
+        const GB: u64 = 1 << 30;
+        assert_eq!(spares(Some([100 * GB, 84 * GB, 0, 0]), true, None), SPARE_KEPT);
+        assert_eq!(spares(Some([100 * GB, 85 * GB, 0, 0]), true, None), SPARE);
+        assert_eq!(spares(Some([100 * GB, 10 * GB, 0, 0]), false, None), SPARE);
         assert_eq!(spares(None, true, None), SPARE);
-        assert_eq!(spares(Some([100, 84, 0, 0]), true, Some(1 << 30)), 4);
-        assert_eq!(spares(Some([100, 84, 0, 0]), true, Some(512 << 20)), SPARE);
+        assert_eq!(spares(Some([100 * GB, 84 * GB, 0, 0]), true, Some(1 << 30)), 4);
+        assert_eq!(spares(Some([100 * GB, 84 * GB, 0, 0]), true, Some(512 << 20)), SPARE);
+        // A small card keeps a tenth of its budget empty, not 4 GiB.
+        assert_eq!(spares(Some([6 * GB, GB, 0, 0]), true, None), 9);
+        assert_eq!(spares(Some([GB, 0, 0, 0]), true, None), SPARE);
     }
 
     #[test]
