@@ -128,8 +128,30 @@ jobs:
           name: wineserver
           path: ws/
 
+  menu:
+    # The launcher's settings menu (packaging/menu): a Linux program, built
+    # on an older Ubuntu so that its C library is no newer than SteamOS's.
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - name: Libraries
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libxkbcommon-dev libwayland-dev libx11-dev libxcursor-dev libxrandr-dev libxi-dev libgl1-mesa-dev libegl1-mesa-dev
+      - name: Build
+        working-directory: packaging/menu
+        run: |
+          rustup toolchain install stable --profile minimal
+          cargo build --release
+          ls -la target/release/leonuesen-menu
+      - uses: actions/upload-artifact@v4
+        with:
+          name: menu
+          path: packaging/menu/target/release/leonuesen-menu
+
   appimage:
-    needs: [windows, wineserver]
+    needs: [windows, wineserver, menu]
     # Packed whenever victory.exe was built, with or without the wineserver.
     if: ${{ !cancelled() && needs.windows.result == 'success' }}
     runs-on: ubuntu-latest
@@ -146,6 +168,11 @@ jobs:
         with:
           name: wineserver
           path: dist-ws
+      - uses: actions/download-artifact@v4
+        if: ${{ needs.menu.result == 'success' }}
+        with:
+          name: menu
+          path: dist-menu
       - name: Version
         id: v
         run: |
@@ -167,7 +194,7 @@ jobs:
           curl -fsSL -o appimagetool https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
           chmod +x appimagetool
       - name: Pack
-        run: WINESERVER_DIR="$PWD/dist-ws" APPIMAGETOOL="$PWD/appimagetool" packaging/appimage/build.sh dist-exe/victory.exe "${{ steps.v.outputs.version }}" dist dist-exe/victory-diag.exe
+        run: MENU_BIN="$PWD/dist-menu/leonuesen-menu" WINESERVER_DIR="$PWD/dist-ws" APPIMAGETOOL="$PWD/appimagetool" packaging/appimage/build.sh dist-exe/victory.exe "${{ steps.v.outputs.version }}" dist dist-exe/victory-diag.exe
       - uses: actions/upload-artifact@v4
         with:
           name: Leonuesen-AppImage

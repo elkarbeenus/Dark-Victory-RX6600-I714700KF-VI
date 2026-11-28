@@ -1035,7 +1035,37 @@ menu_stop_game() {
 	log "menu: no wineserver found to end the game"
 }
 
+# The menu's own window (bin/leonuesen-menu, LaküenRecomp's look): it is
+# given the menu's values and prints "set KEY=VALUE" for each change and
+# "action back|restart|quit". False if it is not there or did not start.
+menu_window() {
+	local bin="$HERE/bin/leonuesen-menu" k out line kv choice=""
+	[[ -x "$bin" && -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]] || return 1
+	local -a args=(--version "$APP $(version_label "$VERSION")")
+	for k in "${MENU_KEYS[@]}"; do args+=("$k=$(menu_value "$k")"); done
+	out="$("$bin" "${args[@]}" 2>>"$LOG_DIR/menu.log")" || { log "menu: its window did not start (see $LOG_DIR/menu.log); the simple menu instead"; return 1; }
+	while IFS= read -r line; do
+		case "$line" in
+		"set "*=*) kv="${line#set }"; menu_set "${kv%%=*}" "${kv#*=}" ;;
+		"action "*) choice="${line#action }" ;;
+		esac
+	done <<<"$out"
+	[[ -n "$choice" ]] || return 1
+	case "$choice" in
+	restart)
+		log "menu: restart"
+		: >"$MENU_RESTART"
+		menu_stop_game ;;
+	quit)
+		log "menu: quit"
+		menu_stop_game ;;
+	*) log "menu: back to the game" ;;
+	esac
+	return 0
+}
+
 menu_show() {
+	menu_window && return 0
 	local title="$APP - Einstellungen / settings (F1)" choice
 	local note="Das Spiel läuft weiter. Änderungen wirken nach „Spiel neu starten“. / The game goes on running; changes take effect after a restart."
 	while :; do

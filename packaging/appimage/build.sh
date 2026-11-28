@@ -54,6 +54,15 @@ if [[ -n "${WINESERVER_DIR:-}" && -f "$WINESERVER_DIR/wineserver" ]]; then
 elif [[ -n "${WINESERVER_DIR:-}" ]]; then
 	echo "warning: no wineserver in $WINESERVER_DIR; packed without it" >&2
 fi
+# The settings menu's window (packaging/menu), if the workflow built it;
+# without it the launcher's menu is a kdialog or zenity list.
+if [[ -n "${MENU_BIN:-}" && -f "$MENU_BIN" ]]; then
+	cp "$MENU_BIN" "$dir/bin/leonuesen-menu"
+	chmod 755 "$dir/bin/leonuesen-menu"
+	echo "menu: $(du -h "$dir/bin/leonuesen-menu" | cut -f1)"
+elif [[ -n "${MENU_BIN:-}" ]]; then
+	echo "warning: no menu at $MENU_BIN; packed without it" >&2
+fi
 mkdir -p "$dir/lib"
 # The repository the AppImage updates from: where it is built
 # (GITHUB_REPOSITORY in the workflow), else the Dark fork.

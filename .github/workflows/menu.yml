@@ -1,0 +1,31 @@
+# Builds the launcher's settings menu (packaging/menu) when it changes, as a
+# quick check apart from the AppImage workflow, which builds it again.
+name: Menu
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'packaging/menu/**'
+      - '.github/workflows/menu.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - name: Libraries
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libxkbcommon-dev libwayland-dev libx11-dev libxcursor-dev libxrandr-dev libxi-dev libgl1-mesa-dev libegl1-mesa-dev
+      - name: Build
+        working-directory: packaging/menu
+        run: |
+          rustup toolchain install stable --profile minimal
+          cargo build --release
+          ls -la target/release/leonuesen-menu

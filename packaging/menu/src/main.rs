@@ -1,0 +1,368 @@
+//! Leonuesen's settings menu while the game runs (F1 in the game's window).
+//!
+//! The launcher starts it with the menu's current values as arguments
+//! (`KEY=VALUE`, the keys of its `menu.conf`) and reads what it prints when
+//! it closes: a line `set KEY=VALUE` for each setting changed, then
+//! `action back`, `action restart` or `action quit`. It changes no file
+//! itself; the launcher writes the settings and ends or restarts the game.
+//! The look follows LaküenRecomp's builder (its dark theme and colours).
+
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use eframe::egui;
+use egui::{Color32, FontId, RichText, Rounding, Stroke, TextStyle};
+
+const PAGE: Color32 = Color32::from_rgb(0x14, 0x16, 0x1A);
+const RAISED: Color32 = Color32::from_rgb(0x1C, 0x1F, 0x24);
+const RAISED_HOVER: Color32 = Color32::from_rgb(0x23, 0x27, 0x2D);
+const LINE: Color32 = Color32::from_rgb(0x2C, 0x30, 0x37);
+const LINE_STRONG: Color32 = Color32::from_rgb(0x3D, 0x43, 0x4C);
+const INK: Color32 = Color32::from_rgb(0xED, 0xEF, 0xF2);
+const INK_SOFT: Color32 = Color32::from_rgb(0xA2, 0xA9, 0xB3);
+const INK_FAINT: Color32 = Color32::from_rgb(0x6E, 0x76, 0x81);
+const BRAND: Color32 = Color32::from_rgb(0x3D, 0x63, 0xE6);
+const BRAND_HOVER: Color32 = Color32::from_rgb(0x4B, 0x70, 0xF0);
+const GO: Color32 = Color32::from_rgb(0x5F, 0xB0, 0x8A);
+const GO_HOVER: Color32 = Color32::from_rgb(0x70, 0xC0, 0x9A);
+const GO_INK: Color32 = Color32::from_rgb(0x06, 0x15, 0x0E);
+const WARN: Color32 = Color32::from_rgb(0xE2, 0xB8, 0x6B);
+const BAD: Color32 = Color32::from_rgb(0xE2, 0x77, 0x6B);
+
+/// The settings the menu shows, as the launcher's keys hold them.
+#[derive(Clone, PartialEq)]
+struct Values {
+    fullscreen: bool,
+    hud: bool,
+    ambient: f32,
+    series_x: bool,
+    buffers_on_card: bool,
+    framegen: bool,
+}
+
+fn on(value: &str) -> bool {
+    !value.is_empty() && value != "0"
+}
+
+impl Values {
+    fn from_args(args: &[(String, String)]) -> Values {
+        let get = |key: &str| args.iter().find(|(k, _)| k == key).map(|(_, v)| v.as_str()).unwrap_or("");
+        let ambient = get("VICTORY_AMBIENT").parse::<f32>().ok().filter(|a| a.is_finite()).unwrap_or(0.8);
+        Values {
+            fullscreen: on(get("LEONUESEN_FULLSCREEN")),
+            hud: on(get("LEONUESEN_HUD")),
+            ambient: (ambient.clamp(0.0, 2.0) * 10.0).round() / 10.0,
+            series_x: get("LEONUESEN_CONSOLE") == "series-x",
+            buffers_on_card: get("LEONUESEN_BUFFERS") == "card",
+            framegen: on(get("LEONUESEN_FRAMEGEN")),
+        }
+    }
+
+    /// The launcher's key and value for each setting.
+    fn pairs(&self) -> Vec<(&'static str, String)> {
+        let flag = |b: bool| if b { "1" } else { "0" }.to_owned();
+        vec![
+            ("LEONUESEN_FULLSCREEN", flag(self.fullscreen)),
+            ("LEONUESEN_HUD", flag(self.hud)),
+            ("VICTORY_AMBIENT", format!("{:.1}", self.ambient)),
+            ("LEONUESEN_CONSOLE", if self.series_x { "series-x" } else { "series-s" }.to_owned()),
+            ("LEONUESEN_BUFFERS", if self.buffers_on_card { "card" } else { "pc" }.to_owned()),
+            ("LEONUESEN_FRAMEGEN", flag(self.framegen)),
+        ]
+    }
+}
+
+/// What the menu tells the launcher when it closes.
+#[derive(Default)]
+struct Outcome {
+    changed: Vec<(&'static str, String)>,
+    action: Option<&'static str>,
+}
+
+struct Menu {
+    before: Values,
+    now: Values,
+    version: String,
+    outcome: Rc<RefCell<Outcome>>,
+    closing: bool,
+}
+
+impl Menu {
+    fn finish(&mut self, ctx: &egui::Context, action: &'static str) {
+        if self.closing {
+            return;
+        }
+        self.closing = true;
+        let before = self.before.pairs();
+        let mut outcome = self.outcome.borrow_mut();
+        outcome.changed = self.now.pairs().into_iter().filter(|pair| !before.contains(pair)).collect();
+        outcome.action = Some(action);
+        drop(outcome);
+        ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+    }
+}
+
+fn theme(ctx: &egui::Context) {
+    let mut style = (*ctx.style()).clone();
+    style.text_styles.insert(TextStyle::Body, FontId::proportional(15.0));
+    style.text_styles.insert(TextStyle::Button, FontId::proportional(15.0));
+    style.text_styles.insert(TextStyle::Small, FontId::proportional(12.0));
+    style.text_styles.insert(TextStyle::Heading, FontId::proportional(24.0));
+    style.spacing.item_spacing = egui::vec2(10.0, 10.0);
+    style.spacing.button_padding = egui::vec2(14.0, 8.0);
+    style.spacing.interact_size.y = 30.0;
+    style.spacing.slider_width = 170.0;
+    let v = &mut style.visuals;
+    *v = egui::Visuals::dark();
+    v.override_text_color = Some(INK);
+    v.panel_fill = PAGE;
+    v.window_fill = PAGE;
+    v.extreme_bg_color = PAGE;
+    v.faint_bg_color = RAISED;
+    v.selection.bg_fill = BRAND;
+    v.selection.stroke = Stroke::new(1.0, INK);
+    v.hyperlink_color = BRAND_HOVER;
+    let round = Rounding::same(8.0);
+    v.widgets.noninteractive.bg_fill = RAISED;
+    v.widgets.noninteractive.bg_stroke = Stroke::new(1.0, LINE);
+    v.widgets.noninteractive.fg_stroke = Stroke::new(1.0, INK_SOFT);
+    v.widgets.noninteractive.rounding = round;
+    v.widgets.inactive.bg_fill = RAISED_HOVER;
+    v.widgets.inactive.weak_bg_fill = RAISED_HOVER;
+    v.widgets.inactive.bg_stroke = Stroke::new(1.0, LINE_STRONG);
+    v.widgets.inactive.fg_stroke = Stroke::new(1.0, INK);
+    v.widgets.inactive.rounding = round;
+    v.widgets.hovered.bg_fill = LINE;
+    v.widgets.hovered.weak_bg_fill = LINE;
+    v.widgets.hovered.bg_stroke = Stroke::new(1.0, BRAND_HOVER);
+    v.widgets.hovered.fg_stroke = Stroke::new(1.5, INK);
+    v.widgets.hovered.rounding = round;
+    v.widgets.active.bg_fill = BRAND;
+    v.widgets.active.weak_bg_fill = BRAND;
+    v.widgets.active.bg_stroke = Stroke::new(1.0, BRAND_HOVER);
+    v.widgets.active.fg_stroke = Stroke::new(1.5, INK);
+    v.widgets.active.rounding = round;
+    ctx.set_style(style);
+}
+
+/// A switch, as in egui's own example of a custom widget.
+fn switch(ui: &mut egui::Ui, value: &mut bool) -> egui::Response {
+    let size = egui::vec2(46.0, 26.0);
+    let (rect, mut response) = ui.allocate_exact_size(size, egui::Sense::click());
+    if response.clicked() {
+        *value = !*value;
+        response.mark_changed();
+    }
+    if ui.is_rect_visible(rect) {
+        let how_on = ui.ctx().animate_bool(response.id, *value);
+        let fill = if *value { BRAND } else { LINE_STRONG };
+        let fill = if response.hovered() && !*value { INK_FAINT } else { fill };
+        let radius = 0.5 * rect.height();
+        ui.painter().rect(rect, radius, fill, Stroke::NONE);
+        let x = egui::lerp((rect.left() + radius)..=(rect.right() - radius), how_on);
+        ui.painter().circle_filled(egui::pos2(x, rect.center().y), radius - 4.0, INK);
+    }
+    response
+}
+
+/// Two choices side by side; whether the second is chosen.
+fn choice(ui: &mut egui::Ui, second: &mut bool, labels: [&str; 2]) {
+    ui.spacing_mut().item_spacing.x = 4.0;
+    // Right to left: the second first.
+    for (index, label) in labels.iter().enumerate().rev() {
+        let chosen = *second == (index == 1);
+        let text = RichText::new(*label).color(if chosen { INK } else { INK_SOFT });
+        let button = egui::Button::new(text)
+            .fill(if chosen { BRAND } else { RAISED_HOVER })
+            .stroke(Stroke::new(1.0, if chosen { BRAND_HOVER } else { LINE_STRONG }))
+            .min_size(egui::vec2(104.0, 30.0));
+        if ui.add(button).clicked() {
+            *second = index == 1;
+        }
+    }
+}
+
+/// A row: a title with a line below it on the left, the control on the right.
+fn row(ui: &mut egui::Ui, title: &str, hint: &str, control: impl FnOnce(&mut egui::Ui)) {
+    ui.horizontal(|ui| {
+        ui.set_min_height(44.0);
+        ui.vertical(|ui| {
+            ui.spacing_mut().item_spacing.y = 2.0;
+            ui.label(RichText::new(title).size(15.5).color(INK));
+            ui.label(RichText::new(hint).size(12.0).color(INK_FAINT));
+        });
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), control);
+    });
+}
+
+fn card(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
+    egui::Frame::none()
+        .fill(RAISED)
+        .stroke(Stroke::new(1.0, LINE))
+        .rounding(Rounding::same(12.0))
+        .inner_margin(egui::Margin::symmetric(16.0, 10.0))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            add(ui);
+        });
+}
+
+fn big_button(text: &str, fill: Color32, ink: Color32, line: Color32) -> egui::Button<'static> {
+    egui::Button::new(RichText::new(text.to_owned()).size(15.5).strong().color(ink))
+        .fill(fill)
+        .stroke(Stroke::new(1.0, line))
+        .rounding(Rounding::same(10.0))
+        .min_size(egui::vec2(160.0, 42.0))
+}
+
+impl eframe::App for Menu {
+    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        if ctx.input(|i| i.key_pressed(egui::Key::Escape) || i.key_pressed(egui::Key::F1)) {
+            self.finish(ctx, "back");
+        }
+        if ctx.input(|i| i.viewport().close_requested()) && !self.closing {
+            // The window's own close button: back to the game, with what was changed.
+            let before = self.before.pairs();
+            let mut outcome = self.outcome.borrow_mut();
+            outcome.changed = self.now.pairs().into_iter().filter(|pair| !before.contains(pair)).collect();
+            outcome.action = Some("back");
+            self.closing = true;
+        }
+        egui::CentralPanel::default()
+            .frame(egui::Frame::none().fill(PAGE).inner_margin(egui::Margin::same(22.0)))
+            .show(ctx, |ui| {
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new("Leonuesen").size(26.0).strong().color(INK));
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.label(RichText::new(&self.version).size(12.0).color(INK_FAINT));
+                    });
+                });
+                ui.label(
+                    RichText::new("Einstellungen · Das Spiel läuft im Hintergrund weiter.  (F1 / Esc: zurück)")
+                        .size(13.0)
+                        .color(INK_SOFT),
+                );
+                ui.add_space(6.0);
+
+                let now = &mut self.now;
+                card(ui, |ui| {
+                    ui.label(RichText::new("BILD").size(11.5).strong().color(INK_FAINT));
+                    row(ui, "Anzeige", "Fenster bis 1600×900 oder randloses Vollbild", |ui| {
+                        choice(ui, &mut now.fullscreen, ["Fenster", "Vollbild"]);
+                    });
+                    ui.separator();
+                    row(ui, "Dunkle Bereiche", "Stärke der Lichtschätzung (Raytracing ist aus)", |ui| {
+                        ui.add(
+                            egui::Slider::new(&mut now.ambient, 0.4..=1.4)
+                                .step_by(0.1)
+                                .fixed_decimals(1)
+                                .show_value(true),
+                        );
+                    });
+                    ui.separator();
+                    row(ui, "FPS-Anzeige", "MangoHud-Overlay oben links, falls installiert", |ui| {
+                        switch(ui, &mut now.hud);
+                    });
+                });
+                card(ui, |ui| {
+                    ui.label(RichText::new("LEISTUNG").size(11.5).strong().color(INK_FAINT));
+                    row(ui, "Konsolenprofil", "Series S ist das für 8-GB-Karten abgestimmte", |ui| {
+                        choice(ui, &mut now.series_x, ["Series S", "Series X"]);
+                    });
+                    ui.separator();
+                    row(ui, "Puffer des Spiels", "PC-Speicher wie play.ps1, Grafikkarte als Versuch", |ui| {
+                        choice(ui, &mut now.buffers_on_card, ["PC-Speicher", "Grafikkarte"]);
+                    });
+                    ui.separator();
+                    row(ui, "Frame-Generierung", "FidelityFX, experimentell", |ui| {
+                        switch(ui, &mut now.framegen);
+                    });
+                });
+
+                ui.add_space(4.0);
+                let changed = self.now != self.before;
+                if changed {
+                    egui::Frame::none()
+                        .fill(Color32::from_rgba_unmultiplied(0xE2, 0xB8, 0x6B, 0x1F))
+                        .stroke(Stroke::new(1.0, WARN))
+                        .rounding(Rounding::same(10.0))
+                        .inner_margin(egui::Margin::symmetric(14.0, 8.0))
+                        .show(ui, |ui| {
+                            ui.set_width(ui.available_width());
+                            ui.label(
+                                RichText::new("Änderungen wirken nach „Neu starten“ – das Spiel startet dann mit ihnen neu.")
+                                    .size(13.0)
+                                    .color(WARN),
+                            );
+                        });
+                } else {
+                    ui.label(
+                        RichText::new("Alle Einstellungen wirken nach einem Neustart des Spiels.").size(13.0).color(INK_FAINT),
+                    );
+                }
+
+                ui.add_space(8.0);
+                ui.horizontal(|ui| {
+                    if ui.add(big_button("Zurück zum Spiel", BRAND, INK, BRAND_HOVER)).clicked() {
+                        self.finish(ctx, "back");
+                    }
+                    let restart = if changed { "Neu starten ✔" } else { "Neu starten" };
+                    if ui.add(big_button(restart, GO, GO_INK, GO_HOVER)).clicked() {
+                        self.finish(ctx, "restart");
+                    }
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        let quit = big_button("Beenden", RAISED_HOVER, BAD, BAD).min_size(egui::vec2(110.0, 42.0));
+                        if ui.add(quit).clicked() {
+                            self.finish(ctx, "quit");
+                        }
+                    });
+                });
+            });
+    }
+}
+
+fn main() -> eframe::Result<()> {
+    let mut version = String::new();
+    let mut values = Vec::new();
+    let mut args = std::env::args().skip(1);
+    while let Some(arg) = args.next() {
+        if arg == "--version" {
+            version = args.next().unwrap_or_default();
+        } else if let Some((key, value)) = arg.split_once('=') {
+            values.push((key.to_owned(), value.to_owned()));
+        }
+    }
+    let before = Values::from_args(&values);
+    let outcome = Rc::new(RefCell::new(Outcome::default()));
+    let options = eframe::NativeOptions {
+        viewport: egui::ViewportBuilder::default()
+            .with_title("Leonuesen – Einstellungen")
+            .with_app_id("leonuesen-menu")
+            .with_inner_size([620.0, 640.0])
+            .with_min_inner_size([560.0, 600.0])
+            .with_always_on_top(),
+        centered: true,
+        ..Default::default()
+    };
+    let shared = outcome.clone();
+    eframe::run_native(
+        "leonuesen-menu",
+        options,
+        Box::new(move |cc| {
+            theme(&cc.egui_ctx);
+            Ok(Box::new(Menu {
+                now: before.clone(),
+                before,
+                version,
+                outcome: shared,
+                closing: false,
+            }))
+        }),
+    )?;
+    let outcome = outcome.borrow();
+    for (key, value) in &outcome.changed {
+        println!("set {key}={value}");
+    }
+    println!("action {}", outcome.action.unwrap_or("back"));
+    Ok(())
+}
