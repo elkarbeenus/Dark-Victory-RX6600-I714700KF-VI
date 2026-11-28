@@ -4,13 +4,13 @@
 frame. Proton's wineserver keeps each process's views in a list and walks it
 on every `map_view` and `unmap_view`, so under Proton the frames took
 seconds while the GPU waited ([Wine bug 60868](https://bugs.winehq.org/show_bug.cgi?id=60868)).
-`view-tree.patch` keeps the list and adds a red-black tree by base address,
+The change keeps the list and adds a red-black tree by base address,
 so each lookup is a search instead of a walk. It changes only `server/` and
 not the protocol between Wine and the wineserver.
 
 - Patch: ajsem1337, based on a version by neonbyte1, proposed as
   [CachyOS/wine-cachyos#50](https://github.com/CachyOS/wine-cachyos/pull/50)
-  (commit `fd66dbc`), unchanged here.
+  (commit `fd66dbc`); the workflow fetches that commit and applies its diff of `server/`, unchanged (the AppImage carries the applied diff as `lib/wineserver/view-tree.patch`).
 - Built by the AppImage workflow (job `wineserver`) from
   [ValveSoftware/wine](https://github.com/ValveSoftware/wine), the Wine of
   Proton Experimental at the commit pinned in the workflow, with
@@ -20,21 +20,21 @@ not the protocol between Wine and the wineserver.
   is kept when the two do not fit. `LEONUESEN_STOCK_WINESERVER=1` keeps
   Proton's own.
 - Licence: Wine is LGPL-2.1-or-later; the source is the pinned commit plus
-  this patch.
+  that change.
 
 **Deutsch.** Der Titel blendet pro Frame tausende Speicheransichten ein und
 aus. Der wineserver von Proton hält die Ansichten jedes Prozesses in einer
 Liste und geht sie bei jedem `map_view` und `unmap_view` ganz durch; unter
 Proton dauerten die Frames darum Sekunden, während die GPU wartete
 ([Wine-Bug 60868](https://bugs.winehq.org/show_bug.cgi?id=60868)).
-`view-tree.patch` behält die Liste und fügt einen Rot-Schwarz-Baum nach
+Die Änderung behält die Liste und fügt einen Rot-Schwarz-Baum nach
 Basisadresse hinzu, sodass jede Suche ein Nachschlagen statt eines
 Durchlaufs ist. Er ändert nur `server/` und nicht das Protokoll zwischen
 Wine und dem wineserver.
 
 - Patch: ajsem1337, nach einer Fassung von neonbyte1, vorgeschlagen als
   [CachyOS/wine-cachyos#50](https://github.com/CachyOS/wine-cachyos/pull/50)
-  (Commit `fd66dbc`), hier unverändert.
+  (Commit `fd66dbc`); der Workflow holt diesen Commit und wendet seinen Diff von `server/` unverändert an (das AppImage enthält den angewendeten Diff als `lib/wineserver/view-tree.patch`).
 - Gebaut vom AppImage-Workflow (Job `wineserver`) aus
   [ValveSoftware/wine](https://github.com/ValveSoftware/wine), dem Wine von
   Proton Experimental beim im Workflow festgelegten Commit, mit
@@ -44,4 +44,4 @@ Wine und dem wineserver.
   zusammenpassen, bleibt Protons eigener wineserver.
   `LEONUESEN_STOCK_WINESERVER=1` behält Protons eigenen.
 - Lizenz: Wine steht unter LGPL-2.1-or-later; die Quelle ist der
-  festgelegte Commit plus dieser Patch.
+  festgelegte Commit plus diese Änderung.

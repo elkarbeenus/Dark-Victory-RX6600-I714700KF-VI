@@ -83,7 +83,11 @@ jobs:
           git init -q wine
           git -C wine fetch -q --depth 1 https://github.com/ValveSoftware/wine.git "$WINE_COMMIT"
           git -C wine checkout -q FETCH_HEAD
-          git -C wine apply "$PWD/packaging/wineserver/view-tree.patch"
+          # The view-tree change itself, from its own commit (ajsem1337,
+          # CachyOS/wine-cachyos#50), applied as a diff onto Proton's Wine.
+          git -C wine fetch -q --depth 2 https://github.com/ajsem1337/wine-cachyos.git fd66dbca8eb0754839ca974e45b5ea446ca62d2f
+          git -C wine diff FETCH_HEAD^ FETCH_HEAD -- server >view-tree.patch
+          git -C wine apply "$PWD/view-tree.patch"
           # As Proton's own build does (make/rules-wine-requests.mk and
           # .wine-post-source): the protocol headers are made from
           # server/protocol.def, which also settles the protocol version Wine
@@ -116,7 +120,8 @@ jobs:
           cp build/server/wineserver ws/wineserver
           v="$(sed -n 's/^#define SERVER_PROTOCOL_VERSION \([0-9]*\).*/\1/p' wine/include/wine/server_protocol.h)"
           echo "ValveSoftware/wine $(echo "$WINE_COMMIT" | cut -c1-7) (Proton Experimental) + view tree, protocol $v" >ws/wineserver.info
-          cp packaging/wineserver/view-tree.patch packaging/wineserver/README.md ws/
+          cp view-tree.patch ws/
+          cp packaging/wineserver/README.md ws/
           cat ws/wineserver.info
       - uses: actions/upload-artifact@v4
         with:

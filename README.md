@@ -66,7 +66,7 @@ Logs: `~/.local/share/leonuesen/logs`. Caches: `~/.local/share/leonuesen/cache-d
 ### License
 
 GPL-3.0, as VIctory and the forks it builds on (see [LICENSE](LICENSE)). The bundled wineserver is built from Wine
-(LGPL-2.1-or-later) plus [packaging/wineserver/view-tree.patch](packaging/wineserver/view-tree.patch).
+(LGPL-2.1-or-later) plus the view-tree change described in [packaging/wineserver](packaging/wineserver/README.md).
 
 ---
 
@@ -138,4 +138,4 @@ Logs: `~/.local/share/leonuesen/logs`. Caches: `~/.local/share/leonuesen/cache-d
 
 GPL-3.0, wie VIctory und die Forks, auf denen es aufbaut (siehe [LICENSE](LICENSE)). Der mitgelieferte wineserver
 ist aus Wine (LGPL-2.1-or-later) plus
-[packaging/wineserver/view-tree.patch](packaging/wineserver/view-tree.patch) gebaut.
+der in [packaging/wineserver](packaging/wineserver/README.md) beschriebenen Baum-Änderung gebaut.
