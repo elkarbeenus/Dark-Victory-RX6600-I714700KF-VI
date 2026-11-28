@@ -9912,7 +9912,7 @@ impl Meter {
                 std::env::var("VICTORY_VRAM_LINES").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(10)
             });
             if every > 0
-                && LINES.fetch_add(1, Ordering::Relaxed) % every == 0
+                && LINES.fetch_add(1, Ordering::Relaxed).is_multiple_of(every)
                 && let Some(host) = host()
             {
                 host.log_video_memory("now");
