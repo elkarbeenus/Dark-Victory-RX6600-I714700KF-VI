@@ -35,6 +35,70 @@ fn check_cpu_features() -> Result<()> {
     check_cpu_features_with(has_avx2, skip.as_deref())
 }
 
+/// Whether the title keeps its own upscaler on a Series S
+/// (`VICTORY_OWN_UPSCALER`, on unless `0`): not with frame generation,
+/// which takes the title's FidelityFX path.
+#[cfg(any(windows, test))]
+fn own_upscaler(own: Option<&str>, framegen: Option<&str>) -> bool {
+    own.is_none_or(|v| v.trim() != "0") && framegen.is_none_or(|v| v.trim() != "1")
+}
+
+/// The known build's code patches (`VICTORY_TITLE_PATCHES=0`: none; the
+/// upscaler's only with [`own_upscaler`]), then any from
+/// `VICTORY_TITLE_PATCH=<rva>:<old hex>:<new hex>,...`. The old bytes must
+/// be there (another build of the title is refused), and the patched copy
+/// has a file name of its own. (After VIctory-NVIDIA ba360f5f2.)
+#[cfg(windows)]
+fn apply_title_patches(
+    prepared: &mut victory_loader::PreparedImage,
+    build: Option<&victory_game::KnownBuild>,
+) -> Result<()> {
+    let mut patches = Vec::new();
+    let mut names = Vec::new();
+    let own = own_upscaler(
+        std::env::var("VICTORY_OWN_UPSCALER").ok().as_deref(),
+        std::env::var("VICTORY_FRAMEGEN").ok().as_deref(),
+    );
+    if std::env::var("VICTORY_TITLE_PATCHES").as_deref() == Ok("0") {
+        println!("title patch    none (VICTORY_TITLE_PATCHES=0)");
+    } else if !own && build.is_some_and(|b| !b.patches.is_empty()) {
+        println!("title patch    none: frame generation or VICTORY_OWN_UPSCALER=0 leaves the choice of upscaler to the title");
+    } else {
+        for p in build.map_or(&[][..], |b| b.patches) {
+            patches.push((p.rva, p.expect.to_vec(), p.write.to_vec()));
+            names.push(p.name.to_owned());
+        }
+    }
+    let spec = std::env::var("VICTORY_TITLE_PATCH").unwrap_or_default();
+    for one in spec.split(',').filter(|p| !p.trim().is_empty()) {
+        let parts: Vec<&str> = one.split(':').collect();
+        anyhow::ensure!(parts.len() == 3, "VICTORY_TITLE_PATCH entry is not <rva>:<old>:<new>: {one}");
+        let rva = u32::from_str_radix(parts[0].trim().trim_start_matches("0x"), 16)?;
+        patches.push((rva, from_hex(parts[1])?, from_hex(parts[2])?));
+        names.push("VICTORY_TITLE_PATCH".to_owned());
+    }
+    if patches.is_empty() {
+        return Ok(());
+    }
+    prepared.patch(&patches)?;
+    let hex = |bytes: &[u8]| bytes.iter().map(|b| format!("{b:02x}")).collect::<String>();
+    for ((rva, old, new), name) in patches.iter().zip(names) {
+        println!("title patch    +{rva:#x} {name}: {} -> {}", hex(old), hex(new));
+    }
+    Ok(())
+}
+
+/// Bytes from hex digits.
+#[cfg(windows)]
+fn from_hex(s: &str) -> Result<Vec<u8>> {
+    let s = s.trim();
+    anyhow::ensure!(s.len().is_multiple_of(2), "odd hex length: {s}");
+    (0..s.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(&s[i..i + 2], 16).map_err(anyhow::Error::from))
+        .collect()
+}
+
 #[cfg(windows)]
 pub fn run(
     exe: &Path,
@@ -54,12 +118,14 @@ pub fn run(
     victory_hle::modules::lifecycle::wait_for_previous();
     let cfg = victory_core::Config::load()?;
     let original = std::fs::read(exe).with_context(|| format!("reading {}", exe.display()))?;
-    let prepared = victory_loader::prepare(&original)?;
+    let mut prepared = victory_loader::prepare(&original)?;
     let hash = prepared.original_hash.to_hex();
-    match victory_game::identify(&hash) {
+    let build = victory_game::identify(&hash);
+    match build {
         Some(build) => println!("build          {} ({hash})", build.label),
         None => println!("build          unknown ({hash})"),
     }
+    apply_title_patches(&mut prepared, build)?;
 
     let images = cfg.cache_subdir("images")?;
     victory_hle::modules::d3d12x::use_shader_cache(cfg.cache_subdir("shaders")?);
@@ -534,6 +600,20 @@ mod cpu_check_tests {
     #[test]
     fn skip_env_var_bypasses_missing_avx2() {
         assert!(check_cpu_features_with(false, Some("1")).is_ok());
+    }
+}
+
+#[cfg(test)]
+mod upscaler_tests {
+    use super::own_upscaler;
+
+    #[test]
+    fn the_title_keeps_its_own_upscaler_unless_frame_generation_or_asked_not_to() {
+        assert!(own_upscaler(None, None));
+        assert!(own_upscaler(Some("1"), Some("0")));
+        assert!(!own_upscaler(Some("0"), None));
+        assert!(!own_upscaler(None, Some("1")));
+        assert!(!own_upscaler(Some("1"), Some("1")));
     }
 }
 

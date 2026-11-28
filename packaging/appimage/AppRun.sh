@@ -319,7 +319,7 @@ RUN_PROTON=""
 # The settings the F1 menu changes (menu.conf). One the environment set at
 # the start wins until the menu restarts the game.
 MENU_CONF="$CONFIG_DIR/menu.conf"
-MENU_KEYS=(LEONUESEN_FULLSCREEN LEONUESEN_HUD LEONUESEN_CONSOLE LEONUESEN_FRAMEGEN VICTORY_AMBIENT LEONUESEN_BUFFERS)
+MENU_KEYS=(LEONUESEN_FULLSCREEN LEONUESEN_HUD LEONUESEN_CONSOLE LEONUESEN_FRAMEGEN VICTORY_AMBIENT LEONUESEN_BUFFERS LEONUESEN_UPSCALER)
 MENU_FROM_ENV=" "
 for _k in "${MENU_KEYS[@]}"; do [[ -n "${!_k:-}" ]] && MENU_FROM_ENV+="$_k "; done
 unset _k
@@ -945,6 +945,14 @@ dark_profile() {
 			if [[ -n "${LEONUESEN_FRAMEGEN:-}" ]]; then export VICTORY_FRAMEGEN="${VICTORY_FRAMEGEN:-1}"; else export VICTORY_FRAMEGEN="${VICTORY_FRAMEGEN:-0}"; fi
 			log "FidelityFX: upscaler $VICTORY_FFX_UPSCALER, frame generation $VICTORY_FRAMEGEN (LEONUESEN_FRAMEGEN=1 tries it)"
 		fi
+		# The title's own upscaler on a Series S (VIctory-NVIDIA ba360f5f2:
+		# 88 against 38 MB a frame copied for the card, 21.6 against 0.8 MB
+		# copied back); FidelityFX with LEONUESEN_UPSCALER=fsr, and always
+		# with frame generation, which takes its path.
+		if [[ "${LEONUESEN_UPSCALER:-game}" == fsr ]]; then
+			export VICTORY_OWN_UPSCALER="${VICTORY_OWN_UPSCALER:-0}"
+		fi
+		log "upscaler: ${LEONUESEN_UPSCALER:-game} (game: the title's own, FidelityFX only with frame generation; LEONUESEN_UPSCALER=fsr: FidelityFX)"
 	fi
 }
 

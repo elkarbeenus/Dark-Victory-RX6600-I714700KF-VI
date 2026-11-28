@@ -40,6 +40,8 @@ struct Values {
     /// Where the card reads the title's memory: 0 copies on the card (the
     /// default), 1 copies in the PC's memory, 2 in place (play.ps1).
     memory: usize,
+    /// The title's own upscaler (the default) or FidelityFX.
+    fsr: bool,
     framegen: bool,
 }
 
@@ -63,6 +65,7 @@ impl Values {
                 "ps1" | "pc" => 2,
                 _ => 0,
             },
+            fsr: get("LEONUESEN_UPSCALER") == "fsr",
             framegen: on(get("LEONUESEN_FRAMEGEN")),
         }
     }
@@ -76,6 +79,7 @@ impl Values {
             ("VICTORY_AMBIENT", format!("{:.1}", self.ambient)),
             ("LEONUESEN_CONSOLE", if self.series_x { "series-x" } else { "series-s" }.to_owned()),
             ("LEONUESEN_BUFFERS", MEMORY[self.memory.min(2)].to_owned()),
+            ("LEONUESEN_UPSCALER", if self.fsr { "fsr" } else { "game" }.to_owned()),
             ("LEONUESEN_FRAMEGEN", flag(self.framegen)),
         ]
     }
@@ -301,6 +305,10 @@ impl eframe::App for Menu {
                         choices(ui, &mut now.memory, &["Grafikkarte", "Kopien", "direkt"]);
                     });
                     ui.separator();
+                    row(ui, "Hochskalierung", "Spiel = weniger Kopien, schneller · FSR = wie bisher (nötig für Frame-Gen.)", |ui| {
+                        choice(ui, &mut now.fsr, ["Spiel", "FSR"]);
+                    });
+                    ui.separator();
                     row(ui, "Frame-Generierung", "FidelityFX, experimentell · erst ab ~30 fps sinnvoll, bremst sonst", |ui| {
                         switch(ui, &mut now.framegen);
                     });
@@ -379,8 +387,8 @@ fn main() -> eframe::Result<()> {
         viewport: egui::ViewportBuilder::default()
             .with_title("Leonuesen – Einstellungen")
             .with_app_id("leonuesen-menu")
-            .with_inner_size([680.0, 720.0])
-            .with_min_inner_size([640.0, 680.0])
+            .with_inner_size([680.0, 770.0])
+            .with_min_inner_size([640.0, 730.0])
             .with_always_on_top(),
         centered: true,
         ..Default::default()

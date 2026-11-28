@@ -9,7 +9,7 @@ packed as a single AppImage. No game files are included.
 
 ### Status
 
-Test builds (current: v0.9.0-test.10). Test system: Ryzen 7 5800X3D, Radeon RX 6600 XT (8 GB, Resizable BAR off),
+Test builds (current: v0.9.0-test.11). Test system: Ryzen 7 5800X3D, Radeon RX 6600 XT (8 GB, Resizable BAR off),
 32 GB RAM plus 32 GiB swap, SteamOS, Proton Experimental.
 
 Measured on that system at 1920×1080, ray tracing off:
@@ -44,7 +44,9 @@ README, with every credit and its measurements, is kept in
 
 Taken over for Proton: from **cool_fox** the pipeline library under Proton, the rescue of dead pipeline workers, the
 write watch in pieces, placeholders for reserved memory and the texture pool's reserve; from **simon0302010** the
-translator's single back edge per loop and the large stack for pipeline workers.
+translator's single back edge per loop and the large stack for pipeline workers; from
+**[VIctory-NVIDIA](https://github.com/trustno1-coder/VIctory-NVIDIA)** (Kyle Soderlund, after fxceless/victory-fork#798)
+the title's own upscaler on the Series S profile, through code patches checked against the known build.
 
 ### What this line adds
 
@@ -70,8 +72,8 @@ translator's single back edge per loop and the large stack for pipeline workers.
 **F1 menu**
 
 A window of its own over the running game, with kdialog or zenity as a fallback: display (window or fullscreen),
-frame-rate overlay, dark areas, console profile, where the graphics card reads the game's memory, frame generation,
-a measuring run (restarts once with the diagnostics build and the graphics card's time per kind of pass in the log),
+frame-rate overlay, dark areas, console profile, where the graphics card reads the game's memory, the upscaler (the
+game's own or FidelityFX), frame generation, a measuring run (restarts once with the diagnostics build and the graphics card's time per kind of pass in the log),
 plus back, restart the game and quit. Each setting says when it takes effect; the choices are kept in
 `~/.config/leonuesen/menu.conf`.
 
@@ -122,7 +124,8 @@ Commands: `--setup`, `--prebuild`, `--run`, `--capture` (diagnostics build: save
 | `LEONUESEN_CONSOLE=series-x\|series-s` | Console profile; default Series S, the fork's validated profile, upscaled with FidelityFX |
 | `LEONUESEN_FULLSCREEN=1` | Borderless fullscreen; default a window of at most 1600×900, the picture stays 1920×1080 |
 | `LEONUESEN_HUD=1` | MangoHud's frame-rate overlay, if installed |
-| `LEONUESEN_FRAMEGEN=1` | FidelityFX frame generation (off by default) |
+| `LEONUESEN_FRAMEGEN=1` | FidelityFX frame generation (off by default; takes FidelityFX as the upscaler) |
+| `LEONUESEN_UPSCALER=game\|fsr` | The title's own upscaler on the Series S profile (`game`, default: less title memory copied and copied back) or FidelityFX (`fsr`, as before) |
 | `LEONUESEN_FIDELITYFX=<folder>` | Folder with the PC FidelityFX loader; default the data folder's `fidelityfx/` |
 | `LEONUESEN_BUFFERS=card\|copies\|ps1` | Where the graphics card reads the title's memory: copies made with each submission, those from 64 KiB on the card (`card`, default); the same copies all in the PC's memory (`copies`); or in place as in `play.ps1` (`ps1`), which makes the card wait on the PCIe bus |
 | `LEONUESEN_ASYNC_PRESENT=1` | The copy into the back buffer as a flight of its own, as in `play.ps1` (off by default: the intro video stepped back and forth with it) |
@@ -153,7 +156,7 @@ Leonuesen Dark startet einen Xbox-Series-Titel aus deinen eigenen, legal erworbe
 
 ### Stand
 
-Testbuilds (aktuell: v0.9.0-test.10). Testsystem: Ryzen 7 5800X3D, Radeon RX 6600 XT (8 GB, Resizable BAR aus),
+Testbuilds (aktuell: v0.9.0-test.11). Testsystem: Ryzen 7 5800X3D, Radeon RX 6600 XT (8 GB, Resizable BAR aus),
 32 GB RAM plus 32 GiB Swap, SteamOS, Proton Experimental.
 
 Gemessen auf diesem System bei 1920×1080, Raytracing aus:
@@ -189,7 +192,9 @@ ihren Autoren.
 
 Für Proton übernommen: von **cool_fox** die Pipeline-Bibliothek unter Proton, die Rettung toter Pipeline-Worker, die
 Schreibüberwachung in Stücken, Platzhalter für reservierten Speicher und die Reserve des Texturpools; von
-**simon0302010** die eine Rücksprungkante pro Schleife im Übersetzer und den großen Stack für Pipeline-Worker.
+**simon0302010** die eine Rücksprungkante pro Schleife im Übersetzer und den großen Stack für Pipeline-Worker; von
+**[VIctory-NVIDIA](https://github.com/trustno1-coder/VIctory-NVIDIA)** (Kyle Soderlund, nach fxceless/victory-fork#798)
+der eigene Hochskalierer des Titels im Series-S-Profil, über Code-Patches, die gegen den bekannten Build geprüft werden.
 
 ### Was diese Linie ergänzt
 
@@ -219,8 +224,8 @@ Schreibüberwachung in Stücken, Platzhalter für reservierten Speicher und die 
 **F1-Menü**
 
 Ein eigenes Fenster über dem laufenden Spiel, mit kdialog oder zenity als Rückfall: Anzeige (Fenster oder Vollbild),
-Bildraten-Overlay, dunkle Bereiche, Konsolenprofil, woher die Grafikkarte den Speicher des Spiels liest,
-Frame-Generierung, ein Messlauf (startet einmal mit dem Diagnose-Build neu und schreibt die Zeit der Grafikkarte je
+Bildraten-Overlay, dunkle Bereiche, Konsolenprofil, woher die Grafikkarte den Speicher des Spiels liest, die
+Hochskalierung (die des Spiels oder FidelityFX), Frame-Generierung, ein Messlauf (startet einmal mit dem Diagnose-Build neu und schreibt die Zeit der Grafikkarte je
 Art von Durchgang ins Log), dazu Zurück, Spiel neu starten und Beenden. Jede Einstellung sagt, wann sie wirkt; die Auswahl wird
 in `~/.config/leonuesen/menu.conf` gespeichert.
 
@@ -275,7 +280,8 @@ Befehle: `--setup`, `--prebuild`, `--run`, `--capture` (Diagnose-Build: speicher
 | `LEONUESEN_CONSOLE=series-x\|series-s` | Konsolenprofil; Standard Series S, das geprüfte Profil des Forks, hochskaliert mit FidelityFX |
 | `LEONUESEN_FULLSCREEN=1` | Randloses Vollbild; Standard ein Fenster von höchstens 1600×900, das Bild bleibt 1920×1080 |
 | `LEONUESEN_HUD=1` | Bildraten-Overlay von MangoHud, falls installiert |
-| `LEONUESEN_FRAMEGEN=1` | FidelityFX-Frame-Generierung (standardmäßig aus) |
+| `LEONUESEN_FRAMEGEN=1` | FidelityFX-Frame-Generierung (standardmäßig aus; nimmt FidelityFX als Hochskalierer) |
+| `LEONUESEN_UPSCALER=game\|fsr` | Der eigene Hochskalierer des Titels im Series-S-Profil (`game`, Standard: weniger Spielspeicher kopiert und zurückkopiert) oder FidelityFX (`fsr`, wie bisher) |
 | `LEONUESEN_FIDELITYFX=<Ordner>` | Ordner mit dem PC-FidelityFX-Loader; Standard der Unterordner `fidelityfx/` des Datenordners |
 | `LEONUESEN_BUFFERS=card\|copies\|ps1` | Woher die Grafikkarte den Speicher des Titels liest: Kopien, die mit jeder Übergabe gemacht werden, die ab 64 KiB auf der Karte (`card`, Standard); dieselben Kopien alle im Arbeitsspeicher des PCs (`copies`); oder direkt wie in `play.ps1` (`ps1`), was die Karte auf den PCIe-Bus warten lässt |
 | `LEONUESEN_ASYNC_PRESENT=1` | Die Kopie in den Backbuffer als eigener Flight wie in `play.ps1` (standardmäßig aus: das Intro-Video sprang damit vor und zurück) |
