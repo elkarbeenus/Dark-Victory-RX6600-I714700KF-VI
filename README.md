@@ -9,7 +9,7 @@ packed as a single AppImage. No game files are included.
 
 ### Status
 
-Test builds (current: v0.9.0-test.11). Test system: Ryzen 7 5800X3D, Radeon RX 6600 XT (8 GB, Resizable BAR off),
+Test builds (current: v0.9.0-test.12). Test system: Ryzen 7 5800X3D, Radeon RX 6600 XT (8 GB, Resizable BAR off),
 32 GB RAM plus 32 GiB swap, SteamOS, Proton Experimental.
 
 Measured on that system at 1920×1080, ray tracing off:
@@ -98,7 +98,8 @@ plus back, restart the game and quit. Each setting says when it takes effect; th
   pipeline yet, which one; ray-tracing builder; not bound), and how the room for textures is counted.
 - More threads refresh the copies beside the submitting thread (half the processor's threads less two, 4 to 8).
 - With a gamepad connected, keys Steam's desktop layout types for its buttons (B as Esc) are left out, so B no longer
-  opens the pause menu as well.
+  opens the pause menu as well; while the pad is in use the keyboard does not press the stand-in pad's buttons (the
+  arrow keys Steam types for a Steam Controller's stick opened the phone).
 
 ### Use
 
@@ -156,7 +157,7 @@ Leonuesen Dark startet einen Xbox-Series-Titel aus deinen eigenen, legal erworbe
 
 ### Stand
 
-Testbuilds (aktuell: v0.9.0-test.11). Testsystem: Ryzen 7 5800X3D, Radeon RX 6600 XT (8 GB, Resizable BAR aus),
+Testbuilds (aktuell: v0.9.0-test.12). Testsystem: Ryzen 7 5800X3D, Radeon RX 6600 XT (8 GB, Resizable BAR aus),
 32 GB RAM plus 32 GiB Swap, SteamOS, Proton Experimental.
 
 Gemessen auf diesem System bei 1920×1080, Raytracing aus:
@@ -254,7 +255,8 @@ in `~/.config/leonuesen/menu.conf` gespeichert.
 - Mehr Threads frischen die Kopien neben dem übergebenden Thread auf (die Hälfte der Threads des Prozessors weniger
   zwei, 4 bis 8).
 - Mit angeschlossenem Gamepad bleiben Tasten weg, die Steams Desktop-Layout für seine Knöpfe tippt (B als Esc): B
-  öffnet nicht mehr zusätzlich das Pausenmenü.
+  öffnet nicht mehr zusätzlich das Pausenmenü; solange das Pad benutzt wird, drückt die Tastatur keine Knöpfe des
+  Ersatz-Pads (die Pfeiltasten, die Steam für den Stick eines Steam Controllers tippt, öffneten das Handy).
 
 ### Benutzung
 

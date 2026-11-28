@@ -359,6 +359,10 @@ struct State {
 /// in microseconds ([`Echo`]).
 const ECHO: u64 = 40_000;
 
+/// How long after a host pad was last used the keyboard stays out of the
+/// stand-in pad, in microseconds ([`Echo::pad_in_use`]).
+const PAD_IN_USE: u64 = 1_500_000;
+
 /// Keys the host makes of a pad's buttons. Steam's desktop layout (SteamOS
 /// outside Game Mode, and any program not started as a Steam game) types a
 /// key for some buttons, B as Esc among them, while the pad is also seen as
@@ -380,6 +384,8 @@ struct Echo {
     waiting: Vec<(u8, u64)>,
     /// The keys let through at the last poll.
     through: Vec<u8>,
+    /// When a host pad was last used ([`Echo::pad_in_use`]; 0: never).
+    used: u64,
 }
 
 fn echo_filter() -> bool {
@@ -387,6 +393,27 @@ fn echo_filter() -> bool {
 }
 
 impl Echo {
+    /// Whether a host pad is in use: a button held, a stick pushed or a
+    /// trigger pulled within [`PAD_IN_USE`]. Meanwhile the keyboard does not
+    /// press the stand-in pad's buttons (it stays a keyboard): Steam's
+    /// desktop layout types keys for a Steam Controller's sticks and pads as
+    /// well, not only for its buttons (arrow keys, the stand-in's d-pad,
+    /// whose up opened the phone now and then while the boat was steered,
+    /// v0.9.0-test.11). With the pad at rest the keyboard drives it again.
+    fn pad_in_use(&mut self, pads: &[Option<PadState>], now: u64) -> bool {
+        let moved = |x: f32| x.abs() > 0.25;
+        let busy = pads.iter().flatten().any(|p| {
+            p.buttons != 0
+                || p.left_trigger > 0.1
+                || p.right_trigger > 0.1
+                || [p.left_x, p.left_y, p.right_x, p.right_y].into_iter().any(moved)
+        });
+        if busy {
+            self.used = now.max(1);
+        }
+        self.used != 0 && now.saturating_sub(self.used) < PAD_IN_USE
+    }
+
     /// `keys` less those that are a host pad's buttons over again.
     fn filter(&mut self, pads: &[Option<PadState>], keys: Vec<KeyState>, now: u64) -> Vec<KeyState> {
         let any_pad = pads.iter().any(Option::is_some);
@@ -565,7 +592,12 @@ impl State {
         let mut events = std::mem::take(&mut self.pending);
         let keys = if echo_filter() { self.echo.filter(&pads, keys, now) } else { keys };
         if one_pad {
-            let pad = pads.into_iter().flatten().fold(fallback(&keys), merged);
+            let standing = if echo_filter() && self.echo.pad_in_use(&pads, now) {
+                PadState::default()
+            } else {
+                fallback(&keys)
+            };
+            let pad = pads.into_iter().flatten().fold(standing, merged);
             self.update(devices, FALLBACK, Some(Value::Pad(pad)), now, &mut events);
             self.update(devices, KEYBOARD, Some(Value::Keys(keys)), now, &mut events);
             return events;
@@ -1685,15 +1717,37 @@ mod tests {
         host.lock().unwrap().keys = Vec::new();
         hub.poll();
         assert_eq!(pad(hub).buttons, 0);
-        // A key of its own comes, a little later.
+        // A key of its own comes to the keyboard, a little later; the
+        // stand-in pad takes it once the pad has rested a while.
         std::thread::sleep(std::time::Duration::from_millis(50));
         host.lock().unwrap().keys = vec![key(0x1B)];
         hub.poll();
-        assert_eq!(pad(hub).buttons, 0);
+        assert!(keys(hub).is_empty());
         std::thread::sleep(std::time::Duration::from_millis(50));
         hub.poll();
-        assert_eq!(pad(hub).buttons, MENU);
         assert_eq!(keys(hub), [0x1B]);
+        assert_eq!(pad(hub).buttons, 0, "the pad was in use");
+        std::thread::sleep(std::time::Duration::from_micros(PAD_IN_USE));
+        hub.poll();
+        assert_eq!(pad(hub).buttons, MENU);
+    }
+
+    #[test]
+    fn keys_from_a_pads_stick_do_not_press_the_stand_in_pad() {
+        let (hub, host) = fake_with(true);
+        let pad = |hub: &Hub| match &hub.state().slots[FALLBACK].history.back().unwrap().value {
+            Value::Pad(p) => *p,
+            Value::Keys(_) => unreachable!(),
+        };
+        // The stick pushed up, and the host's layout types the up arrow
+        // for it, with no button: no d-pad up (the phone).
+        host.lock().unwrap().pads[0] = Some(PadState { left_y: 0.9, ..Default::default() });
+        host.lock().unwrap().keys = vec![key(0x26)];
+        hub.poll();
+        std::thread::sleep(std::time::Duration::from_millis(60));
+        hub.poll();
+        assert_eq!(pad(hub).buttons, 0);
+        assert_eq!(pad(hub).left_y, 0.9);
     }
 
     #[test]
@@ -1709,12 +1763,13 @@ mod tests {
         host.lock().unwrap().keys = vec![key(b'D')];
         hub.poll();
         assert_eq!(pad(hub).left_x, 1.0);
-        // A pad is switched on, in any slot: its input arrives, beside the
-        // keyboard's, and no device comes or goes.
+        // A pad is switched on, in any slot: its input arrives and no
+        // device comes or goes. While it is in use the keyboard stays out
+        // of the stand-in pad (`Echo::pad_in_use`).
         host.lock().unwrap().pads[2] = Some(PadState { buttons: A, left_y: -0.5, ..Default::default() });
         hub.poll();
         let p = pad(hub);
-        assert_eq!((p.buttons, p.left_x, p.left_y), (A, 1.0, -0.5));
+        assert_eq!((p.buttons, p.left_x, p.left_y), (A, 0.0, -0.5));
         let device: *const Device = &hub.devices[FALLBACK];
         set_rumble(device, &[1.0, 0.0, 0.0, 0.0]);
         assert_eq!(host.lock().unwrap().rumble, [(2, u16::MAX, 0)]);
