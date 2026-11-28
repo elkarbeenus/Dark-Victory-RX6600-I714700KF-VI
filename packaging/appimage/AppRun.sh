@@ -31,7 +31,9 @@
 #              fullscreen; default: a window of at most 1600x900, the picture
 #              still 1920x1080), LEONUESEN_HUD=1 (MangoHud's frame-rate overlay,
 #              if installed), LEONUESEN_WARM_ALL=1 (make every pipeline the
-#              title created before the start, not only those drawn with)
+#              title created before the start, not only those drawn with),
+#              LEONUESEN_BUFFERS=card|pc (copies of title buffers from 64 KiB on
+#              the card, the default, or play.ps1's 4 MiB)
 
 set -u
 
@@ -313,7 +315,7 @@ RUN_PROTON=""
 # The settings the F1 menu changes (menu.conf). One the environment set at
 # the start wins until the menu restarts the game.
 MENU_CONF="$CONFIG_DIR/menu.conf"
-MENU_KEYS=(LEONUESEN_FULLSCREEN LEONUESEN_HUD LEONUESEN_CONSOLE LEONUESEN_FRAMEGEN VICTORY_AMBIENT)
+MENU_KEYS=(LEONUESEN_FULLSCREEN LEONUESEN_HUD LEONUESEN_CONSOLE LEONUESEN_FRAMEGEN VICTORY_AMBIENT LEONUESEN_BUFFERS)
 MENU_FROM_ENV=" "
 for _k in "${MENU_KEYS[@]}"; do [[ -n "${!_k:-}" ]] && MENU_FROM_ENV+="$_k "; done
 unset _k
@@ -368,6 +370,21 @@ system_report() {
 				log "gpu: $(basename "$card") Resizable BAR on (all of the card's memory visible to the CPU)"
 			else
 				log "gpu: $(basename "$card") Resizable BAR off ($(awk -v b="$vis" 'BEGIN{printf "%.0f MB", b/1048576}') of the card's memory visible to the CPU); turning on Resizable BAR / Smart Access Memory (and Above 4G Decoding) in the BIOS lets the layer's uploads go straight into the card's memory"
+			fi
+		fi
+		# The link to the board (amdgpu: the levels it may use, * the one
+		# now) and how the driver picks clocks: much of a frame crosses the
+		# bus, and an idle moment between submissions lowers both.
+		if [[ -r "$card/device/pp_dpm_pcie" ]]; then
+			log "gpu: $(basename "$card") PCIe levels: $(tr '\n' ';' <"$card/device/pp_dpm_pcie" | sed 's/;$//; s/  */ /g')"
+		fi
+		if [[ -r "$card/device/power_dpm_force_performance_level" ]]; then
+			local level
+			level=$(cat "$card/device/power_dpm_force_performance_level")
+			if [[ "$level" == high ]]; then
+				log "gpu: $(basename "$card") clocks: $level"
+			else
+				log "gpu: $(basename "$card") clocks: $level (until the next boot the card keeps its highest clocks and link with: echo high | sudo tee $card/device/power_dpm_force_performance_level)"
 			fi
 		fi
 	done
@@ -863,7 +880,17 @@ dark_profile() {
 	# fullscreen with LEONUESEN_FULLSCREEN=1.
 	local -a display=(VICTORY_BORDERLESS=0 VICTORY_WINDOW_MAX=1600x900)
 	if [[ -n "${LEONUESEN_FULLSCREEN:-}" ]]; then display=(VICTORY_BORDERLESS=1); fi
-	local -a all=("${common[@]}" "${display[@]}")
+	# Where the title's buffers have their copies. play.ps1 (Windows, an 8 GB
+	# card with 200 MB to spare) keeps those under 4 MiB in the PC's memory,
+	# where every load and store of a shader crosses the bus; under Proton the
+	# first runs left 1 to 2 GB of the card unused and the card waited 300 to
+	# 450 ms a frame. LEONUESEN_BUFFERS=card (default): those of 64 KiB and
+	# more on the card, up to 1 GB; =pc: play.ps1's.
+	local -a buffers=(VICTORY_CARD_BUFFERS_MIN_KB=64 VICTORY_CARD_BUFFERS_MB=1024 VICTORY_CARD_SMALL_MB=512)
+	case "${LEONUESEN_BUFFERS:-card}" in
+	pc | dark) buffers=() ;;
+	esac
+	local -a all=("${common[@]}" "${display[@]}" "${buffers[@]}")
 	if [[ "$console" == series-s ]]; then all+=("${series_s[@]}"); else all+=("${series_x[@]}"); fi
 	for kv in "${all[@]}"; do
 		if [[ -z "$(printenv "${kv%%=*}")" ]]; then
@@ -878,6 +905,7 @@ dark_profile() {
 		log "display: a window of at most ${VICTORY_WINDOW_MAX:-the screen}, the picture ${VICTORY_DISPLAY_MODE:-1920x1080} (LEONUESEN_FULLSCREEN=1: borderless fullscreen)"
 	fi
 	log "ray tracing: off (VICTORY_BVH_BUILDER=${VICTORY_BVH_BUILDER:-0}; the title's own estimate lights the rooms)"
+	log "buffers: ${LEONUESEN_BUFFERS:-card} (copies of title buffers from ${VICTORY_CARD_BUFFERS_MIN_KB:-?} KiB on the card, up to ${VICTORY_CARD_BUFFERS_MB:-?} MB; LEONUESEN_BUFFERS=pc: play.ps1's 4 MiB and 768 MB)"
 	hud
 	if [[ "$console" == series-s ]]; then
 		fidelityfx
@@ -928,8 +956,10 @@ run_title() {
 	fi
 	dark_profile "$console"
 	menu_watch_start
+	gpu_monitor_start
 	victory run "$(winpath "$TITLE_EXE")" --execute --console "$console"
 	local rc=$?
+	gpu_monitor_stop
 	menu_watch_stop
 	while IFS= read -r f; do
 		local was=${before["$f"]:-0} now
@@ -1008,7 +1038,8 @@ menu_show() {
 	local title="$APP - Einstellungen / settings (F1)" choice
 	local note="Das Spiel läuft weiter. Änderungen wirken nach „Spiel neu starten“. / The game goes on running; changes take effect after a restart."
 	while :; do
-		local fs hud con fg amb
+		local fs hud con fg amb buf
+		buf="$(menu_value LEONUESEN_BUFFERS)"
 		fs="$(menu_value LEONUESEN_FULLSCREEN)"; hud="$(menu_value LEONUESEN_HUD)"
 		con="$(menu_value LEONUESEN_CONSOLE)"; fg="$(menu_value LEONUESEN_FRAMEGEN)"
 		amb="$(menu_value VICTORY_AMBIENT)"
@@ -1018,6 +1049,7 @@ menu_show() {
 			hud "FPS-Anzeige (MangoHud): $(on "$hud" && echo an || echo aus)  [nach Neustart]"
 			ambient "Dunkle Bereiche / dark areas (Lichtschätzung): ${amb:-0.8}  [nach Neustart]"
 			console "Konsolenprofil / console: ${con:-series-s}  [nach Neustart]"
+			buffers "Puffer des Spiels / buffers: $([[ "${buf:-card}" == pc ]] && echo "PC-Speicher (play.ps1)" || echo "Grafikkarte (Linux)")  [nach Neustart]"
 			framegen "Frame-Generierung (FidelityFX, experimentell): $(on "$fg" && echo an || echo aus)  [nach Neustart]"
 			restart "Spiel neu starten (übernimmt die Änderungen) / restart the game"
 			quit "Spiel beenden / quit the game"
@@ -1037,6 +1069,7 @@ menu_show() {
 		hud) if on "$hud"; then menu_set LEONUESEN_HUD 0; else menu_set LEONUESEN_HUD 1; fi ;;
 		framegen) if on "$fg"; then menu_set LEONUESEN_FRAMEGEN 0; else menu_set LEONUESEN_FRAMEGEN 1; fi ;;
 		console) if [[ "${con:-series-s}" == series-s ]]; then menu_set LEONUESEN_CONSOLE series-x; else menu_set LEONUESEN_CONSOLE series-s; fi ;;
+		buffers) if [[ "${buf:-card}" == pc ]]; then menu_set LEONUESEN_BUFFERS card; else menu_set LEONUESEN_BUFFERS pc; fi ;;
 		ambient)
 			case "${amb:-0.8}" in
 			0.6) menu_set VICTORY_AMBIENT 0.8 ;; 0.8) menu_set VICTORY_AMBIENT 1.0 ;;
@@ -1079,6 +1112,43 @@ menu_watch_stop() {
 	wait "$MENU_WATCH" 2>/dev/null
 	MENU_WATCH=""
 	rm -f "$DATA_ROOT/run/keys-$$"
+}
+
+# What the card does while the title runs, every 5 s in the master log
+# (amdgpu's own counters): busy, memory busy, clocks, link, memory in use,
+# power. A card busy at low clocks or with its link down waits on the bus.
+GPU_MONITOR=""
+gpu_monitor_start() {
+	local dev="" card
+	for card in /sys/class/drm/card[0-9]; do
+		[[ -r "$card/device/gpu_busy_percent" ]] && { dev="$card/device"; break; }
+	done
+	[[ -n "$dev" ]] || return 0
+	(
+		local hw="" b mb sclk mclk pcie vram gtt watts
+		for hw in "$dev"/hwmon/hwmon*; do break; done
+		while sleep 5; do
+			b=$(cat "$dev/gpu_busy_percent" 2>/dev/null)
+			mb=$(cat "$dev/mem_busy_percent" 2>/dev/null)
+			sclk=$(grep '\*' "$dev/pp_dpm_sclk" 2>/dev/null | awk '{print $2}')
+			mclk=$(grep '\*' "$dev/pp_dpm_mclk" 2>/dev/null | awk '{print $2}')
+			pcie=$(grep '\*' "$dev/pp_dpm_pcie" 2>/dev/null | sed 's/^[0-9]*: *//; s/ *\*//; s/  */ /g')
+			vram=$(awk '{printf "%.1f GiB", $1/1073741824}' "$dev/mem_info_vram_used" 2>/dev/null)
+			gtt=$(awk '{printf "%.1f GiB", $1/1073741824}' "$dev/mem_info_gtt_used" 2>/dev/null)
+			watts=""
+			[[ -n "$hw" && -r "$hw/power1_average" ]] && watts=$(awk '{printf "%.0f W", $1/1000000}' "$hw/power1_average" 2>/dev/null)
+			[[ -z "$watts" && -n "$hw" && -r "$hw/power1_input" ]] && watts=$(awk '{printf "%.0f W", $1/1000000}' "$hw/power1_input" 2>/dev/null)
+			log "card: busy ${b:-?} %, memory busy ${mb:-?} %, core ${sclk:-?}, memory ${mclk:-?}, PCIe ${pcie:-?}, VRAM ${vram:-?}, GTT ${gtt:-?}${watts:+, $watts}"
+		done
+	) &
+	GPU_MONITOR=$!
+}
+gpu_monitor_stop() {
+	[[ -n "$GPU_MONITOR" ]] || return 0
+	pkill -P "$GPU_MONITOR" 2>/dev/null
+	kill "$GPU_MONITOR" 2>/dev/null
+	wait "$GPU_MONITOR" 2>/dev/null
+	GPU_MONITOR=""
 }
 
 # Starts the title, and again as long as the menu asks for a restart.

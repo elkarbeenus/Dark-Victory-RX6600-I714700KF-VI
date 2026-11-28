@@ -66,13 +66,15 @@ Commands: `--setup`, `--prebuild`, `--run`, `--capture` (diagnostics build: save
 `--version`, `--help`.
 
 Settings: `LEONUESEN_FULLSCREEN=1`, `LEONUESEN_HUD=1`, `LEONUESEN_WARM_ALL=1` (builds every pipeline the title created
-before the start, not only those it drew with; takes much longer), `LEONUESEN_CONSOLE=series-x|series-s`,
+before the start, not only those it drew with; takes much longer), `LEONUESEN_BUFFERS=card|pc` (copies of the title's
+buffers from 64 KiB on the graphics card, the default, or play.ps1's limits), `LEONUESEN_CONSOLE=series-x|series-s`,
 `LEONUESEN_FIDELITYFX=<folder>`, `LEONUESEN_FRAMEGEN=1`,
 `LEONUESEN_PROTON=<path>`, `LEONUESEN_STOCK_WINESERVER=1`
 (Proton's own wineserver), `LEONUESEN_POOL_ASSERT=1` (keeps the title's pool stop), `LEONUESEN_NO_UPDATE=1`,
 `LEONUESEN_DEBUG=1`, `LEONUESEN_PROTON_LOG=1`; `VICTORY_*` variables pass through and win over the defaults.
 
-Logs: `~/.local/share/leonuesen/logs`. Caches: `~/.local/share/leonuesen/cache-dark`.
+Logs: `~/.local/share/leonuesen/logs` (with the graphics card's load, clocks, PCIe link and memory every 5 s while the
+title runs). Caches: `~/.local/share/leonuesen/cache-dark`.
 
 ### License
 
@@ -149,13 +151,15 @@ Befehle: `--setup`, `--prebuild`, `--run`, `--capture` (Diagnose-Build: speicher
 `--version`, `--help`.
 
 Einstellungen: `LEONUESEN_FULLSCREEN=1`, `LEONUESEN_HUD=1`, `LEONUESEN_WARM_ALL=1` (baut vor dem Start jede Pipeline, die
-der Titel angelegt hat, nicht nur die, mit denen er gezeichnet hat; dauert viel länger),
+der Titel angelegt hat, nicht nur die, mit denen er gezeichnet hat; dauert viel länger), `LEONUESEN_BUFFERS=card|pc`
+(Kopien der Puffer des Titels ab 64 KiB auf der Grafikkarte, Standard, oder die Grenzen aus play.ps1),
 `LEONUESEN_CONSOLE=series-x|series-s`, `LEONUESEN_FIDELITYFX=<Ordner>`, `LEONUESEN_FRAMEGEN=1`,
 `LEONUESEN_PROTON=<Pfad>`, `LEONUESEN_STOCK_WINESERVER=1`
 (Protons eigener wineserver), `LEONUESEN_POOL_ASSERT=1` (behält den Pool-Halt des Titels), `LEONUESEN_NO_UPDATE=1`,
 `LEONUESEN_DEBUG=1`, `LEONUESEN_PROTON_LOG=1`; `VICTORY_*`-Variablen werden durchgereicht und gehen den Vorgaben vor.
 
-Logs: `~/.local/share/leonuesen/logs`. Caches: `~/.local/share/leonuesen/cache-dark`.
+Logs: `~/.local/share/leonuesen/logs` (während der Titel läuft, alle 5 s mit Auslastung, Takt, PCIe-Verbindung und
+Speicher der Grafikkarte). Caches: `~/.local/share/leonuesen/cache-dark`.
 
 ### Lizenz
 
