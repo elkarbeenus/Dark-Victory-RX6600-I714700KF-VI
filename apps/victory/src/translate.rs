@@ -414,10 +414,12 @@ pub fn precompile(paths: Vec<PathBuf>, jobs: Option<usize>) -> Result<()> {
             };
             let jobs = sources(&data);
             let next = AtomicUsize::new(0);
+            crate::progress::note("shaders", 0, jobs.len(), started);
             std::thread::scope(|s| {
                 for _ in 0..threads.min(jobs.len()) {
                     s.spawn(|| {
                         while let Some(job) = jobs.get(next.fetch_add(1, Ordering::Relaxed)) {
+                            crate::progress::note("shaders", next.load(Ordering::Relaxed).min(jobs.len()), jobs.len(), started);
                             let Some(bytes) = job.bytes() else { continue };
                             let hash = blake3::hash(&bytes);
                             if !lock(&seen).insert(hash) {
@@ -442,6 +444,8 @@ pub fn precompile(paths: Vec<PathBuf>, jobs: Option<usize>) -> Result<()> {
         }
     }
     let failed = failed.into_inner().unwrap_or_else(|e| e.into_inner());
+    let translated = done.load(Ordering::Relaxed);
+    crate::progress::note("done", translated, translated, started);
     println!(
         "{} shaders in the cache, {} do not translate, {:.0} s",
         done.load(Ordering::Relaxed),
