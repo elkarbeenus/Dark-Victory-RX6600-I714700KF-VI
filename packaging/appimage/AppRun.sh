@@ -1,0 +1,899 @@
+#!/usr/bin/env bash
+# Leonuesen launcher for Linux / SteamOS.
+#
+# Runs the Windows build (victory.exe) through Proton. On every start it
+#   1. writes a master log of everything it does (system, Proton, commands,
+#      the program's own output, crashes) to ~/.local/share/leonuesen/logs,
+#   2. checks the user's own GitHub releases for a newer AppImage and offers
+#      the update (download, SHA-256 check, replace, restart),
+#   3. asks once for the game folder and the title's executable,
+#   4. builds the shader cache and the compute pipelines ahead of time after
+#      an update or when the game files changed,
+#   5. starts the title.
+#
+# Commands: (none) | --setup | --prebuild | --run | --capture | --update |
+#           --report | --log | --version | --help
+#   --capture runs the diagnostics build, which saves frames 1, 2, 4, 8 ...
+#   as PNG (half size) into the log folder;
+#   --report packs them in.
+# Environment: LEONUESEN_NO_UPDATE=1, LEONUESEN_DEBUG=1, LEONUESEN_PROTON=<path
+#              to a proton script or a wine binary>, LEONUESEN_PROTON_LOG=1,
+#              LEONUESEN_NO_TERMINAL=1, LEONUESEN_REPO=<owner/repo>,
+#              LEONUESEN_CONSOLE=series-x|series-s (default: series-s, the
+#              fork's validated profile), LEONUESEN_FIDELITYFX=<folder with the PC
+#              FidelityFX SDK signedbin; default: the data folder's
+#              fidelityfx/>, LEONUESEN_FRAMEGEN=1 (FidelityFX frame generation),
+#              LEONUESEN_STOCK_WINESERVER=1 (Proton's own wineserver instead of
+#              the bundled view-tree one)
+
+set -u
+
+HERE="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")"
+APP="Leonuesen"
+# The repository whose releases update this AppImage: the one it was built
+# in (lib/REPO, written by build.sh), else the Dark fork.
+REPO="${LEONUESEN_REPO:-$(head -n 1 "$HERE/lib/REPO" 2>/dev/null || true)}"
+REPO="${REPO:-elkarbeenus/Dark-Victory-RX6600-I714700KF-VI}"
+ASSET="Leonuesen-Dark-x86_64.AppImage"
+VERSION="$(cat "$HERE/VERSION" 2>/dev/null || echo v0.0.0-dev)"
+EXE="$HERE/bin/victory.exe"
+DIAG_EXE="$HERE/bin/victory-diag.exe"
+
+CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/leonuesen"
+DATA_ROOT="${XDG_DATA_HOME:-$HOME/.local/share}/leonuesen"
+CONF="$CONFIG_DIR/launcher.conf"
+LOG_DIR="$DATA_ROOT/logs"
+PREFIX="$DATA_ROOT/prefix"
+# The Dark line keeps caches of its own: the other lines' translators and
+# pipeline libraries are not this one's.
+CACHE="$DATA_ROOT/cache-dark"
+SAVES="$DATA_ROOT/data"
+STAMP="$CACHE/shaders.stamp"
+
+# ---------------------------------------------------------------------------
+# Version comparison (kept free of side effects so the tests can source it).
+# Tags: v1.2.3 (release), v1.2.3-test.4 (test build of 1.2.3, older than the
+# release), anything else (a local dev build) counts as the oldest of its base.
+
+version_key() {
+	local v="${1#v}" base rest test=0 kind=2
+	base="${v%%[-+ ]*}"
+	rest="${v#"$base"}"
+	if [[ "$rest" =~ ^-test\.([0-9]+)$ ]]; then
+		kind=1
+		test="${BASH_REMATCH[1]}"
+	elif [[ -n "$rest" ]]; then
+		kind=0
+	fi
+	[[ "$base" =~ ^[0-9]+(\.[0-9]+){0,2}$ ]] || base=0
+	local IFS=.
+	read -r ma mi pa <<<"$base"
+	printf '%05d%05d%05d%d%05d\n' "$((10#${ma:-0}))" "$((10#${mi:-0}))" "$((10#${pa:-0}))" "$kind" "$((10#$test))"
+}
+
+# True when $2 is newer than $1.
+version_newer() {
+	[[ "$(version_key "$2")" > "$(version_key "$1")" ]]
+}
+
+# "v0.3.3-test.7" -> "v0.3.3 test 7"
+version_label() {
+	local v="$1"
+	if [[ "$v" =~ ^(v[0-9.]+)-test\.([0-9]+)$ ]]; then
+		echo "${BASH_REMATCH[1]} test ${BASH_REMATCH[2]}"
+	else
+		echo "$v"
+	fi
+}
+
+# The title maps and unmaps memory views by the thousand each frame, and
+# Proton's wineserver walks a list of all of them on every such call (Wine
+# bug 60868), so frames took seconds under Proton. The AppImage carries a
+# wineserver built from the Wine of Proton Experimental that keeps the views
+# in a tree as well (packaging/wineserver). Proton's wine starts the
+# wineserver that lies beside it, so the launcher keeps a copy of the Proton
+# folder made of hard links (no extra space) with that wineserver in it, and
+# checks once per Proton version that the two speak the same protocol;
+# otherwise, and when no hard links can be made there, Proton's own stays.
+# LEONUESEN_STOCK_WINESERVER=1 keeps Proton's own. (Above the source-only
+# line, so that test_launcher.sh reaches it; setup_proton calls it.)
+view_tree_server() {
+	local ws="$HERE/lib/wineserver/wineserver"
+	if [[ -n "${LEONUESEN_STOCK_WINESERVER:-}" ]]; then
+		log "wineserver: Proton's own (LEONUESEN_STOCK_WINESERVER is set)"
+		return 0
+	fi
+	if [[ ! -x "$ws" ]]; then
+		log "wineserver: Proton's own (none in the AppImage)"
+		return 0
+	fi
+	if [[ "$PROTON" != */proton ]]; then
+		log "wineserver: the one beside $PROTON (not a Proton folder)"
+		return 0
+	fi
+	local src name base shadow stamp want check rc=0
+	src="$(dirname "$(readlink -f "$PROTON")")"
+	name="$(basename "$src")"
+	base="$DATA_ROOT/proton-viewtree"
+	shadow="$base/${name//[^A-Za-z0-9._-]/_}"
+	stamp="$shadow.stamp"
+	check="$LOG_DIR/wineserver-check.log"
+	want="$(head -n 1 "$src/version" 2>/dev/null) | $(sha256sum "$ws" | cut -c1-16) | $src"
+	if [[ ! -f "$stamp" || "$(head -n 1 "$stamp")" != "$want" ]]; then
+		rm -f "$stamp"
+		[[ "$shadow" == "$base/"?* ]] && rm -rf "$shadow"
+		mkdir -p "$base"
+		if ! cp -al "$src" "$shadow" 2>/dev/null; then
+			rm -rf "$shadow"
+			log "wineserver: Proton's own (no hard-link copy of $src possible from $base, e.g. another drive)"
+			return 0
+		fi
+		rm -f "$shadow/files/bin/wineserver"
+		if ! cp "$ws" "$shadow/files/bin/wineserver" || ! chmod 755 "$shadow/files/bin/wineserver"; then
+			log "wineserver: Proton's own (could not place the view-tree wineserver)"
+			return 0
+		fi
+		log "wineserver: checking the view-tree wineserver against this Proton (once per Proton version), log: $check"
+		# A wineserver still running for this prefix would answer the check
+		# in its place: wait for it to end first.
+		timeout 30 "$src/files/bin/wineserver" -w 2>/dev/null
+		timeout 300 "$shadow/proton" runinprefix cmd.exe /c exit 0 >"$check" 2>&1 || rc=$?
+		if grep -q "version mismatch" "$check"; then
+			printf '%s\nmismatch\n' "$want" >"$stamp"
+		elif [[ $rc == 0 ]]; then
+			printf '%s\nok\n' "$want" >"$stamp"
+		else
+			log "wineserver: Proton's own this time (the check ended with $rc; it runs again on the next start)"
+			return 0
+		fi
+	fi
+	if [[ "$(sed -n 2p "$stamp")" == ok ]]; then
+		RUN_PROTON="$shadow/proton"
+		log "wineserver: view tree ($(cat "$HERE/lib/wineserver/wineserver.info" 2>/dev/null)), through $RUN_PROTON"
+	else
+		log "wineserver: Proton's own (the bundled one speaks another protocol than this Proton; see $check)"
+	fi
+}
+
+[[ "${LEONUESEN_SOURCE_ONLY:-}" == 1 ]] && return 0
+
+# ---------------------------------------------------------------------------
+# Master log
+
+mkdir -p "$CONFIG_DIR" "$LOG_DIR" "$PREFIX" "$CACHE" "$SAVES"
+# One file per start: the second and the process id, so two starts in the
+# same second never share (and empty) one log.
+LOG="$LOG_DIR/master-$(date +%Y%m%d-%H%M%S)-$$.log"
+: >"$LOG"
+# Held open for the whole run and written through: if the file is deleted or
+# replaced meanwhile (it was, twice, with only the run's last lines left),
+# nothing is lost, and the end of the run puts it back (`keep_log`).
+exec 9>>"$LOG"
+LOG_INODE="$(stat -c %i "$LOG" 2>/dev/null)"
+ln -sfn "$(basename "$LOG")" "$LOG_DIR/master-latest.log"
+# Keep the last 15 logs.
+ls -1t "$LOG_DIR"/master-2*.log 2>/dev/null | tail -n +16 | xargs -r rm -f
+
+# Easy to find: next to the AppImage file, a link to the current master log
+# and one to the folder with all logs. Drives that cannot hold links (exFAT,
+# NTFS) get a copy of the log instead, refreshed when the launcher ends.
+NEXT_TO=""
+LOG_COPY=""
+if [[ -n "${APPIMAGE:-}" && -w "$(dirname "$APPIMAGE")" ]]; then
+	NEXT_TO="$(dirname "$APPIMAGE")"
+	rm -f "$NEXT_TO/Leonuesen-master.log" 2>/dev/null
+	if ! ln -sfn "$LOG" "$NEXT_TO/Leonuesen-master.log" 2>/dev/null; then
+		LOG_COPY=1
+	fi
+	ln -sfn "$LOG_DIR" "$NEXT_TO/Leonuesen-logs" 2>/dev/null || true
+fi
+
+# Copies the master log next to the AppImage where links are not possible.
+publish_log() {
+	keep_log
+	[[ -n "$LOG_COPY" && -n "$NEXT_TO" ]] && cp -f "$LOG" "$NEXT_TO/Leonuesen-master.log" 2>/dev/null
+	return 0
+}
+
+# The master log as written (through the descriptor held open) back at its
+# path, if the path no longer holds it.
+keep_log() {
+	local now
+	now="$(stat -c %i "$LOG" 2>/dev/null)"
+	if [[ "$now" != "$LOG_INODE" && -r /proc/$$/fd/9 ]]; then
+		local note
+		note="[$(date +%H:%M:%S)] the master log's file was deleted or replaced during the run (now: ${now:-none}); written back from the copy held open"
+		printf '%s\n' "$note" >&9
+		cat /proc/$$/fd/9 >"$LOG.tmp" 2>/dev/null && mv -f "$LOG.tmp" "$LOG"
+		LOG_INODE="$(stat -c %i "$LOG" 2>/dev/null)"
+		exec 9>>"$LOG"
+	fi
+}
+
+log() { printf '[%s] %s\n' "$(date +%H:%M:%S)" "$*" | tee -a /dev/fd/9 >&2; }
+section() { log "===== $* ====="; }
+die() {
+	log "ERROR: $*"
+	publish_log
+	ui_error "$*"
+	exit 1
+}
+
+# Runs a command, its output into the master log (and the terminal), and
+# returns its exit code.
+logged() {
+	log "\$ $*"
+	"$@" 2>&1 | while IFS= read -r line; do
+		# The program's own log lines arrive through its log file (victory|);
+		# their stderr copy is not logged twice.
+		if [[ -n "${SKIP_OWN_LINES:-}" && "$line" =~ ^[0-9T:.Z-]+\ +(TRACE|DEBUG|INFO|WARN|ERROR)\ +victory ]]; then continue; fi
+		printf '[%s]   %s\n' "$(date +%H:%M:%S)" "$line"
+	done | tee -a /dev/fd/9 >&2
+	local rc=${PIPESTATUS[0]}
+	log "exit code $rc"
+	return "$rc"
+}
+
+# ---------------------------------------------------------------------------
+# Dialogs: kdialog (SteamOS desktop), zenity, or the terminal.
+
+have() { command -v "$1" >/dev/null 2>&1; }
+
+ui_info() {
+	log "INFO: $*"
+	if have kdialog; then kdialog --title "$APP" --msgbox "$*"
+	elif have zenity; then zenity --info --title "$APP" --text "$*"
+	fi
+}
+ui_error() {
+	if have kdialog; then kdialog --title "$APP" --error "$*"
+	elif have zenity; then zenity --error --title "$APP" --text "$*"
+	fi
+}
+ui_yesno() {
+	log "QUESTION: $*"
+	local rc
+	if have kdialog; then kdialog --title "$APP" --yesno "$*"; rc=$?
+	elif have zenity; then zenity --question --title "$APP" --text "$*"; rc=$?
+	elif [[ -t 0 ]]; then read -r -p "$* [y/N] " a; [[ "$a" == [yYjJ]* ]]; rc=$?
+	else rc=1
+	fi
+	log "answer: $([[ $rc == 0 ]] && echo yes || echo no)"
+	return "$rc"
+}
+ui_folder() {
+	if have kdialog; then kdialog --title "$1" --getexistingdirectory "$HOME"
+	elif have zenity; then zenity --file-selection --directory --title "$1"
+	else read -r -p "$1: " p; echo "$p"
+	fi
+}
+ui_file() {
+	if have kdialog; then kdialog --title "$1" --getopenfilename "$2" "*.exe"
+	elif have zenity; then zenity --file-selection --title "$1" --filename "$2/" --file-filter="*.exe"
+	else read -r -p "$1: " p; echo "$p"
+	fi
+}
+
+# Double-clicked from the file manager: show the work in a terminal window so
+# progress is visible (it is in the master log either way).
+if [[ ! -t 2 && -z "${LEONUESEN_NO_TERMINAL:-}" && -z "${LEONUESEN_IN_TERMINAL:-}" ]]; then
+	for term in konsole gnome-terminal xterm; do
+		if have "$term"; then
+			export LEONUESEN_IN_TERMINAL=1
+			self="${APPIMAGE:-$0}"
+			case "$term" in
+			konsole) exec konsole --hold -e "$self" "$@" ;;
+			gnome-terminal) exec gnome-terminal -- "$self" "$@" ;;
+			xterm) exec xterm -hold -e "$self" "$@" ;;
+			esac
+		fi
+	done
+fi
+
+# ---------------------------------------------------------------------------
+# Settings
+
+GAME_DIR=""
+TITLE_EXE=""
+PROTON=""
+# What runs the title: PROTON, or a copy of it with the view-tree wineserver
+# (view_tree_server). Only PROTON is saved in the settings.
+RUN_PROTON=""
+# shellcheck disable=SC1090
+[[ -f "$CONF" ]] && . "$CONF"
+[[ -n "${LEONUESEN_PROTON:-}" ]] && PROTON="$LEONUESEN_PROTON"
+
+save_conf() {
+	{
+		echo "# Leonuesen launcher settings"
+		printf 'GAME_DIR=%q\n' "$GAME_DIR"
+		printf 'TITLE_EXE=%q\n' "$TITLE_EXE"
+		printf 'PROTON=%q\n' "$PROTON"
+	} >"$CONF"
+	log "settings saved to $CONF"
+}
+
+# /home/deck/x -> Z:\home\deck\x (Wine maps Z: to /)
+winpath() { printf 'Z:%s' "${1//\//\\}"; }
+
+# ---------------------------------------------------------------------------
+# System report
+
+system_report() {
+	section "Leonuesen $(version_label "$VERSION")"
+	log "AppImage: ${APPIMAGE:-not run as AppImage ($HERE)}"
+	log "master log: $LOG (launcher process $$, parent $PPID)"
+	if [[ -n "$NEXT_TO" && -z "$LOG_COPY" ]]; then
+		log "also next to the AppImage: Leonuesen-master.log (link to the current log) and Leonuesen-logs/ (all)"
+	elif [[ -n "$NEXT_TO" ]]; then
+		log "also next to the AppImage: Leonuesen-master.log (a copy; this drive cannot hold links), written when the launcher ends"
+	fi
+	log "update source: github.com/$REPO"
+	section "System"
+	log "kernel: $(uname -srm)"
+	[[ -r /etc/os-release ]] && log "os: $(. /etc/os-release; echo "${PRETTY_NAME:-?} (${VERSION_ID:-?})")"
+	log "cpu: $(grep -m1 'model name' /proc/cpuinfo | cut -d: -f2- | sed 's/^ //') ($(nproc) threads)"
+	grep -qw avx2 /proc/cpuinfo && log "cpu: AVX2 yes" || log "cpu: AVX2 NO (required)"
+	log "memory: $(awk '/MemTotal/{printf "%.1f GiB", $2/1048576}' /proc/meminfo) total, $(awk '/MemAvailable/{printf "%.1f GiB", $2/1048576}' /proc/meminfo) available"
+	log "swap: $(awk '/SwapTotal/{printf "%.1f GiB", $2/1048576}' /proc/meminfo) total, $(awk '/SwapFree/{printf "%.1f GiB", $2/1048576}' /proc/meminfo) free"
+	if have lspci; then
+		lspci 2>/dev/null | grep -Ei 'vga|3d|display' | while read -r l; do log "gpu: $l"; done
+	fi
+	for card in /sys/class/drm/card[0-9]; do
+		[[ -r "$card/device/mem_info_vram_total" ]] && log "gpu: $(basename "$card") VRAM $(awk '{printf "%.1f GiB", $1/1073741824}' "$card/device/mem_info_vram_total")"
+	done
+	if have vulkaninfo; then
+		vulkaninfo --summary 2>/dev/null | grep -E 'apiVersion|driverName|driverInfo|deviceName' | sed 's/^[[:space:]]*//' | while read -r l; do log "vulkan: $l"; done
+		if vulkaninfo 2>/dev/null | grep -q VK_EXT_mesh_shader; then log "vulkan: VK_EXT_mesh_shader yes"; else log "vulkan: VK_EXT_mesh_shader NOT found (the world needs mesh shaders)"; fi
+	else
+		log "vulkan: vulkaninfo not installed (no driver details)"
+	fi
+	log "disk: $(df -h "$DATA_ROOT" | awk 'NR==2{print $4" free on "$6}')"
+}
+
+# ---------------------------------------------------------------------------
+# Proton
+
+find_proton() {
+	local roots=(
+		"$HOME/.steam/steam/steamapps/common"
+		"$HOME/.local/share/Steam/steamapps/common"
+		"$HOME/.steam/steam/compatibilitytools.d"
+		"$HOME/.local/share/Steam/compatibilitytools.d"
+		"$HOME/.var/app/com.valvesoftware.Steam/data/Steam/steamapps/common"
+	)
+	local candidates=()
+	for r in "${roots[@]}"; do
+		for p in "$r"/*/proton; do [[ -x "$p" ]] && candidates+=("$p"); done
+	done
+	# Prefer Proton Experimental, then GE-Proton, then the newest by name.
+	local best=""
+	for p in "${candidates[@]}"; do [[ "$p" == *"Proton - Experimental"* ]] && best="$p"; done
+	if [[ -z "$best" ]]; then
+		best="$(printf '%s\n' "${candidates[@]}" | grep -i 'GE-Proton' | sort -V | tail -1)"
+	fi
+	[[ -z "$best" ]] && best="$(printf '%s\n' "${candidates[@]}" | sort -V | tail -1)"
+	if [[ -z "$best" ]] && have wine; then best="$(command -v wine)"; fi
+	echo "$best"
+}
+
+setup_proton() {
+	section "Proton"
+	if [[ -z "$PROTON" || ! -x "$PROTON" ]]; then
+		PROTON="$(find_proton)"
+		[[ -z "$PROTON" ]] && die "Kein Proton gefunden. Bitte Proton (z. B. Proton Experimental) in Steam installieren. / No Proton found; install Proton (e.g. Proton Experimental) in Steam."
+		save_conf
+	fi
+	log "using: $PROTON"
+	[[ -r "$(dirname "$PROTON")/version" ]] && log "version: $(cat "$(dirname "$PROTON")/version")"
+	export STEAM_COMPAT_DATA_PATH="$PREFIX"
+	local client
+	for client in "$HOME/.steam/steam" "$HOME/.local/share/Steam"; do
+		[[ -d "$client" ]] && { export STEAM_COMPAT_CLIENT_INSTALL_PATH="$client"; break; }
+	done
+	export STEAM_COMPAT_CLIENT_INSTALL_PATH="${STEAM_COMPAT_CLIENT_INSTALL_PATH:-$HOME/.steam/steam}"
+	export WINEPREFIX="$PREFIX/pfx"
+	if [[ -n "${LEONUESEN_PROTON_LOG:-}" ]]; then
+		export PROTON_LOG=1 PROTON_LOG_DIR="$LOG_DIR"
+		log "Proton's own log goes to $LOG_DIR/steam-*.log"
+	fi
+	log "prefix: $PREFIX"
+	# vkd3d-proton keeps its pipeline cache in the working folder unless told.
+	mkdir -p "$CACHE/vkd3d"
+	export VKD3D_SHADER_CACHE_PATH
+	VKD3D_SHADER_CACHE_PATH="$(winpath "$CACHE/vkd3d")"
+	cd "$DATA_ROOT" || true
+	log "vkd3d-proton cache: $CACHE/vkd3d"
+	# RADV keeps the pipelines it compiled in Mesa's disk cache, which holds
+	# 1 GiB unless told otherwise and drops the oldest beyond that; the
+	# title's tens of thousands of pipelines can fill more, and what was
+	# dropped is compiled again at the next start. A cache of its own here,
+	# up to 16 GiB (MESA_SHADER_CACHE_DIR / MESA_SHADER_CACHE_MAX_SIZE win).
+	mkdir -p "$CACHE/mesa"
+	export MESA_SHADER_CACHE_DIR="${MESA_SHADER_CACHE_DIR:-$CACHE/mesa}"
+	export MESA_SHADER_CACHE_MAX_SIZE="${MESA_SHADER_CACHE_MAX_SIZE:-16G}"
+	log "Mesa shader cache: $MESA_SHADER_CACHE_DIR (up to $MESA_SHADER_CACHE_MAX_SIZE)"
+	# The layer compiles a few helper shaders of its own when it starts
+	# (indirect-argument clamp, depth planes, ...). Wine's built-in
+	# d3dcompiler_47 refuses parts of them, so the AppImage carries
+	# Microsoft's (from the Windows SDK's redistributables) and Wine is told
+	# to take that one.
+	if [[ -f "$HERE/bin/d3dcompiler_47.dll" ]]; then
+		export WINEDLLOVERRIDES="d3dcompiler_47=n,b${WINEDLLOVERRIDES:+;$WINEDLLOVERRIDES}"
+		log "shader compiler for the layer's own shaders: Microsoft's d3dcompiler_47 from the AppImage"
+	else
+		log "shader compiler for the layer's own shaders: Wine's built-in one (none in the AppImage)"
+	fi
+	# The title stops when one of its fixed-size pools is full (about 7-8
+	# minutes into the opening scene, VIctory #698); the loader turns those
+	# stops into the allocator's own null return. LEONUESEN_POOL_ASSERT=1
+	# keeps the title's stop.
+	if [[ -z "${LEONUESEN_POOL_ASSERT:-}" ]]; then
+		export VICTORY_POOL_NO_ASSERT="${VICTORY_POOL_NO_ASSERT:-1}"
+	fi
+	log "pool stops: VICTORY_POOL_NO_ASSERT=${VICTORY_POOL_NO_ASSERT:-0} (LEONUESEN_POOL_ASSERT=1 keeps the title's stop)"
+	# Every pipeline the title creates is written down (in the cache), so
+	# that `victory warm` makes them before the next start and the driver's
+	# disk cache has them when a draw asks.
+	export VICTORY_PIPELINE_BOOK="${VICTORY_PIPELINE_BOOK:-1}"
+	RUN_PROTON="$PROTON"
+	view_tree_server
+}
+
+# Runs victory.exe with the paths and log level set.
+victory() {
+	export VICTORY_GAME_DIR VICTORY_CACHE_DIR VICTORY_DATA_DIR VICTORY_LOG
+	VICTORY_GAME_DIR="$(winpath "$GAME_DIR")"
+	VICTORY_CACHE_DIR="$(winpath "$CACHE")"
+	VICTORY_DATA_DIR="$(winpath "$SAVES")"
+	if [[ -n "${LEONUESEN_DEBUG:-}" ]]; then VICTORY_LOG="${VICTORY_LOG:-debug}"; else VICTORY_LOG="${VICTORY_LOG:-info}"; fi
+	# Through Proton the program's own output reaches no terminal: it writes
+	# its log to a file as well, which is streamed into the master log.
+	local own="$LOG_DIR/victory-$(date +%Y%m%d-%H%M%S)-$$-$1.log"
+	: >"$own"
+	# Held open too (descriptor 8): the program writes the file by name.
+	exec 8<"$own"
+	export VICTORY_LOG_FILE
+	VICTORY_LOG_FILE="$(winpath "$own")"
+	log "VICTORY_GAME_DIR=$VICTORY_GAME_DIR VICTORY_CACHE_DIR=$VICTORY_CACHE_DIR VICTORY_DATA_DIR=$VICTORY_DATA_DIR VICTORY_LOG=$VICTORY_LOG"
+	log "program log: $own (streamed below with 'victory|')"
+	[[ -f "$EXE" ]] || die "victory.exe fehlt im AppImage / missing: $EXE"
+	tail -n +1 -F "$own" 2>/dev/null > >(while IFS= read -r line; do printf '[%s] victory| %s\n' "$(date +%H:%M:%S)" "$line"; done | tee -a /dev/fd/9 >&2) &
+	local streamer=$!
+	local rc
+	export NO_COLOR=1
+	if [[ "$RUN_PROTON" == */proton ]]; then
+		SKIP_OWN_LINES=1 logged "$RUN_PROTON" run "$EXE" "$@"
+	else
+		SKIP_OWN_LINES=1 logged "$RUN_PROTON" "$EXE" "$@"
+	fi
+	rc=$?
+	sleep 1
+	kill "$streamer" 2>/dev/null
+	wait "$streamer" 2>/dev/null
+	sleep 0.2
+	if [[ ! -s "$own" && -s /proc/$$/fd/8 ]]; then
+		log "the program's log file was deleted or replaced during the run; its lines, from the copy held open:"
+		cat /proc/$$/fd/8 >"$own" 2>/dev/null
+		while IFS= read -r line; do printf '[%s] victory| %s\n' "$(date +%H:%M:%S)" "$line"; done <"$own" | tee -a /dev/fd/9 >/dev/null
+	fi
+	[[ -s "$own" ]] || log "the program wrote nothing to its log"
+	exec 8<&-
+	return "$rc"
+}
+
+# ---------------------------------------------------------------------------
+# Setup: game folder and executable
+
+setup_game() {
+	section "Game files"
+	if [[ -z "$GAME_DIR" || ! -d "$GAME_DIR" || "${1:-}" == force ]]; then
+		ui_info "Bitte wähle den Ordner mit deinen eigenen Spieldateien.\n\nChoose the folder with your own game files."
+		GAME_DIR="$(ui_folder "Spielordner / Game folder")"
+		[[ -d "$GAME_DIR" ]] || die "Kein gültiger Ordner gewählt / no folder chosen: '$GAME_DIR'"
+		TITLE_EXE=""
+	fi
+	if [[ -z "$TITLE_EXE" || ! -f "$TITLE_EXE" ]]; then
+		local exes
+		mapfile -t exes < <(find "$GAME_DIR" -maxdepth 2 -iname '*.exe' -printf '%s\t%p\n' 2>/dev/null | sort -rn | cut -f2)
+		log "executables found: ${#exes[@]}"
+		for e in "${exes[@]}"; do log "  $e"; done
+		if [[ ${#exes[@]} -eq 1 ]]; then
+			TITLE_EXE="${exes[0]}"
+		else
+			ui_info "Bitte wähle die ausführbare Datei des Titels (.exe).\n\nChoose the title's executable (.exe)."
+			TITLE_EXE="$(ui_file "Titel-exe / Title executable" "$GAME_DIR")"
+		fi
+		[[ -f "$TITLE_EXE" ]] || die "Keine exe gewählt / no executable chosen"
+	fi
+	save_conf
+	log "game folder: $GAME_DIR ($(du -sh "$GAME_DIR" 2>/dev/null | cut -f1))"
+	log "title executable: $TITLE_EXE ($(stat -c %s "$TITLE_EXE" 2>/dev/null) bytes)"
+}
+
+# ---------------------------------------------------------------------------
+# Shader cache
+
+# The prebuild: `victory shaders` translates every program of the shader
+# pack into the shader cache (after an update or when the game files
+# changed); `victory warm` makes the host pipelines earlier runs wrote down
+# (every start; a compiler that crashes costs one pipeline, named in
+# warm-bad.txt). Both keep what they have.
+game_id() { printf '%s %s' "$GAME_DIR" "$(stat -c '%s %Y' "$TITLE_EXE" 2>/dev/null)"; }
+
+shaders_current() {
+	[[ -f "$STAMP" ]] && [[ "$(cat "$STAMP")" == "$VERSION $(game_id)" ]]
+}
+
+# Before a run: the full prebuild after an update or new game files, else
+# only the pipelines written down since.
+prepare() {
+	if shaders_current; then
+		log "shader cache is current for this version"
+		prebuild_pipelines || true
+	else
+		log "new version or new game files: the shader cache first"
+		prebuild || true
+	fi
+}
+
+# Minutes and seconds: 75 -> 1:15.
+mmss() { printf '%d:%02d' $(($1 / 60)) $(($1 % 60)); }
+
+# The prebuild's progress reaches no terminal through Proton, so the program
+# rewrites VICTORY_PROGRESS_FILE about once a second ("<phase> <done>
+# <total> <seconds>"). This draws it: a bar in the terminal (redrawn in
+# place), a progress window where zenity or kdialog (with qdbus) is there,
+# and a line in the master log at every tenth. When no pipeline finishes
+# for a while it says so: one large pipeline can keep the driver busy for
+# minutes. Runs in the background until stopped.
+progress_watch() {
+	local file="$1" label="${2:-Shader-Vorbau / prebuild}" tty="" gui="" ref="" qd="" fifo=""
+	[[ -t 2 ]] && tty=1
+	if have zenity && [[ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]]; then
+		fifo="$(mktemp -u "${TMPDIR:-/tmp}/leonuesen-progress.XXXXXX")"
+		if mkfifo "$fifo"; then
+			exec 7<>"$fifo"
+			zenity --progress --title "$APP" --text "$label …" \
+				--percentage 0 --no-cancel --width 520 <&7 >/dev/null 2>&1 &
+			gui=$!
+		fi
+	elif have kdialog && [[ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]]; then
+		for qd in qdbus6 qdbus-qt6 qdbus; do have "$qd" && break; qd=""; done
+		[[ -n "$qd" ]] && ref="$(kdialog --title "$APP" --progressbar "$label …" 100 2>/dev/null)"
+	fi
+	stop() {
+		[[ -n "$tty" ]] && printf '\n' >&2
+		[[ -n "$gui" ]] && kill "$gui" 2>/dev/null
+		[[ -n "$fifo" ]] && { exec 7>&-; rm -f "$fifo"; }
+		# shellcheck disable=SC2086
+		[[ -n "$ref" ]] && $qd $ref close >/dev/null 2>&1
+		exit 0
+	}
+	trap stop TERM INT
+	local spin='|/-\' i=0 phase made total secs pct=0 tenth=0 last_made=-1 since=$SECONDS t0=$SECONDS
+	local bar text rate eta width=30 fill
+	while :; do
+		sleep 1
+		i=$(((i + 1) % 4))
+		phase="" made=0 total=0 secs=0
+		[[ -r "$file" ]] && read -r phase made total secs <"$file" 2>/dev/null
+		if [[ "$phase" == pipelines || "$phase" == shaders || "$phase" == done ]] && ((total > 0)); then
+			((made != last_made)) && { last_made=$made; since=$SECONDS; }
+			pct=$((made * 100 / total))
+			fill=$((pct * width / 100))
+			printf -v bar '%*s' "$fill" ''; bar="${bar// /█}"
+			printf -v text '%*s' $((width - fill)) ''; bar="$bar${text// /░}"
+			eta=""
+			if ((made > 0 && secs > 0 && made < total)); then
+				rate=$(((total - made) * secs / made))
+				eta=" · noch ~$(mmss "$rate") / ~$(mmss "$rate") left"
+			fi
+			text="$label [$bar] $pct %  $made/$total  $(mmss "$secs")$eta"
+			if ((SECONDS - since >= 90)); then
+				text="$text · ein großer Schritt braucht gerade länger ($(mmss $((SECONDS - since)))), bitte nicht abbrechen / one large step is taking longer, please do not stop"
+			fi
+			if ((pct / 10 > tenth)); then
+				tenth=$((pct / 10))
+				log "$label: $pct % ($made/$total, $(mmss "$secs"))"
+			fi
+		else
+			pct=0
+			text="$label: startet / starting … $(mmss $((SECONDS - t0)))"
+		fi
+		[[ -n "$tty" ]] && printf '\r\033[K%s %s' "${spin:$i:1}" "$text" >&2
+		if [[ -n "$gui" ]]; then
+			if kill -0 "$gui" 2>/dev/null; then printf '%s\n# %s\n' "$pct" "$text" >&7; else gui=""; fi
+		fi
+		# shellcheck disable=SC2086
+		[[ -n "$ref" ]] && { $qd $ref Set "" value "$pct" >/dev/null 2>&1; $qd $ref setLabelText "$text" >/dev/null 2>&1; }
+	done
+}
+
+# One prebuild step with its progress drawn: <phase label> <victory args...>
+prebuild_step() {
+	local label="$1" watcher rc=0 progress="$CACHE/prebuild-progress.txt"
+	shift
+	rm -f "$progress"
+	export VICTORY_PROGRESS_FILE
+	VICTORY_PROGRESS_FILE="$(winpath "$progress")"
+	progress_watch "$progress" "$label" &
+	watcher=$!
+	victory "$@" || rc=$?
+	kill -TERM "$watcher" 2>/dev/null
+	wait "$watcher" 2>/dev/null
+	unset VICTORY_PROGRESS_FILE
+	return $rc
+}
+
+# Step 1, after an update or when the game files changed: every program of
+# the title's shader pack translated into the shader cache (`victory
+# shaders`). Step 2, at every start: the host pipelines of every pipeline
+# earlier runs wrote down (`victory warm`, each batch in a process of its
+# own, so a compiler that crashes costs one pipeline); quick when nothing is
+# new.
+prebuild() {
+	section "Shader and pipeline prebuild"
+	log "caches: $CACHE/shaders and $CACHE/pipelines"
+	local t0=$SECONDS pack jobs rc=0
+	pack="$(find "$GAME_DIR" -maxdepth 2 -iname shaders.rpf 2>/dev/null | head -n 1)"
+	if [[ -z "$pack" ]]; then
+		log "prebuild: no shaders.rpf in $GAME_DIR; the title translates on first use"
+		rc=1
+	else
+		# Half the threads, at most 8: each worker holds its programs in memory.
+		jobs=$(($(nproc) / 2))
+		((jobs < 1)) && jobs=1
+		((jobs > 8)) && jobs=8
+		log "shader pack: $pack ($jobs workers)"
+		if prebuild_step "Shader übersetzen / translating shaders" shaders --jobs "$jobs" "$(winpath "$pack")"; then
+			echo "$VERSION $(game_id)" >"$STAMP"
+			log "shaders translated in $(mmss $((SECONDS - t0))) min"
+		else
+			rc=1
+			log "translating the shaders stopped after $(mmss $((SECONDS - t0))) min; the next start goes on"
+		fi
+	fi
+	prebuild_pipelines || rc=1
+	if ((rc == 0)); then
+		log ">>> Vorbereitung fertig nach $(mmss $((SECONDS - t0))) min - das Spiel startet jetzt / prebuild done, the title starts now <<<"
+	else
+		log ">>> Vorbereitung nicht ganz fertig - das Spiel startet trotzdem; beim nächsten Start geht sie weiter / prebuild not complete, the title starts anyway; the next start goes on <<<"
+	fi
+	return $rc
+}
+
+prebuild_pipelines() {
+	local t0=$SECONDS procs
+	if [[ ! -d "$CACHE/pipelines" ]]; then
+		log "pipelines: none written down yet (the first run writes them down while playing; the next start makes them first)"
+		return 0
+	fi
+	# A quarter of the threads, at most 4 processes: each holds a compiler.
+	procs=$(($(nproc) / 4))
+	((procs < 1)) && procs=1
+	((procs > 4)) && procs=4
+	if prebuild_step "Pipelines bauen / building pipelines" warm --jobs "$procs"; then
+		log "pipelines written down by earlier runs: made in $(mmss $((SECONDS - t0))) min (none on the first start: they are written down while playing)"
+	else
+		log "making the pipelines stopped after $(mmss $((SECONDS - t0))) min; the next start goes on"
+		return 1
+	fi
+}
+
+# ---------------------------------------------------------------------------
+# Updates from the user's own releases
+
+check_update() {
+	section "Update check"
+	if [[ -n "${LEONUESEN_NO_UPDATE:-}" ]]; then log "off (LEONUESEN_NO_UPDATE)"; return 0; fi
+	if [[ -z "${APPIMAGE:-}" ]]; then log "not running as an AppImage; skipped"; return 0; fi
+	have curl || { log "curl missing; skipped"; return 0; }
+	local json code
+	json="$(mktemp)"
+	code="$(curl -sS -m 15 -o "$json" -w '%{http_code}' -H 'Accept: application/vnd.github+json' "https://api.github.com/repos/$REPO/releases/latest" 2>&9)"
+	if [[ "$code" != 200 ]]; then
+		log "no public release reachable (HTTP $code); the repository is probably private right now"
+		rm -f "$json"
+		return 0
+	fi
+	local tag url sum
+	tag="$(grep -m1 '"tag_name"' "$json" | sed -E 's/.*"tag_name": *"([^"]+)".*/\1/')"
+	url="$(grep -o "\"browser_download_url\": *\"[^\"]*/$ASSET\"" "$json" | sed -E 's/.*"(https[^"]+)"/\1/')"
+	sum="$(grep -o "\"browser_download_url\": *\"[^\"]*/$ASSET.sha256\"" "$json" | sed -E 's/.*"(https[^"]+)"/\1/')"
+	rm -f "$json"
+	log "installed: $(version_label "$VERSION"), latest release: $(version_label "$tag")"
+	if ! version_newer "$VERSION" "$tag"; then log "up to date"; return 0; fi
+	if [[ -z "$url" || -z "$sum" ]]; then log "release $tag has no $ASSET with checksum; skipped"; return 0; fi
+	ui_yesno "Update verfügbar: $(version_label "$tag") (installiert: $(version_label "$VERSION")).\nJetzt aktualisieren? Einstellungen, Spielstände und Logs bleiben erhalten.\n\nUpdate available. Update now?" || return 0
+	do_update "$tag" "$url" "$sum"
+}
+
+do_update() {
+	local tag="$1" url="$2" sum="$3" dest="${APPIMAGE}"
+	section "Update to $tag"
+	local tmp="$dest.download"
+	logged curl -fL --retry 3 -o "$tmp" "$url" || { rm -f "$tmp"; die "Download fehlgeschlagen / download failed"; }
+	local want got
+	want="$(curl -fsSL "$sum" | awk '{print $1}')"
+	got="$(sha256sum "$tmp" | awk '{print $1}')"
+	log "sha256 expected $want, got $got"
+	if [[ -z "$want" || "$want" != "$got" ]]; then rm -f "$tmp"; die "Prüfsumme stimmt nicht, Update verworfen / checksum mismatch, update discarded"; fi
+	chmod +x "$tmp"
+	mv -f "$tmp" "$dest" || die "Konnte $dest nicht ersetzen / could not replace $dest"
+	log "updated; restarting"
+	exec "$dest" "$@"
+}
+
+# ---------------------------------------------------------------------------
+# Report for debugging: master log, crash log and settings in one archive.
+
+report() {
+	local out="$HOME/leonuesen-report-$(date +%Y%m%d-%H%M%S).tar.gz"
+	local files=("$LOG_DIR"/master-*.log "$LOG_DIR"/victory-*.log "$CONF")
+	local frames
+	frames="$(ls -1dt "$LOG_DIR"/frames-* 2>/dev/null | head -1)"
+	[[ -n "$frames" ]] && files+=("$frames")
+	while IFS= read -r f; do files+=("$f"); done < <(find "$SAVES" -name crashes.log 2>/dev/null)
+	tar -czf "$out" --ignore-failed-read "${files[@]}" 2>/dev/null
+	log "report written: $out"
+	ui_info "Bericht gespeichert / report saved:\n$out"
+}
+
+# ---------------------------------------------------------------------------
+# Console profile
+
+# The title sizes its memory, resolution and assets by the console it sees.
+# Series X is the default; LEONUESEN_CONSOLE=series-s asks for Series S,
+# which this base runs with its interface plane (menus and HUD) and which,
+# with the PC FidelityFX upscaler, is its recommended mode (720p upscaled):
+# less memory and less work for the card.
+console_choice() {
+	case "${LEONUESEN_CONSOLE:-}" in
+	series-x | series-s) echo "$LEONUESEN_CONSOLE"; return ;;
+	"") ;;
+	*) log "LEONUESEN_CONSOLE=$LEONUESEN_CONSOLE is neither series-x nor series-s; ignored" ;;
+	esac
+	# Series S: the profile this fork validated on an RX 6600 (8 GB), with
+	# FidelityFX; LEONUESEN_CONSOLE=series-x asks for Series X.
+	echo series-s
+}
+
+# The title upscales with AMD FidelityFX. AMD's PC FidelityFX loader for
+# D3D12 (amd_fidelityfx_loader_dx12.dll, from the FidelityFX SDK's signedbin
+# folder, MIT) can answer its calls on the host GPU (VICTORY_FFX_DIR);
+# without it the title's own console upscaler runs. The user's copy is looked
+# for in LEONUESEN_FIDELITYFX=<folder>, else in the data folder's fidelityfx/
+# (subfolders too).
+fidelityfx() {
+	[[ -n "${VICTORY_FFX_DIR:-}" ]] && { log "FidelityFX: VICTORY_FFX_DIR=$VICTORY_FFX_DIR (set by hand)"; return; }
+	local root="${LEONUESEN_FIDELITYFX:-$DATA_ROOT/fidelityfx}" dll
+	dll="$(find "$root" -maxdepth 5 -iname amd_fidelityfx_loader_dx12.dll 2>/dev/null | head -n 1)"
+	if [[ -n "$dll" ]]; then
+		export VICTORY_FFX_DIR
+		VICTORY_FFX_DIR="$(winpath "$(dirname "$dll")")"
+		log "FidelityFX: the PC loader in $(dirname "$dll") serves the title's upscaler (VICTORY_FFX_DIR)"
+	else
+		log "FidelityFX: none in $root; the title's own console upscaler runs (put the FidelityFX SDK's signedbin folder, with amd_fidelityfx_loader_dx12.dll, into $DATA_ROOT/fidelityfx to let the PC's serve it)"
+	fi
+}
+
+# The fork's validated settings (scripts/play.ps1, measured on Windows with
+# an RX 6600 8 GB, an i7-14700KF and 24 GB: about 10 fps in the map on Series
+# S), each only if not set: the common ones, the non-safe ones, and for
+# Series S the performance profile with FidelityFX. Under Proton, from
+# cool_fox's measurements there: VICTORY_COMMITTED_QUERY=1 (not
+# QueryWorkingSetEx, which holds Wine's memory lock for seconds) and
+# VICTORY_GUARD_REST=50000 (fewer protection changes, dear under Wine).
+# FidelityFX picks its upscaler (auto; play.ps1 asks for FSR 4 on Windows);
+# frame generation, which replaces the swap chain, only with
+# LEONUESEN_FRAMEGEN=1 (not tried under Proton).
+dark_profile() {
+	local console="$1" kv set=()
+	local -a common=(VICTORY_DISPLAY_MODE=1920x1080 VICTORY_AMBIENT_HISTORY_LIMIT=0 VICTORY_TEXTURE_NO_WAIT=1
+		VICTORY_RELAY=2 VICTORY_WIDE_BACK=1 VICTORY_CARD_REHASH_RUNS=1 VICTORY_JOIN_COPIES=1 VICTORY_INDIRECT_WINDOW=1
+		VICTORY_RELAY_COPY=1 VICTORY_CARD_STEPS=2 VICTORY_INDIRECT_BATCH=2 VICTORY_MAP_THREADS=1
+		VICTORY_TITLE_PRIORITIES=0 VICTORY_CARD_AWAKE=1 VICTORY_SHOW_AFTER=1 VICTORY_AMBIENT=0.8
+		VICTORY_D3D12_DRED=light VICTORY_SKIP_PIPELINES=none VICTORY_JOIN_PARTS=4 VICTORY_TEXTURE_STAGE_MS=16
+		VICTORY_COMMITTED_QUERY=1 VICTORY_GUARD_REST=50000)
+	local -a series_s=(VICTORY_BORDERLESS=1 VICTORY_PORT_DESCRIPTORS=1 VICTORY_PORT_GUARD=1 VICTORY_PORT_JOURNAL=1
+		VICTORY_PORT_CONSTANTS=1 VICTORY_LATE_WAIT=3 VICTORY_ASYNC_PRESENT_COPY=1 VICTORY_INPLACE=2
+		VICTORY_RECORDED_BUFFERS=1 VICTORY_UAV_WRITE_PROOF=1 VICTORY_CARD_BUFFERS_MB=768
+		VICTORY_CARD_BUFFERS_MIN_KB=4096 VICTORY_CARD_SMALL_MB=256 VICTORY_UNDER_WIDE=0 VICTORY_LAND_ECHO=0
+		VICTORY_LAND_THREADS=6)
+	local -a series_x=(VICTORY_BORDERLESS=0 VICTORY_WINDOW_MAX=1600x900)
+	local -a all=("${common[@]}")
+	if [[ "$console" == series-s ]]; then all+=("${series_s[@]}"); else all+=("${series_x[@]}"); fi
+	for kv in "${all[@]}"; do
+		if [[ -z "$(printenv "${kv%%=*}")" ]]; then
+			export "${kv?}"
+			set+=("$kv")
+		fi
+	done
+	log "settings of this fork ($console, scripts/play.ps1; Proton: from cool_fox): ${set[*]}"
+	if [[ "$console" == series-s ]]; then
+		fidelityfx
+		if [[ -n "${VICTORY_FFX_DIR:-}" ]]; then
+			export VICTORY_FFX_UPSCALER="${VICTORY_FFX_UPSCALER:-auto}"
+			if [[ -n "${LEONUESEN_FRAMEGEN:-}" ]]; then export VICTORY_FRAMEGEN="${VICTORY_FRAMEGEN:-1}"; else export VICTORY_FRAMEGEN="${VICTORY_FRAMEGEN:-0}"; fi
+			log "FidelityFX: upscaler $VICTORY_FFX_UPSCALER, frame generation $VICTORY_FRAMEGEN (LEONUESEN_FRAMEGEN=1 tries it)"
+		fi
+	fi
+}
+
+run_title() {
+	section "Start"
+	if [[ "${1:-}" == capture ]]; then
+		[[ -f "$DIAG_EXE" ]] || die "Diese Version enthält keinen Diagnose-Build / no diagnostics build in this AppImage"
+		EXE="$DIAG_EXE"
+		export VICTORY_CAPTURE
+		local frames="$LOG_DIR/frames-$(date +%Y%m%d-%H%M%S)"
+		mkdir -p "$frames"
+		VICTORY_CAPTURE="$(winpath "$frames")"
+		log "diagnostics build with frame capture: frames 1, 2, 4, 8 ... go to $frames"
+	fi
+	# crashes.log lives in the title's folder of the data folder.
+	declare -A before=()
+	local f
+	while IFS= read -r f; do before["$f"]=$(wc -l <"$f"); done < <(find "$SAVES" -name crashes.log 2>/dev/null)
+	local console
+	console="$(console_choice)"
+	log "console profile: $console (RAM $(awk '/MemTotal/{printf "%.1f GiB", $2/1048576}' /proc/meminfo); LEONUESEN_CONSOLE=series-x|series-s decides)"
+	# A world run commits about 35 GB (Crimson's figure on Windows with an
+	# 8 GB card). Under Linux untouched memory costs nothing, but what the
+	# title and the card's overflow do touch must fit into RAM and swap, or
+	# the kernel ends the run. Said once per start, with the way out.
+	local mem swap
+	mem=$(awk '/MemTotal/{print int($2 / 1048576 + 0.5)}' /proc/meminfo)
+	swap=$(awk '/SwapTotal/{print int($2 / 1048576 + 0.5)}' /proc/meminfo)
+	if ((mem + swap < 40)); then
+		log "memory: ${mem} GiB RAM + ${swap} GiB swap; a world run can touch more than that. More swap helps until more RAM is in, e.g. on SteamOS (swap file /home/swapfile, see: swapon --show):"
+		log "  sudo swapoff /home/swapfile && sudo fallocate -l 32G /home/swapfile && sudo chmod 600 /home/swapfile && sudo mkswap /home/swapfile && sudo swapon /home/swapfile"
+	else
+		log "memory: ${mem} GiB RAM + ${swap} GiB swap"
+	fi
+	dark_profile "$console"
+	victory run "$(winpath "$TITLE_EXE")" --execute --console "$console"
+	local rc=$?
+	while IFS= read -r f; do
+		local was=${before["$f"]:-0} now
+		now=$(wc -l <"$f")
+		if ((now > was)); then
+			section "New entries in $f"
+			tail -n +"$((was + 1))" "$f" | while IFS= read -r l; do log "  $l"; done
+		fi
+	done < <(find "$SAVES" -name crashes.log 2>/dev/null)
+	section "Ended with exit code $rc"
+	return "$rc"
+}
+
+# ---------------------------------------------------------------------------
+
+main() {
+	case "${1:-}" in
+	--version) echo "$APP $(version_label "$VERSION")"; exit 0 ;;
+	--help | -h) sed -n '2,23p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+	--log) ${PAGER:-less} "$LOG_DIR/master-latest.log"; exit 0 ;;
+	esac
+	system_report
+	case "${1:-}" in
+	--update) check_update ;;
+	--report) report ;;
+	--setup) setup_proton; setup_game force; prebuild ;;
+	--prebuild) setup_proton; setup_game; prebuild ;;
+	--run) setup_proton; setup_game; prepare; run_title ;;
+	--capture) setup_proton; setup_game; run_title capture ;;
+	"")
+		check_update
+		setup_proton
+		setup_game
+		prepare
+		run_title
+		;;
+	*) die "unknown option: $1 (see --help)" ;;
+	esac
+	log "master log: $LOG"
+	publish_log
+}
+
+main "$@"

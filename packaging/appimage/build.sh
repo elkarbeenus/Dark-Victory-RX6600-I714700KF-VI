@@ -1,0 +1,67 @@
+#!/usr/bin/env bash
+# Packs Leonuesen-Dark-x86_64.AppImage from a built victory.exe.
+#   packaging/appimage/build.sh <victory.exe> <version> [out-dir] [victory-diag.exe]
+# Needs appimagetool on PATH or APPIMAGETOOL=<path>.
+set -euo pipefail
+exe="$1"; version="$2"; out="${3:-.}"; diag="${4:-}"
+here="$(cd "$(dirname "$0")" && pwd)"
+dir="$(mktemp -d)/Leonuesen.AppDir"
+mkdir -p "$dir/bin"
+cp "$here/AppRun.sh" "$dir/AppRun"
+chmod +x "$dir/AppRun"
+cat >"$dir/leonuesen.desktop" <<'DESKTOP'
+[Desktop Entry]
+Type=Application
+Name=Leonuesen Dark
+Comment=Runs an Xbox Series title from your own files (Proton)
+Exec=AppRun
+Icon=leonuesen
+Terminal=false
+Categories=Game;
+DESKTOP
+cat >"$dir/leonuesen.svg" <<'SVG'
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <defs>
+    <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#ff5f8f"/>
+      <stop offset="1" stop-color="#7a3cff"/>
+    </linearGradient>
+  </defs>
+  <rect width="256" height="256" rx="48" fill="#14121c"/>
+  <circle cx="128" cy="128" r="84" fill="none" stroke="url(#g)" stroke-width="14"/>
+  <path d="M96 76 v104 h68" fill="none" stroke="#ffffff" stroke-width="22" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
+SVG
+cp "$exe" "$dir/bin/victory.exe"
+# The diagnostics build (frame capture), for the launcher's --capture.
+if [[ -n "$diag" ]]; then
+	cp "$diag" "$dir/bin/victory-diag.exe"
+fi
+# Microsoft's shader compiler (Windows SDK redistributable), if the
+# Windows job found it: beside victory.exe, where Wine looks first.
+if [[ -f "$(dirname "$exe")/d3dcompiler_47.dll" ]]; then
+	cp "$(dirname "$exe")/d3dcompiler_47.dll" "$dir/bin/d3dcompiler_47.dll"
+fi
+# Proton's wineserver with the view tree (packaging/wineserver), if the
+# workflow built it; the launcher uses it only where it fits the Proton.
+# (-f, not -x: an artifact comes back without its modes.)
+if [[ -n "${WINESERVER_DIR:-}" && -f "$WINESERVER_DIR/wineserver" ]]; then
+	mkdir -p "$dir/lib/wineserver"
+	cp "$WINESERVER_DIR"/wineserver "$WINESERVER_DIR"/wineserver.info "$dir/lib/wineserver/"
+	cp "$WINESERVER_DIR"/view-tree.patch "$WINESERVER_DIR"/README.md "$dir/lib/wineserver/" 2>/dev/null || true
+	chmod 755 "$dir/lib/wineserver/wineserver"
+	echo "wineserver: $(cat "$dir/lib/wineserver/wineserver.info")"
+elif [[ -n "${WINESERVER_DIR:-}" ]]; then
+	echo "warning: no wineserver in $WINESERVER_DIR; packed without it" >&2
+fi
+mkdir -p "$dir/lib"
+# The repository the AppImage updates from: where it is built
+# (GITHUB_REPOSITORY in the workflow), else the Dark fork.
+echo "${GITHUB_REPOSITORY:-elkarbeenus/Dark-Victory-RX6600-I714700KF-VI}" >"$dir/lib/REPO"
+echo "update source: $(cat "$dir/lib/REPO")"
+echo "$version" >"$dir/VERSION"
+cp "$here/../../LICENSE" "$dir/LICENSE"
+mkdir -p "$out"
+ARCH=x86_64 "${APPIMAGETOOL:-appimagetool}" --no-appstream "$dir" "$out/Leonuesen-Dark-x86_64.AppImage"
+(cd "$out" && sha256sum Leonuesen-Dark-x86_64.AppImage >Leonuesen-Dark-x86_64.AppImage.sha256)
+echo "built $out/Leonuesen-Dark-x86_64.AppImage ($version)"

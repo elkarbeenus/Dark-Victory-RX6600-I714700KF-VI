@@ -1,170 +1,141 @@
-# Dark VIctory
+# Leonuesen Dark
 
-**A Dark fork of VIctory for Radeon RX 6600 and Intel Core i7-14700KF.**
+**English** · [Deutsch](#deutsch)
 
-Dark VIctory is a compatibility layer that runs an Xbox Series title on Windows
-from files the user supplies. This fork focuses on making the translation layer
-faster and more memory-efficient on mid-range AMD hardware, while keeping the
-upstream architecture and credits intact.
+## English
 
-**This repository contains no game files, code, or assets.** You need your own
-copy of the game. This project is not affiliated with or endorsed by the game's
-developer or publisher.
+Leonuesen Dark runs an Xbox Series title from your own, legally obtained files on Linux and SteamOS through Proton,
+packed as a single AppImage. No game files are included.
 
-## Does it run?
+### Base
 
-Yes, through the prologue and into the playable map. The verified Dark milestone
-is **stable around 10 FPS in the final map segment** on the reference machine
-below. The work is not finished: the current target is **20 stable FPS**, with
-better memory headroom and no crashes during a full validation run.
+This line builds on **[Dark VIctory](https://github.com/darksidexc/Dark-Victory-RX6600-I714700KF-VI)** (through the fork
+[elkarbeenus/Dark-Victory-RX6600-I714700KF-VI](https://github.com/elkarbeenus/Dark-Victory-RX6600-I714700KF-VI)) by
+darksidexc, a fork tuned for the Radeon RX 6600 (8 GB, RDNA2): on Windows with an i7-14700KF and 24 GB it reports about
+10 fps in the map on the Series S profile with FidelityFX. It builds on avatarmanz/VIctory-7900XTX, fxceless/victory-fork,
+DexNom, Belobug, myokex/victory-amd, cool_fox and **[Marvisak/VIctory](https://github.com/Marvisak/VIctory)**. Its own
+README, with every credit and its measurements, is kept in
+[docs/dark/README-upstream.md](docs/dark/README-upstream.md). All rendering work belongs to its authors.
 
-All performance numbers here are self-reported measurements from one machine.
-They are not guarantees for other scenes, drivers, or systems.
+### What this repository adds
 
-## Verified reference machine
+- **AppImage launcher** for Linux/SteamOS: finds Proton in Steam, asks once for the game folder and the title's
+  executable, writes a complete master log of every start, and sets the fork's validated settings from `scripts/play.ps1`
+  (Series S by default, with FidelityFX from the data folder's `fidelityfx/`), plus two Proton settings measured by
+  cool_fox, each only if not set.
+- **Prebuild with progress:** after an update or when the game files changed, every program of the shader pack is
+  translated into the shader cache (`victory shaders`); at every start, the host pipelines earlier runs wrote down
+  are made before the title starts (`victory warm`, with `VICTORY_PIPELINE_BOOK=1` set for the runs). Progress is
+  drawn as a bar in the terminal and a window (zenity or kdialog), through `VICTORY_PROGRESS_FILE`.
+- **A wineserver that keeps memory views in a tree** (Wine bug 60868), built in CI from the Wine of Proton
+  Experimental ([packaging/wineserver](packaging/wineserver/README.md)); the launcher runs Proton through a copy of
+  its folder made of hard links with that wineserver, checks once per Proton version that the two fit, and otherwise
+  keeps Proton's own.
+- **The pool stop:** `VICTORY_POOL_NO_ASSERT=1` (from mangrove, after WalliceCariasPerussio) turns the title's stop on
+  a full pool (7-8 minutes into the opening scene, VIctory #698) into the allocator's own null return.
+- A Mesa shader cache of its own, up to 16 GiB (the title writes down tens of thousands of pipelines; Mesa keeps
+  1 GiB unless told otherwise), Microsoft's `d3dcompiler_47.dll` for the layer's own helper shaders, and notes in
+  the master log on RAM plus swap and on thread priorities under Wine.
 
-| Component | Tested configuration |
-|---|---|
-| OS | Windows 11 x64 |
-| CPU | Intel Core i7-14700KF, 28 logical processors |
-| GPU | AMD Radeon RX 6600, 8 GB, RDNA2 |
-| RAM | 23.76 GB available to Windows |
-| Output | 1920×1080, Full HD |
-| Console profile | Xbox Series S |
-| Ray tracing | Off by default |
+### Status
 
-## Current milestone
+Test builds. Main test system: Ryzen 7 5800X3D, Radeon RX 6600 XT (8 GB), 16 GB RAM, SteamOS, Proton Experimental.
 
-Verified milestone-15 result, measured in the final map segment:
+### Use
 
-| Metric | Result |
-|---|---:|
-| Frame rate | **9.5–10.7 FPS**, normally near 10 |
-| CPU preparation | About 75 ms per frame |
-| Buffer refresh checks | About 8,000–10,000 per frame |
-| Worst descriptor synchronization stall | About 163 ms in one observed window |
-| GPU-to-CPU readback/change traffic | About 50–53 MiB per frame |
-| Private memory | About 19.5 GiB |
-| Resident memory | About 15 GiB |
-| Lowest Windows commit headroom during loading | About 224 MiB |
-| VRAM headroom near the measured limit | About 200 MiB |
+1. Download `Leonuesen-Dark-x86_64.AppImage` from the latest release and make it executable.
+2. Start it with a double-click (Series S profile) or from a terminal.
+3. On the first start, choose the game folder and the title's executable.
 
-The next validation target is:
+Series X profile instead:
 
-- Average frame rate of at least **20 FPS**.
-- 95% of frames at or below **55 ms**.
-- No crash during loading and at least 15 minutes in the map, including streaming.
-- Better Windows commit headroom than milestone-15.
-- Recorded RAM and VRAM peaks during loading.
-
-**20+ FPS on high-end GPUs is the project target, not a verified result yet.**
-The RX 6600 measurement is the current public baseline.
-
-## What Dark VIctory changes
-
-The Dark fork keeps the upstream VIctory foundation and adds focused work on:
-
-- Bounded freshness proofs for repeated buffer-refresh checks.
-- Tracked 4 KiB descriptor synchronization with a full-scan fallback.
-- Async-compatible D3D12 pass timestamps for render, copy, compare, and readback.
-- Live render-target/depth dimension logging, separate from swap-chain size.
-- Smaller known-size host-copy windows for root constant-buffer views.
-- Snapshot and host-window memory diagnostics.
-- Experimental upload-pool growth controls adapted from the Cool Fox fork.
-- Full HD output/fullscreen support and reproducible run-local save profiles.
-
-See [docs/findings.md](docs/findings.md) and the source comments for the detailed
-implementation and the meaning of each `VICTORY_...` switch.
-
-## Requirements
-
-- Windows 10/11 x64.
-- CPU with AVX2.
-- Direct3D 12 GPU with shader model 6.6 and mesh shaders.
-- Rust toolchain pinned by `rust-toolchain.toml`.
-- MSVC build tools and Windows SDK.
-- Your own dump of the title and its archives.
-- 24 GB RAM was used for the RX 6600 baseline; **32 GB is recommended** for
-  additional headroom during streaming and loading.
-
-## Build and run
-
-```powershell
-git clone https://github.com/darksidexc/Dark-Victory-RX6600-I714700KF-VI.git
-cd Dark-Victory-RX6600-I714700KF-VI
-copy victory.example.toml victory.toml
-# Edit victory.toml and set game_dir, cache_dir, and data_dir for your machine.
-
-cargo build --locked --profile diag -p victory --features diagnostics
-scripts\play.ps1 -Exe <path-to-your-title-executable>
+```sh
+LEONUESEN_CONSOLE=series-x ./Leonuesen-Dark-x86_64.AppImage --run
 ```
 
-The Series S performance profile defaults to Full HD borderless,
-shader warm-up, Stage 3 submission, in-place buffers and recorded buffer
-dependencies. It uses FSR 4 and frame generation when the signed AMD
-SDK 2.4 is available. Pass an external session's active settings XML with
-\`-SettingsFile\` to apply Ultra Low graphics and FSR Quality to that copy. Pass
-`-FidelityFxDir <path-to-signedbin>` to select your SDK installation.
-`-Native` selects the original path, `-NoFrameGeneration` keeps
-FidelityFX upscaling active, and `-Windowed` opens a window up to 1600×900.
-See [the FidelityFX setup](docs/fidelityfx.md).
+Commands: `--setup`, `--prebuild`, `--run`, `--capture` (diagnostics build: saves frames 1, 2, 4, 8 … as PNG),
+`--update`, `--report`, `--log`, `--version`, `--help`.
 
-For the Dark Full HD/fullscreen profile:
+Settings: `LEONUESEN_CONSOLE=series-x|series-s`, `LEONUESEN_FIDELITYFX=<folder>`, `LEONUESEN_FRAMEGEN=1`,
+`LEONUESEN_PROTON=<path>`, `LEONUESEN_STOCK_WINESERVER=1`
+(Proton's own wineserver), `LEONUESEN_POOL_ASSERT=1` (keeps the title's pool stop), `LEONUESEN_NO_UPDATE=1`,
+`LEONUESEN_DEBUG=1`, `LEONUESEN_PROTON_LOG=1`; `VICTORY_*` variables pass through and win over the defaults.
 
-```powershell
-scripts\play.ps1 -Exe <path-to-your-title-executable> -Fullscreen
+Logs: `~/.local/share/leonuesen/logs`. Caches: `~/.local/share/leonuesen/cache-dark`.
+
+### License
+
+GPL-3.0, as VIctory and the forks it builds on (see [LICENSE](LICENSE)). The bundled wineserver is built from Wine
+(LGPL-2.1-or-later) plus [packaging/wineserver/view-tree.patch](packaging/wineserver/view-tree.patch).
+
+---
+
+## Deutsch
+
+Leonuesen Dark startet einen Xbox-Series-Titel aus deinen eigenen, legal erworbenen Dateien unter Linux und SteamOS
+über Proton, verpackt als ein einziges AppImage. Spieldateien sind nicht enthalten.
+
+### Basis
+
+Diese Linie baut auf **[Dark VIctory](https://github.com/darksidexc/Dark-Victory-RX6600-I714700KF-VI)** auf (über den
+Fork [elkarbeenus/Dark-Victory-RX6600-I714700KF-VI](https://github.com/elkarbeenus/Dark-Victory-RX6600-I714700KF-VI)) von
+darksidexc, einem Fork für die Radeon RX 6600 (8 GB, RDNA2): unter Windows mit einem i7-14700KF und 24 GB meldet er
+etwa 10 fps auf der Karte im Series-S-Profil mit FidelityFX. Er baut auf avatarmanz/VIctory-7900XTX,
+fxceless/victory-fork, DexNom, Belobug, myokex/victory-amd, cool_fox und
+**[Marvisak/VIctory](https://github.com/Marvisak/VIctory)** auf. Seine eigene README mit allen Danksagungen und
+Messungen liegt unter [docs/dark/README-upstream.md](docs/dark/README-upstream.md). Die gesamte Render-Arbeit gehört
+ihren Autoren.
+
+### Was dieses Repository ergänzt
+
+- **AppImage-Launcher** für Linux/SteamOS: findet Proton in Steam, fragt einmal nach Spielordner und ausführbarer
+  Datei des Titels, schreibt ein vollständiges Master-Log jedes Starts und setzt die geprüften Einstellungen des Forks aus
+  `scripts/play.ps1` (standardmäßig Series S, mit FidelityFX aus dem Unterordner `fidelityfx/` des Datenordners) sowie
+  zwei von cool_fox unter Proton gemessene Einstellungen, jede nur, wenn nicht schon gesetzt.
+- **Vorbau mit Fortschritt:** Nach einem Update oder bei geänderten Spieldateien wird jedes Programm des
+  Shader-Pakets in den Shader-Cache übersetzt (`victory shaders`); bei jedem Start werden die Host-Pipelines gebaut,
+  die frühere Läufe notiert haben, bevor der Titel startet (`victory warm`, mit `VICTORY_PIPELINE_BOOK=1` für die
+  Läufe). Der Fortschritt erscheint als Balken im Terminal und als Fenster (zenity oder kdialog), über
+  `VICTORY_PROGRESS_FILE`.
+- **Ein wineserver, der Speicheransichten in einem Baum hält** (Wine-Bug 60868), in der CI aus dem Wine von Proton
+  Experimental gebaut ([packaging/wineserver](packaging/wineserver/README.md)); der Launcher startet Proton über eine
+  Kopie seines Ordners aus harten Links mit diesem wineserver, prüft einmal pro Proton-Version, ob beide
+  zusammenpassen, und behält sonst Protons eigenen.
+- **Der Pool-Halt:** `VICTORY_POOL_NO_ASSERT=1` (aus mangrove, nach WalliceCariasPerussio) verwandelt den Halt des
+  Titels bei vollem Pool (7-8 Minuten in der Eröffnungsszene, VIctory #698) in die eigene Null-Rückgabe des
+  Allokators.
+- Ein eigener Mesa-Shader-Cache bis 16 GiB (der Titel notiert zehntausende Pipelines; Mesa behält sonst 1 GiB),
+  Microsofts `d3dcompiler_47.dll` für die eigenen Hilfs-Shader der Schicht und Hinweise im Master-Log zu RAM plus Swap
+  und zu Thread-Prioritäten unter Wine.
+
+### Stand
+
+Testbuilds. Haupt-Testsystem: Ryzen 7 5800X3D, Radeon RX 6600 XT (8 GB), 16 GB RAM, SteamOS, Proton Experimental.
+
+### Benutzung
+
+1. `Leonuesen-Dark-x86_64.AppImage` aus dem neuesten Release herunterladen und ausführbar machen.
+2. Per Doppelklick (Series-S-Profil) oder aus einem Terminal starten.
+3. Beim ersten Start Spielordner und ausführbare Datei des Titels wählen.
+
+Stattdessen das Series-X-Profil:
+
+```sh
+LEONUESEN_CONSOLE=series-x ./Leonuesen-Dark-x86_64.AppImage --run
 ```
 
-Use `scripts\play.ps1 -Safe` when diagnosing a new problem. Ray tracing is opt-in
-with `-RayTracing`; the validated Dark baseline keeps it off.
+Befehle: `--setup`, `--prebuild`, `--run`, `--capture` (Diagnose-Build: speichert Frames 1, 2, 4, 8 … als PNG),
+`--update`, `--report`, `--log`, `--version`, `--help`.
 
-Before the first run, shader and pipeline preparation can be done ahead of time:
+Einstellungen: `LEONUESEN_CONSOLE=series-x|series-s`, `LEONUESEN_FIDELITYFX=<Ordner>`, `LEONUESEN_FRAMEGEN=1`,
+`LEONUESEN_PROTON=<Pfad>`, `LEONUESEN_STOCK_WINESERVER=1`
+(Protons eigener wineserver), `LEONUESEN_POOL_ASSERT=1` (behält den Pool-Halt des Titels), `LEONUESEN_NO_UPDATE=1`,
+`LEONUESEN_DEBUG=1`, `LEONUESEN_PROTON_LOG=1`; `VICTORY_*`-Variablen werden durchgereicht und gehen den Vorgaben vor.
 
-```powershell
-target\diag\victory.exe shaders <path-to-shader-archives>
-target\diag\victory.exe warm --used
-```
+Logs: `~/.local/share/leonuesen/logs`. Caches: `~/.local/share/leonuesen/cache-dark`.
 
-Upstream command reference:
-[docs/README-fxceless.md](docs/README-fxceless.md).
+### Lizenz
 
-## Known limitations
-
-- The translation layer remains memory-heavy; 24 GB is enough for the measured
-  baseline but leaves limited commit headroom during loading.
-- Heavy scenes and streaming can still reduce frame rate well below the target.
-- Some outdoor geometry and streamed textures can flicker or appear late.
-- Indoor areas can be too dark without the optional ray-tracing path.
-- A new driver or build can stutter while pipelines are created.
-- Full HD scene-buffer dimensions are logged because output size alone does not
-  prove every internal 3D pass is rendering at 1920×1080.
-
-## Credits
-
-Dark VIctory is a tree of other people's work with more on top. Upstream history
-and authorship remain acknowledged.
-
-- **[VIctory](https://github.com/Marvisak/VIctory)** by Marvisak and contributors:
-  loader, runtime services, Direct3D 12 back end, and shader recompiler.
-- **[avatarmanz/VIctory-7900XTX](https://github.com/avatarmanz/VIctory-7900XTX)**:
-  the high-performance AMD fork this tree builds on.
-- **[fxceless/victory-fork](https://github.com/fxceless/victory-fork)** and its
-  contributors.
-- **[DexNom/VIctory](https://github.com/DexNom/VIctory)**: ray-tracing fixes,
-  cube gradients, and sparse textures.
-- **[Belobug/VIctory-Belobug-AMD](https://github.com/Belobug/VIctory-Belobug-AMD)**:
-  ambient light, pipeline workers, and work by romainhedouin.
-- **[FQY55kai/ZJOU-VICTORY](https://github.com/FQY55kai/ZJOU-VICTORY)**.
-- **[myokex/victory-amd](https://github.com/myokex/victory-amd)**: page-view guards
-  and title-memory reads, with Spexivus, joroyt, tightfall, and Joshua Odom.
-- **Geckomacabre** and **cxy0072019-sketch**: texture read-back.
-- **[codec-d/cool_fox](https://github.com/codec-d/cool_fox)**: upload-pool growth
-  and memory-admission work adapted for the Dark experiments.
-- **[XCL](https://github.com/ivall/xcl)** was studied for platform behavior; no XCL
-  code is included here.
-- Dark fork maintenance and RX 6600/i7-14700KF tuning: **darksidexc**.
-
-## License
-
-GPL-3.0-or-later, as VIctory. See [LICENSE](LICENSE). The repository asset policy
-is documented in [docs/asset-policy.md](docs/asset-policy.md).
+GPL-3.0, wie VIctory und die Forks, auf denen es aufbaut (siehe [LICENSE](LICENSE)). Der mitgelieferte wineserver
+ist aus Wine (LGPL-2.1-or-later) plus
+[packaging/wineserver/view-tree.patch](packaging/wineserver/view-tree.patch) gebaut.

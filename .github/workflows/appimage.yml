@@ -1,0 +1,201 @@
+name: AppImage
+
+# Builds victory.exe on Windows and packs it with the Proton launcher into
+# Leonuesen-Dark-x86_64.AppImage. A tag (v1.2.3 or v1.2.3-test.N), or a push to the
+# branch release/v1.2.3 (or release/v1.2.3-test.N), also publishes a GitHub
+# release with that tag, which the launcher's updater reads.
+on:
+  push:
+    tags: ['v*']
+    branches: ['release/v*']
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'packaging/**'
+      - 'apps/victory/**'
+      - '.github/workflows/appimage.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      - name: Build victory.exe
+        run: cargo build --release -p victory --locked
+      - name: Build the diagnostics victory.exe (frame capture for --capture)
+        run: cargo build --profile diag -p victory --features diagnostics --locked
+      - name: Collect
+        shell: bash
+        run: |
+          mkdir -p exe
+          cp target/release/victory.exe exe/victory.exe
+          cp target/diag/victory.exe exe/victory-diag.exe
+          # Microsoft's shader compiler, from the Windows SDK's files meant to
+          # ship with programs: under Proton the layer's own helper shaders
+          # (indirect-argument clamp, depth planes, the compare on the card)
+          # would go to Wine's built-in d3dcompiler_47, which refuses parts of
+          # them (InterlockedMax on a byte address buffer, for one), and what
+          # they drive went missing.
+          dll=""
+          for kit in "/c/Program Files (x86)/Windows Kits/10/Redist/D3D/x64" "/c/Program Files/Windows Kits/10/Redist/D3D/x64"; do
+            [[ -f "$kit/d3dcompiler_47.dll" ]] && { dll="$kit/d3dcompiler_47.dll"; break; }
+          done
+          if [[ -z "$dll" ]]; then
+            dll="$(find "/c/Program Files (x86)/Windows Kits/10" -ipath '*redist*/d3d/x64/d3dcompiler_47.dll' 2>/dev/null | head -n 1)"
+          fi
+          if [[ -n "$dll" ]]; then
+            cp "$dll" exe/d3dcompiler_47.dll
+            echo "shader compiler: $dll"
+          else
+            echo "::warning::no redistributable d3dcompiler_47.dll in the Windows SDK; the AppImage goes without it"
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: victory-exe
+          path: exe/
+
+  wineserver:
+    # Proton's wineserver with the view tree (packaging/wineserver). If this
+    # job fails, the AppImage is packed without it and Proton's own is used.
+    runs-on: ubuntu-latest
+    # Debian 12's glibc (2.36) is older than SteamOS's, so the binary runs there.
+    container: debian:bookworm
+    timeout-minutes: 30
+    env:
+      # ValveSoftware/wine experimental_11.0, the Wine of Proton Experimental
+      # (ValveSoftware/Proton experimental_11.0 at 4ec46bc, 2026-11-26).
+      WINE_COMMIT: 5b557605b4e51f0853ec8e0e4f0eb536c669fae3
+    steps:
+      - name: Tools
+        run: apt-get update -qq && apt-get install -y -qq --no-install-recommends ca-certificates git gcc libc6-dev make flex bison autoconf perl binutils python3
+      - uses: actions/checkout@v5
+      - name: Wine source with the view tree
+        run: |
+          git config --global --add safe.directory '*'
+          git init -q wine
+          git -C wine fetch -q --depth 1 https://github.com/ValveSoftware/wine.git "$WINE_COMMIT"
+          git -C wine checkout -q FETCH_HEAD
+          git -C wine apply "$PWD/packaging/wineserver/view-tree.patch"
+          # As Proton's own build does (make/rules-wine-requests.mk and
+          # .wine-post-source): the protocol headers are made from
+          # server/protocol.def, which also settles the protocol version Wine
+          # and the wineserver must share; make_vulkan writes the Vulkan
+          # headers configure's makedep scans (it fetches the Vulkan registry
+          # its VK_XML_VERSION names), then the spec files.
+          (cd wine && tools/make_requests && XDG_CACHE_HOME="$PWD/../xdg" python3 dlls/winevulkan/make_vulkan && { tools/make_specfiles || true; } && autoreconf -if)
+          grep -m1 'define SERVER_PROTOCOL_VERSION' wine/include/wine/server_protocol.h
+      - name: Build
+        run: |
+          mkdir build && cd build
+          ../wine/configure --enable-win64 --without-mingw --without-x --without-freetype --without-wayland --disable-tests >configure.log 2>&1 || { tail -n 40 configure.log; exit 1; }
+          make -j"$(nproc)" server/wineserver
+          strip server/wineserver
+      - name: Check
+        run: |
+          # It starts, makes its server folder for a prefix and serves until
+          # stopped (timeout's 124) or ends on its own (0).
+          # From the build tree it reads its case table from build/nls (in
+          # Proton: files/share/wine/nls beside files/bin, as in the copy the
+          # launcher makes).
+          mkdir -p build/nls && cp wine/nls/l_intl.nls build/nls/
+          pfx="$(mktemp -d)/pfx"; mkdir -p "$pfx"
+          rc=0; WINEPREFIX="$pfx" timeout 5 build/server/wineserver -f -p2 || rc=$?
+          [ "$rc" = 0 ] || [ "$rc" = 124 ] || { echo "wineserver ended with $rc"; exit 1; }
+          ls -d /tmp/.wine-"$(id -u)"/server-*
+      - name: Collect
+        run: |
+          mkdir -p ws
+          cp build/server/wineserver ws/wineserver
+          v="$(sed -n 's/^#define SERVER_PROTOCOL_VERSION \([0-9]*\).*/\1/p' wine/include/wine/server_protocol.h)"
+          echo "ValveSoftware/wine $(echo "$WINE_COMMIT" | cut -c1-7) (Proton Experimental) + view tree, protocol $v" >ws/wineserver.info
+          cp packaging/wineserver/view-tree.patch packaging/wineserver/README.md ws/
+          cat ws/wineserver.info
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wineserver
+          path: ws/
+
+  appimage:
+    needs: [windows, wineserver]
+    # Packed whenever victory.exe was built, with or without the wineserver.
+    if: ${{ !cancelled() && needs.windows.result == 'success' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@v4
+        with:
+          name: victory-exe
+          path: dist-exe
+      - uses: actions/download-artifact@v4
+        if: ${{ needs.wineserver.result == 'success' }}
+        with:
+          name: wineserver
+          path: dist-ws
+      - name: Version
+        id: v
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            v="${GITHUB_REF#refs/tags/}"
+          elif [[ "$GITHUB_REF" == refs/heads/release/v* ]]; then
+            v="${GITHUB_REF#refs/heads/release/}"
+          else
+            base="$(git describe --tags --abbrev=0 2>/dev/null || echo v0.1.0)"
+            v="${base}-dev.${GITHUB_RUN_NUMBER}+$(git rev-parse --short HEAD)"
+          fi
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          echo "Version: $v"
+      - name: Launcher tests
+        run: bash packaging/appimage/test_launcher.sh
+      - name: appimagetool
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq libfuse2
+          curl -fsSL -o appimagetool https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
+          chmod +x appimagetool
+      - name: Pack
+        run: WINESERVER_DIR="$PWD/dist-ws" APPIMAGETOOL="$PWD/appimagetool" packaging/appimage/build.sh dist-exe/victory.exe "${{ steps.v.outputs.version }}" dist dist-exe/victory-diag.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Leonuesen-AppImage
+          path: dist/*
+      - name: Release
+        if: startsWith(github.ref, 'refs/tags/v') || startsWith(github.ref, 'refs/heads/release/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.v.outputs.version }}
+        run: |
+          title="$TAG"; notes="Leonuesen $TAG"
+          if [[ "$TAG" == *-test.* ]]; then
+            title="$TAG (test build)"
+            printf -v notes '**Test build** – may be replaced by a later build.\n\nLeonuesen %s (%s)' "$TAG" "${GITHUB_SHA:0:7}"
+          fi
+          files=(dist/Leonuesen-Dark-x86_64.AppImage dist/Leonuesen-Dark-x86_64.AppImage.sha256)
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            # Made by hand on GitHub (or a rerun): attach the files.
+            gh release upload "$TAG" "${files[@]}" --clobber
+          else
+            gh release create "$TAG" "${files[@]}" --target "$GITHUB_SHA" --title "$title" --notes "$notes"
+          fi
+      - name: Replace older test builds of the same version
+        if: (startsWith(github.ref, 'refs/tags/v') || startsWith(github.ref, 'refs/heads/release/v')) && contains(steps.v.outputs.version, '-test.')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.v.outputs.version }}
+        run: |
+          base="${TAG%-test.*}"
+          gh release list --limit 100 --json tagName --jq '.[].tagName' | while read -r old; do
+            if [[ "$old" == "$base"-test.* && "$old" != "$TAG" ]]; then
+              echo "replacing $old with $TAG"
+              gh release delete "$old" --cleanup-tag --yes
+              gh api -X DELETE "repos/$GITHUB_REPOSITORY/git/refs/heads/release/$old" 2>/dev/null || true
+            fi
+          done
