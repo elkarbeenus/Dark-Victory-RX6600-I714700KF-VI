@@ -66,8 +66,8 @@ Commands: `--setup`, `--prebuild`, `--run`, `--capture` (diagnostics build: save
 `--version`, `--help`.
 
 Settings: `LEONUESEN_FULLSCREEN=1`, `LEONUESEN_HUD=1`, `LEONUESEN_WARM_ALL=1` (builds every pipeline the title created
-before the start, not only those it drew with; takes much longer), `LEONUESEN_BUFFERS=card|pc` (copies of the title's
-buffers from 64 KiB on the graphics card, the default, or play.ps1's limits), `LEONUESEN_CONSOLE=series-x|series-s`,
+before the start, not only those it drew with; takes much longer), `LEONUESEN_BUFFERS=pc|card` (play.ps1's buffer limits,
+the default, or copies of the title's buffers from 64 KiB on the graphics card), `LEONUESEN_CONSOLE=series-x|series-s`,
 `LEONUESEN_FIDELITYFX=<folder>`, `LEONUESEN_FRAMEGEN=1`,
 `LEONUESEN_PROTON=<path>`, `LEONUESEN_STOCK_WINESERVER=1`
 (Proton's own wineserver), `LEONUESEN_POOL_ASSERT=1` (keeps the title's pool stop), `LEONUESEN_NO_UPDATE=1`,
@@ -151,8 +151,8 @@ Befehle: `--setup`, `--prebuild`, `--run`, `--capture` (Diagnose-Build: speicher
 `--version`, `--help`.
 
 Einstellungen: `LEONUESEN_FULLSCREEN=1`, `LEONUESEN_HUD=1`, `LEONUESEN_WARM_ALL=1` (baut vor dem Start jede Pipeline, die
-der Titel angelegt hat, nicht nur die, mit denen er gezeichnet hat; dauert viel länger), `LEONUESEN_BUFFERS=card|pc`
-(Kopien der Puffer des Titels ab 64 KiB auf der Grafikkarte, Standard, oder die Grenzen aus play.ps1),
+der Titel angelegt hat, nicht nur die, mit denen er gezeichnet hat; dauert viel länger), `LEONUESEN_BUFFERS=pc|card`
+(die Puffer-Grenzen aus play.ps1, Standard, oder Kopien der Puffer des Titels ab 64 KiB auf der Grafikkarte),
 `LEONUESEN_CONSOLE=series-x|series-s`, `LEONUESEN_FIDELITYFX=<Ordner>`, `LEONUESEN_FRAMEGEN=1`,
 `LEONUESEN_PROTON=<Pfad>`, `LEONUESEN_STOCK_WINESERVER=1`
 (Protons eigener wineserver), `LEONUESEN_POOL_ASSERT=1` (behält den Pool-Halt des Titels), `LEONUESEN_NO_UPDATE=1`,

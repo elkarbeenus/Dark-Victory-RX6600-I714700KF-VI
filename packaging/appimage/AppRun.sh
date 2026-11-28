@@ -32,8 +32,8 @@
 #              still 1920x1080), LEONUESEN_HUD=1 (MangoHud's frame-rate overlay,
 #              if installed), LEONUESEN_WARM_ALL=1 (make every pipeline the
 #              title created before the start, not only those drawn with),
-#              LEONUESEN_BUFFERS=card|pc (copies of title buffers from 64 KiB on
-#              the card, the default, or play.ps1's 4 MiB)
+#              LEONUESEN_BUFFERS=pc|card (play.ps1's buffer limits, the default,
+#              or copies of title buffers from 64 KiB on the card)
 
 set -u
 
@@ -884,11 +884,12 @@ dark_profile() {
 	# card with 200 MB to spare) keeps those under 4 MiB in the PC's memory,
 	# where every load and store of a shader crosses the bus; under Proton the
 	# first runs left 1 to 2 GB of the card unused and the card waited 300 to
-	# 450 ms a frame. LEONUESEN_BUFFERS=card (default): those of 64 KiB and
-	# more on the card, up to 1 GB; =pc: play.ps1's.
-	local -a buffers=(VICTORY_CARD_BUFFERS_MIN_KB=64 VICTORY_CARD_BUFFERS_MB=1024 VICTORY_CARD_SMALL_MB=512)
-	case "${LEONUESEN_BUFFERS:-card}" in
-	pc | dark) buffers=() ;;
+	# 450 ms a frame. LEONUESEN_BUFFERS=card: those of 64 KiB and more on
+	# the card, up to 1 GB; =pc (default, what reached the game first):
+	# play.ps1's. The F1 menu switches between them.
+	local -a buffers=()
+	case "${LEONUESEN_BUFFERS:-pc}" in
+	card) buffers=(VICTORY_CARD_BUFFERS_MIN_KB=64 VICTORY_CARD_BUFFERS_MB=1024 VICTORY_CARD_SMALL_MB=512) ;;
 	esac
 	local -a all=("${common[@]}" "${display[@]}" "${buffers[@]}")
 	if [[ "$console" == series-s ]]; then all+=("${series_s[@]}"); else all+=("${series_x[@]}"); fi
@@ -905,7 +906,7 @@ dark_profile() {
 		log "display: a window of at most ${VICTORY_WINDOW_MAX:-the screen}, the picture ${VICTORY_DISPLAY_MODE:-1920x1080} (LEONUESEN_FULLSCREEN=1: borderless fullscreen)"
 	fi
 	log "ray tracing: off (VICTORY_BVH_BUILDER=${VICTORY_BVH_BUILDER:-0}; the title's own estimate lights the rooms)"
-	log "buffers: ${LEONUESEN_BUFFERS:-card} (copies of title buffers from ${VICTORY_CARD_BUFFERS_MIN_KB:-?} KiB on the card, up to ${VICTORY_CARD_BUFFERS_MB:-?} MB; LEONUESEN_BUFFERS=pc: play.ps1's 4 MiB and 768 MB)"
+	log "buffers: ${LEONUESEN_BUFFERS:-pc} (copies of title buffers from ${VICTORY_CARD_BUFFERS_MIN_KB:-?} KiB on the card, up to ${VICTORY_CARD_BUFFERS_MB:-?} MB; LEONUESEN_BUFFERS=card: from 64 KiB, up to 1 GB; pc: play.ps1's 4 MiB and 768 MB)"
 	hud
 	if [[ "$console" == series-s ]]; then
 		fidelityfx
@@ -1049,7 +1050,7 @@ menu_show() {
 			hud "FPS-Anzeige (MangoHud): $(on "$hud" && echo an || echo aus)  [nach Neustart]"
 			ambient "Dunkle Bereiche / dark areas (Lichtschätzung): ${amb:-0.8}  [nach Neustart]"
 			console "Konsolenprofil / console: ${con:-series-s}  [nach Neustart]"
-			buffers "Puffer des Spiels / buffers: $([[ "${buf:-card}" == pc ]] && echo "PC-Speicher (play.ps1)" || echo "Grafikkarte (Linux)")  [nach Neustart]"
+			buffers "Puffer des Spiels / buffers: $([[ "${buf:-pc}" == card ]] && echo "Grafikkarte (Versuch)" || echo "PC-Speicher (play.ps1)")  [nach Neustart]"
 			framegen "Frame-Generierung (FidelityFX, experimentell): $(on "$fg" && echo an || echo aus)  [nach Neustart]"
 			restart "Spiel neu starten (übernimmt die Änderungen) / restart the game"
 			quit "Spiel beenden / quit the game"
@@ -1069,7 +1070,7 @@ menu_show() {
 		hud) if on "$hud"; then menu_set LEONUESEN_HUD 0; else menu_set LEONUESEN_HUD 1; fi ;;
 		framegen) if on "$fg"; then menu_set LEONUESEN_FRAMEGEN 0; else menu_set LEONUESEN_FRAMEGEN 1; fi ;;
 		console) if [[ "${con:-series-s}" == series-s ]]; then menu_set LEONUESEN_CONSOLE series-x; else menu_set LEONUESEN_CONSOLE series-s; fi ;;
-		buffers) if [[ "${buf:-card}" == pc ]]; then menu_set LEONUESEN_BUFFERS card; else menu_set LEONUESEN_BUFFERS pc; fi ;;
+		buffers) if [[ "${buf:-pc}" == card ]]; then menu_set LEONUESEN_BUFFERS pc; else menu_set LEONUESEN_BUFFERS card; fi ;;
 		ambient)
 			case "${amb:-0.8}" in
 			0.6) menu_set VICTORY_AMBIENT 0.8 ;; 0.8) menu_set VICTORY_AMBIENT 1.0 ;;
