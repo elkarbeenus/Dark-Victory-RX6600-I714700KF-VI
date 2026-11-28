@@ -9,7 +9,7 @@ packed as a single AppImage. No game files are included.
 
 ### Status
 
-Test builds (current: v0.9.0-test.13). Test system: Ryzen 7 5800X3D, Radeon RX 6600 XT (8 GB, Resizable BAR off),
+Test builds (current: v0.9.0-test.14). Test system: Ryzen 7 5800X3D, Radeon RX 6600 XT (8 GB, Resizable BAR off),
 32 GB RAM plus 32 GiB swap, SteamOS, Proton Experimental, Steam Controller.
 
 Measured on that system at 1920×1080, ray tracing off:
@@ -22,13 +22,18 @@ Measured on that system at 1920×1080, ray tracing off:
   prepares each submission needed about 70 ms a frame, the card alone about 29 ms. The largest part was 172 MB a
   frame sent up to the copies on the card, 152 MB of them of the title's 174 MB heap, of which only some 28 MB had
   changed.
-- v0.9.0-test.13 sends a block the title wrote whole once and afterwards only the bytes that changed (F1: "Upload
-  zur Karte"); its measuring run will show the gain.
+- v0.9.0-test.13 sends a block the title wrote whole once and afterwards only the bytes that changed: 35 to 45 MB a
+  frame go up instead of 90 to 180, and scenes of 3,000 to 4,500 draws run at 13.4 instead of 11.9 frames a second
+  (13 to 17 on the boat). Its measuring run shows what limits now: the comparing of those blocks (170 MB a frame for
+  under 1 MB changed), waits for the guards' lock, and the title's recording threads (32,000 list calls a frame).
+- v0.9.0-test.14 guards quiet blocks again early and lets busy ones rest longer (measured against each other in the
+  measuring run, A/B phases every 30 s), holds reflections to the light around (a strange shine on eyes), lets the
+  picture's sliders work while the game runs, and gives the start window and the F1 menu tabs.
 
 Known open problems, being worked on:
 
 - Some faces (a baby's) show black at times; v0.9.0-test.13 makes textures due again that were uploaded before their
-  data had arrived.
+  data had arrived. Characters' eyes shone strangely; v0.9.0-test.14 holds reflections to the light around.
 - Trees vanish and come back in some cutscenes; a stray artifact shows at times.
 - The lighting of rooms is somewhat bright and the picture grainy.
 - 30 frames a second are not reached yet. After the uploads, the next costs of the preparation are the refreshes of
@@ -141,6 +146,7 @@ Commands: `--setup`, `--prebuild`, `--run`, `--capture` (diagnostics build: save
 | `LEONUESEN_HUD=1` | MangoHud's frame-rate overlay, if installed |
 | `LEONUESEN_FRAMEGEN=1` | FidelityFX frame generation (off by default; takes FidelityFX as the upscaler) |
 | `LEONUESEN_UPSCALER=game\|fsr` | The title's own upscaler on the Series S profile (`game`, default: less title memory copied and copied back) or FidelityFX (`fsr`, as before) |
+| `VICTORY_SHARPEN=<0..1>`, `VICTORY_AMBIENT_REFLECT=<part>` | Sharpening of the picture (0.5; 0: off) and how much of the light around reflections may hold (0.5; 0: the game's); both also in the menus, and they take effect while the game runs |
 | `LEONUESEN_UPLOAD=diff\|whole` | Blocks the title wrote go up by what changed (`diff`, default since v0.9.0-test.13) or whole at every refresh while they rest open (`whole`, as up to v0.9.0-test.12, if lighting or geometry misbehave) |
 | `LEONUESEN_FIDELITYFX=<folder>` | Folder with the PC FidelityFX loader; default the data folder's `fidelityfx/` |
 | `LEONUESEN_BUFFERS=card\|copies\|ps1` | Where the graphics card reads the title's memory: copies made with each submission, those from 64 KiB on the card (`card`, default); the same copies all in the PC's memory (`copies`); or in place as in `play.ps1` (`ps1`), which makes the card wait on the PCIe bus |
@@ -173,7 +179,7 @@ Leonuesen Dark startet einen Xbox-Series-Titel aus deinen eigenen, legal erworbe
 
 ### Stand
 
-Testbuilds (aktuell: v0.9.0-test.13). Testsystem: Ryzen 7 5800X3D, Radeon RX 6600 XT (8 GB, Resizable BAR aus),
+Testbuilds (aktuell: v0.9.0-test.14). Testsystem: Ryzen 7 5800X3D, Radeon RX 6600 XT (8 GB, Resizable BAR aus),
 32 GB RAM plus 32 GiB Swap, SteamOS, Proton Experimental, Steam Controller.
 
 Gemessen auf diesem System bei 1920×1080, Raytracing aus:
@@ -188,12 +194,19 @@ Gemessen auf diesem System bei 1920×1080, Raytracing aus:
   Bild, die zu den Kopien auf der Karte hochgeladen wurden, 152 MB davon vom 174-MB-Heap des Titels, von dem sich nur
   etwa 28 MB geändert hatten.
 - v0.9.0-test.13 schickt einen Block, den der Titel beschrieben hat, einmal ganz und danach nur noch die geänderten
-  Bytes (F1: „Upload zur Karte“); sein Messlauf zeigt den Gewinn.
+  Bytes: 35 bis 45 MB pro Bild gehen hoch statt 90 bis 180, und Szenen mit 3.000 bis 4.500 Zeichenbefehlen laufen mit
+  13,4 statt 11,9 Bildern pro Sekunde (13 bis 17 auf dem Boot). Sein Messlauf zeigt, was jetzt begrenzt: das
+  Vergleichen dieser Blöcke (170 MB pro Bild für unter 1 MB Änderungen), Wartezeiten auf die Sperre der Guards und
+  die Aufnahme-Threads des Titels (32.000 Listenaufrufe pro Bild).
+- v0.9.0-test.14 schützt ruhige Blöcke früher wieder und lässt viel beschriebene länger offen (im Messlauf
+  gegeneinander gemessen, A/B-Phasen alle 30 s), begrenzt Spiegelungen auf das Umgebungslicht (seltsam glänzende
+  Augen), lässt die Bildregler im laufenden Spiel wirken und gibt Startfenster und F1-Menü Reiter.
 
 Bekannte offene Probleme, an denen gearbeitet wird:
 
 - Manche Gesichter (ein Baby) sind zeitweise schwarz; v0.9.0-test.13 macht Texturen erneut fällig, die hochgeladen
-  wurden, bevor ihre Daten da waren.
+  wurden, bevor ihre Daten da waren. Augen von Figuren glänzten seltsam; v0.9.0-test.14 begrenzt Spiegelungen auf das
+  Umgebungslicht.
 - Bäume verschwinden in manchen Zwischensequenzen und tauchen wieder auf; zeitweise ist ein Artefakt im Bild.
 - Die Beleuchtung von Räumen ist etwas grell, das Bild körnig.
 - 30 Bilder pro Sekunde sind noch nicht erreicht. Nach den Uploads sind die nächsten Posten der Vorbereitung das
@@ -317,6 +330,7 @@ Befehle: `--setup`, `--prebuild`, `--run`, `--capture` (Diagnose-Build: speicher
 | `LEONUESEN_HUD=1` | Bildraten-Overlay von MangoHud, falls installiert |
 | `LEONUESEN_FRAMEGEN=1` | FidelityFX-Frame-Generierung (standardmäßig aus; nimmt FidelityFX als Hochskalierer) |
 | `LEONUESEN_UPSCALER=game\|fsr` | Der eigene Hochskalierer des Titels im Series-S-Profil (`game`, Standard: weniger Spielspeicher kopiert und zurückkopiert) oder FidelityFX (`fsr`, wie bisher) |
+| `VICTORY_SHARPEN=<0..1>`, `VICTORY_AMBIENT_REFLECT=<Anteil>` | Nachschärfen des Bildes (0,5; 0: aus) und wie viel vom Umgebungslicht Spiegelungen höchstens haben (0,5; 0: wie das Spiel); beides auch in den Menüs, wirkt im laufenden Spiel |
 | `LEONUESEN_UPLOAD=diff\|whole` | Blöcke, die der Titel beschrieben hat, gehen mit dem Geänderten hoch (`diff`, Standard seit v0.9.0-test.13) oder ganz bei jedem Auffrischen, solange sie offen bleiben (`whole`, wie bis v0.9.0-test.12, falls Licht oder Geometrie spinnen) |
 | `LEONUESEN_FIDELITYFX=<Ordner>` | Ordner mit dem PC-FidelityFX-Loader; Standard der Unterordner `fidelityfx/` des Datenordners |
 | `LEONUESEN_BUFFERS=card\|copies\|ps1` | Woher die Grafikkarte den Speicher des Titels liest: Kopien, die mit jeder Übergabe gemacht werden, die ab 64 KiB auf der Karte (`card`, Standard); dieselben Kopien alle im Arbeitsspeicher des PCs (`copies`); oder direkt wie in `play.ps1` (`ps1`), was die Karte auf den PCIe-Bus warten lässt |
