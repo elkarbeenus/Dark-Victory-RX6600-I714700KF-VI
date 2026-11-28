@@ -16,8 +16,12 @@ use victory_hle::known_pipelines as known;
 /// Pipelines a process makes before another takes its place: the compiler's
 /// and the translations' memory goes with it.
 const AT_ONCE: usize = 40;
-/// A pipeline that takes longer is taken for one the compiler hangs on.
-const LONGEST: Duration = Duration::from_secs(180);
+/// A pipeline that takes longer is taken for one the compiler hangs on. (It
+/// was 180 s: under Proton six of the title's compute programs sent
+/// vkd3d-proton's converter into a recursion without end, and the warm-up
+/// stood three minutes at each of them before the game could start. The
+/// slowest compile seen is a few seconds.)
+const LONGEST: Duration = Duration::from_secs(60);
 
 /// As the runs count one that takes long.
 const SLOW_MS: f64 = 1000.0;
@@ -47,8 +51,13 @@ pub fn run(jobs: Option<usize>, limit: Option<usize>, again: bool, used: bool, t
             done.insert(key);
         }
     }
+    // Those that ended or hung their process, and those whose making ended a
+    // run's thread (refused-pipelines.txt), under this translator and
+    // driver: a new one may make them, so lines of another (or of none, as
+    // they were written before) are tried again.
     let bad = std::fs::read_to_string(&bad_file).unwrap_or_default();
-    let bad: HashSet<&str> = bad.lines().filter_map(|l| l.split(' ').next()).collect();
+    let refused = std::fs::read_to_string(dir.join("refused-pipelines.txt")).unwrap_or_default();
+    let bad: HashSet<&str> = bad.lines().chain(refused.lines()).filter_map(|l| of_this(l, &fingerprint)).collect();
     let early = std::fs::read_to_string(dir.join("early-pipelines.txt")).unwrap_or_default();
     let early: HashSet<&str> = early.lines().collect();
     let slow = std::fs::read_to_string(dir.join("slow-pipelines.txt")).unwrap_or_default();
@@ -111,7 +120,7 @@ pub fn run(jobs: Option<usize>, limit: Option<usize>, again: bool, used: bool, t
                             (Some(why), Some((&n, after))) => {
                                 // The one it was at.
                                 println!("pipeline {n} {}: {why}", keys[n]);
-                                let _ = writeln!(lock(&bad_out), "{} {why}", keys[n]);
+                                let _ = writeln!(lock(&bad_out), "{} {fingerprint} {why}", keys[n]);
                                 lock(&state).2 += 1;
                                 rest = after;
                             }
@@ -204,6 +213,14 @@ fn child(these: &[usize], mut each: impl FnMut(usize, f64, bool)) -> (usize, Opt
     (made, Some(why))
 }
 
+/// The key a line of warm-bad.txt or refused-pipelines.txt names (the key,
+/// the fingerprint, why), if it was noted under `fingerprint`.
+fn of_this<'a>(line: &'a str, fingerprint: &str) -> Option<&'a str> {
+    let mut words = line.split_whitespace();
+    let key = words.next()?;
+    (words.next()? == fingerprint).then_some(key)
+}
+
 /// What such a process does.
 fn make(dir: &Path, these: &str) -> Result<()> {
     let these: Vec<usize> = these.split(',').map(|n| n.parse().context("--these")).collect::<Result<_>>()?;
@@ -223,4 +240,15 @@ fn make(dir: &Path, these: &str) -> Result<()> {
     // Without what a run's end does (nothing to save, the host's threads).
     let _ = out.flush();
     std::process::exit(0)
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_noted_pipeline_counts_only_under_its_fingerprint() {
+        assert_eq!(super::of_this("aaaa 1111 hung for 60 s", "1111"), Some("aaaa"));
+        assert_eq!(super::of_this("aaaa hung for 180 s", "1111"), None);
+        assert_eq!(super::of_this("bbbb 2222 [compute x]", "1111"), None);
+        assert_eq!(super::of_this("", "1111"), None);
+    }
 }
