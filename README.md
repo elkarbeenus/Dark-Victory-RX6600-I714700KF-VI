@@ -9,28 +9,30 @@ packed as a single AppImage. No game files are included.
 
 ### Status
 
-Test builds (current: v0.9.0-test.12). Test system: Ryzen 7 5800X3D, Radeon RX 6600 XT (8 GB, Resizable BAR off),
-32 GB RAM plus 32 GiB swap, SteamOS, Proton Experimental.
+Test builds (current: v0.9.0-test.13). Test system: Ryzen 7 5800X3D, Radeon RX 6600 XT (8 GB, Resizable BAR off),
+32 GB RAM plus 32 GiB swap, SteamOS, Proton Experimental, Steam Controller.
 
 Measured on that system at 1920×1080, ray tracing off:
 
-- The title starts, loads quickly and reaches gameplay; sound plays without faults.
-- v0.9.0-test.9: 10 to 12 frames a second in play, 12 to 14 in cutscenes (at times up to 18), 5 to 10 in the open
-  world at the start of the bank robbery (v0.9.0-test.7: 8 to 11; v0.9.0-test.5: under 1).
-- Most textures now load correctly and soon; faces are sharper. No draw goes without its descriptor slots any more,
-  and every pipeline is there when it is drawn with.
-- Both sides limit now: the processor's preparation of each frame (55 to 70 ms in steady scenes, over 100 ms in new
-  places) and the graphics card, busy about two thirds of the time.
+- The title starts, loads quickly and reaches gameplay; sound plays without faults; long sessions run without a crash.
+- v0.9.0-test.12: 12 to 16 frames a second in play, never under 8; cutscenes run smoother (v0.9.0-test.9: 10 to 12;
+  v0.9.0-test.7: 8 to 11; v0.9.0-test.5: under 1). The intro video plays in order, mouths move in cutscenes, and
+  faces no longer look waxy.
+- The measuring run of v0.9.0-test.12 shows the processor as the limit, not the graphics card: the thread that
+  prepares each submission needed about 70 ms a frame, the card alone about 29 ms. The largest part was 172 MB a
+  frame sent up to the copies on the card, 152 MB of them of the title's 174 MB heap, of which only some 28 MB had
+  changed.
+- v0.9.0-test.13 sends a block the title wrote whole once and afterwards only the bytes that changed (F1: "Upload
+  zur Karte"); its measuring run will show the gain.
 
 Known open problems, being worked on:
 
-- The lighting of rooms flickers or pumps at times and is somewhat bright; the picture is grainy. v0.9.0-test.10
-  lets the stand-in for the indirect light follow what it sees over a few frames instead of at once.
-- Some textures on characters show noise for a while: textures the title paints through another view of their
-  memory are noticed changed only at the next look.
-- Characters' mouths do not move in cutscenes.
-- Switches for motion blur and bloom in the F1 menu are planned; the F1 menu's measuring run shows where each frame's
-  time goes.
+- Some faces (a baby's) show black at times; v0.9.0-test.13 makes textures due again that were uploaded before their
+  data had arrived.
+- Trees vanish and come back in some cutscenes; a stray artifact shows at times.
+- The lighting of rooms is somewhat bright and the picture grainy.
+- 30 frames a second are not reached yet. After the uploads, the next costs of the preparation are the refreshes of
+  the copies, the descriptor records the title copies into its heap, and the write watch.
 
 ### Base
 
@@ -46,12 +48,20 @@ Taken over for Proton: from **cool_fox** the pipeline library under Proton, the 
 write watch in pieces, placeholders for reserved memory and the texture pool's reserve; from **simon0302010** the
 translator's single back edge per loop and the large stack for pipeline workers; from
 **[VIctory-NVIDIA](https://github.com/trustno1-coder/VIctory-NVIDIA)** (Kyle Soderlund, after fxceless/victory-fork#798)
-the title's own upscaler on the Series S profile, through code patches checked against the known build.
+the title's own upscaler on the Series S profile, through code patches checked against the known build, and the video
+planes that are hashed at every look (the intro video in order); from
+**[fxceless/victory-fork](https://github.com/fxceless/victory-fork)** 16-bit values through a table's views as they
+are (mouths that move, #927) and textures made due again after reads into their pages (black faces).
 
 ### What this line adds
 
 **AppImage launcher**
 
+- A start window before the game: the game folder and the title's executable (change them there), whether the shader
+  cache is current, an available update with one button, the picture and speed settings, and **Spielen** (play) or
+  **Messen** (a measuring run with the diagnostics build and the master log). The shader prebuild and an update's
+  download show their progress in a window of the same look; no terminal window opens for them
+  (`LEONUESEN_TERMINAL=1`: one all the same; `LEONUESEN_NO_LAUNCHER=1`: dialogs and terminal as before).
 - Finds Proton in Steam, asks once for the game folder and the title's executable, and writes a complete master log
   of every start.
 - Checks this repository's own releases at start and offers the update: download, SHA-256 check, replace, restart.
@@ -73,7 +83,7 @@ the title's own upscaler on the Series S profile, through code patches checked a
 
 A window of its own over the running game, with kdialog or zenity as a fallback: display (window or fullscreen),
 frame-rate overlay, dark areas, console profile, where the graphics card reads the game's memory, the upscaler (the
-game's own or FidelityFX), frame generation, a measuring run (restarts once with the diagnostics build and the graphics card's time per kind of pass in the log),
+game's own or FidelityFX), how uploads to the card go (changes or whole blocks), frame generation, a measuring run (restarts once with the diagnostics build and the graphics card's time per kind of pass in the log),
 plus back, restart the game and quit. Each setting says when it takes effect; the choices are kept in
 `~/.config/leonuesen/menu.conf`.
 
@@ -97,6 +107,9 @@ plus back, restart the game and quit. Each setting says when it takes effect; th
 - The log counts the descriptor slots made per draw and those refused, says why draws did not run (no host
   pipeline yet, which one; ray-tracing builder; not bound), and how the room for textures is counted.
 - More threads refresh the copies beside the submitting thread (half the processor's threads less two, 4 to 8).
+- A block of the title's memory that rests open after a write (fewer protection changes under Wine) goes up to the
+  card whole once and then only by the dwords that changed, instead of whole at every refresh of its rest
+  (`VICTORY_REST_DIFF`).
 - With a gamepad connected, keys Steam's desktop layout types for its buttons (B as Esc) are left out, so B no longer
   opens the pause menu as well; while the pad is in use the keyboard does not press the stand-in pad's buttons (the
   arrow keys Steam types for a Steam Controller's stick opened the phone).
@@ -104,9 +117,10 @@ plus back, restart the game and quit. Each setting says when it takes effect; th
 ### Use
 
 1. Download `Leonuesen-Dark-x86_64.AppImage` from the latest release and make it executable.
-2. Start it with a double-click or from a terminal.
-3. On the first start, choose the game folder and the title's executable.
-4. Press **F1** in the game's window for the settings menu.
+2. Start it with a double-click or from a terminal: the start window opens.
+3. On the first start, choose the game folder there; set the picture and speed settings if you like.
+4. Press **Spielen** to play or **Messen** for a measuring run; an update shows there with its own button.
+5. Press **F1** in the game's window for the settings menu while playing.
 
 Series X profile instead of Series S:
 
@@ -127,6 +141,7 @@ Commands: `--setup`, `--prebuild`, `--run`, `--capture` (diagnostics build: save
 | `LEONUESEN_HUD=1` | MangoHud's frame-rate overlay, if installed |
 | `LEONUESEN_FRAMEGEN=1` | FidelityFX frame generation (off by default; takes FidelityFX as the upscaler) |
 | `LEONUESEN_UPSCALER=game\|fsr` | The title's own upscaler on the Series S profile (`game`, default: less title memory copied and copied back) or FidelityFX (`fsr`, as before) |
+| `LEONUESEN_UPLOAD=diff\|whole` | Blocks the title wrote go up by what changed (`diff`, default since v0.9.0-test.13) or whole at every refresh while they rest open (`whole`, as up to v0.9.0-test.12, if lighting or geometry misbehave) |
 | `LEONUESEN_FIDELITYFX=<folder>` | Folder with the PC FidelityFX loader; default the data folder's `fidelityfx/` |
 | `LEONUESEN_BUFFERS=card\|copies\|ps1` | Where the graphics card reads the title's memory: copies made with each submission, those from 64 KiB on the card (`card`, default); the same copies all in the PC's memory (`copies`); or in place as in `play.ps1` (`ps1`), which makes the card wait on the PCIe bus |
 | `LEONUESEN_ASYNC_PRESENT=1` | The copy into the back buffer as a flight of its own, as in `play.ps1` (off by default: the intro video stepped back and forth with it) |
@@ -138,6 +153,7 @@ Commands: `--setup`, `--prebuild`, `--run`, `--capture` (diagnostics build: save
 | `LEONUESEN_STOCK_WINESERVER=1` | Proton's own wineserver instead of the bundled one |
 | `LEONUESEN_POOL_ASSERT=1` | Keeps the title's pool stop |
 | `LEONUESEN_NO_UPDATE=1` | No update check at start |
+| `LEONUESEN_NO_LAUNCHER=1`, `LEONUESEN_TERMINAL=1` | No start window (dialogs and terminal as before); a terminal window beside the start window |
 | `LEONUESEN_DEBUG=1`, `LEONUESEN_PROTON_LOG=1` | More output in the log; Proton's own log |
 | `VICTORY_*` | Passed through; wins over the defaults |
 
@@ -157,28 +173,31 @@ Leonuesen Dark startet einen Xbox-Series-Titel aus deinen eigenen, legal erworbe
 
 ### Stand
 
-Testbuilds (aktuell: v0.9.0-test.12). Testsystem: Ryzen 7 5800X3D, Radeon RX 6600 XT (8 GB, Resizable BAR aus),
-32 GB RAM plus 32 GiB Swap, SteamOS, Proton Experimental.
+Testbuilds (aktuell: v0.9.0-test.13). Testsystem: Ryzen 7 5800X3D, Radeon RX 6600 XT (8 GB, Resizable BAR aus),
+32 GB RAM plus 32 GiB Swap, SteamOS, Proton Experimental, Steam Controller.
 
 Gemessen auf diesem System bei 1920×1080, Raytracing aus:
 
-- Der Titel startet, lädt schnell und erreicht das Gameplay; der Ton läuft fehlerfrei.
-- v0.9.0-test.9: 10 bis 12 Bilder pro Sekunde im Spiel, 12 bis 14 in Zwischensequenzen (zeitweise bis 18), 5 bis 10
-  in der offenen Welt zu Beginn des Banküberfalls (v0.9.0-test.7: 8 bis 11; v0.9.0-test.5: unter 1).
-- Die meisten Texturen laden jetzt richtig und schnell; Gesichter sind schärfer. Kein Zeichenbefehl fällt mehr aus
-  Mangel an Deskriptor-Plätzen aus, und jede Pipeline ist da, wenn mit ihr gezeichnet wird.
-- Jetzt begrenzen beide Seiten: die Vorbereitung jedes Bildes durch den Prozessor (55 bis 70 ms in ruhigen Szenen,
-  über 100 ms an neuen Orten) und die Grafikkarte, die etwa zwei Drittel der Zeit beschäftigt ist.
+- Der Titel startet, lädt schnell und erreicht das Gameplay; der Ton läuft fehlerfrei; lange Sitzungen laufen ohne
+  Absturz.
+- v0.9.0-test.12: 12 bis 16 Bilder pro Sekunde im Spiel, nie unter 8; Zwischensequenzen laufen flüssiger
+  (v0.9.0-test.9: 10 bis 12; v0.9.0-test.7: 8 bis 11; v0.9.0-test.5: unter 1). Das Intro-Video läuft in der richtigen
+  Reihenfolge, die Münder bewegen sich in Zwischensequenzen, und Gesichter wirken nicht mehr wachsig.
+- Der Messlauf von v0.9.0-test.12 zeigt den Prozessor als Grenze, nicht die Grafikkarte: Der Thread, der jede
+  Übergabe vorbereitet, brauchte etwa 70 ms pro Bild, die Karte allein etwa 29 ms. Der größte Posten waren 172 MB pro
+  Bild, die zu den Kopien auf der Karte hochgeladen wurden, 152 MB davon vom 174-MB-Heap des Titels, von dem sich nur
+  etwa 28 MB geändert hatten.
+- v0.9.0-test.13 schickt einen Block, den der Titel beschrieben hat, einmal ganz und danach nur noch die geänderten
+  Bytes (F1: „Upload zur Karte“); sein Messlauf zeigt den Gewinn.
 
 Bekannte offene Probleme, an denen gearbeitet wird:
 
-- Die Beleuchtung von Räumen flackert oder pumpt zeitweise und ist etwas grell; das Bild ist körnig. v0.9.0-test.10
-  lässt die Ersatz-Lichtschätzung dem Bild über einige Frames folgen statt sofort.
-- Manche Texturen auf Figuren zeigen eine Weile Rauschen: Texturen, die der Titel über eine andere Ansicht ihres
-  Speichers bemalt, werden erst beim nächsten Nachsehen als geändert erkannt.
-- Die Münder der Figuren bewegen sich in Zwischensequenzen nicht.
-- Schalter für Bewegungsunschärfe und Bloom im F1-Menü sind geplant; der Messlauf im F1-Menü zeigt, wohin die Zeit
-  jedes Bildes geht.
+- Manche Gesichter (ein Baby) sind zeitweise schwarz; v0.9.0-test.13 macht Texturen erneut fällig, die hochgeladen
+  wurden, bevor ihre Daten da waren.
+- Bäume verschwinden in manchen Zwischensequenzen und tauchen wieder auf; zeitweise ist ein Artefakt im Bild.
+- Die Beleuchtung von Räumen ist etwas grell, das Bild körnig.
+- 30 Bilder pro Sekunde sind noch nicht erreicht. Nach den Uploads sind die nächsten Posten der Vorbereitung das
+  Auffrischen der Kopien, die Deskriptor-Einträge, die der Titel in seinen Heap kopiert, und die Schreibüberwachung.
 
 ### Basis
 
@@ -195,12 +214,21 @@ Für Proton übernommen: von **cool_fox** die Pipeline-Bibliothek unter Proton, 
 Schreibüberwachung in Stücken, Platzhalter für reservierten Speicher und die Reserve des Texturpools; von
 **simon0302010** die eine Rücksprungkante pro Schleife im Übersetzer und den großen Stack für Pipeline-Worker; von
 **[VIctory-NVIDIA](https://github.com/trustno1-coder/VIctory-NVIDIA)** (Kyle Soderlund, nach fxceless/victory-fork#798)
-der eigene Hochskalierer des Titels im Series-S-Profil, über Code-Patches, die gegen den bekannten Build geprüft werden.
+der eigene Hochskalierer des Titels im Series-S-Profil, über Code-Patches, die gegen den bekannten Build geprüft werden,
+und die Video-Ebenen, die bei jedem Nachsehen gehasht werden (das Intro-Video in Reihenfolge); von
+**[fxceless/victory-fork](https://github.com/fxceless/victory-fork)** 16-Bit-Werte über die Ansichten einer Tabelle,
+wie sie sind (Münder, die sich bewegen, #927), und Texturen, die nach Lesezugriffen in ihre Seiten erneut fällig
+werden (schwarze Gesichter).
 
 ### Was diese Linie ergänzt
 
 **AppImage-Launcher**
 
+- Ein Startfenster vor dem Spiel: Spielordner und ausführbare Datei des Titels (dort änderbar), ob der Shader-Cache
+  aktuell ist, ein verfügbares Update mit einem Knopf, die Bild- und Leistungseinstellungen sowie **Spielen** oder
+  **Messen** (ein Messlauf mit dem Diagnose-Build und dem Master-Log). Der Shader-Vorbau und der Download eines Updates
+  zeigen ihren Fortschritt in einem Fenster im selben Look; dafür öffnet sich kein Terminalfenster mehr
+  (`LEONUESEN_TERMINAL=1`: trotzdem eines; `LEONUESEN_NO_LAUNCHER=1`: Dialoge und Terminal wie bisher).
 - Findet Proton in Steam, fragt einmal nach Spielordner und ausführbarer Datei des Titels und schreibt ein
   vollständiges Master-Log jedes Starts.
 - Prüft beim Start die eigenen Releases dieses Repositorys und bietet das Update an: Download, SHA-256-Prüfung,
@@ -226,7 +254,8 @@ der eigene Hochskalierer des Titels im Series-S-Profil, über Code-Patches, die 
 
 Ein eigenes Fenster über dem laufenden Spiel, mit kdialog oder zenity als Rückfall: Anzeige (Fenster oder Vollbild),
 Bildraten-Overlay, dunkle Bereiche, Konsolenprofil, woher die Grafikkarte den Speicher des Spiels liest, die
-Hochskalierung (die des Spiels oder FidelityFX), Frame-Generierung, ein Messlauf (startet einmal mit dem Diagnose-Build neu und schreibt die Zeit der Grafikkarte je
+Hochskalierung (die des Spiels oder FidelityFX), wie zur Karte hochgeladen wird (Änderungen oder ganze Blöcke),
+Frame-Generierung, ein Messlauf (startet einmal mit dem Diagnose-Build neu und schreibt die Zeit der Grafikkarte je
 Art von Durchgang ins Log), dazu Zurück, Spiel neu starten und Beenden. Jede Einstellung sagt, wann sie wirkt; die Auswahl wird
 in `~/.config/leonuesen/menu.conf` gespeichert.
 
@@ -254,6 +283,9 @@ in `~/.config/leonuesen/menu.conf` gespeichert.
   Platz für Texturen gerechnet wird.
 - Mehr Threads frischen die Kopien neben dem übergebenden Thread auf (die Hälfte der Threads des Prozessors weniger
   zwei, 4 bis 8).
+- Ein Block im Speicher des Titels, der nach einem Schreibzugriff offen bleibt (weniger Schutzwechsel unter Wine), geht
+  einmal ganz zur Karte und danach nur noch mit den geänderten Dwords, statt bei jedem Auffrischen ganz
+  (`VICTORY_REST_DIFF`).
 - Mit angeschlossenem Gamepad bleiben Tasten weg, die Steams Desktop-Layout für seine Knöpfe tippt (B als Esc): B
   öffnet nicht mehr zusätzlich das Pausenmenü; solange das Pad benutzt wird, drückt die Tastatur keine Knöpfe des
   Ersatz-Pads (die Pfeiltasten, die Steam für den Stick eines Steam Controllers tippt, öffneten das Handy).
@@ -261,9 +293,10 @@ in `~/.config/leonuesen/menu.conf` gespeichert.
 ### Benutzung
 
 1. `Leonuesen-Dark-x86_64.AppImage` aus dem neuesten Release herunterladen und ausführbar machen.
-2. Per Doppelklick oder aus einem Terminal starten.
-3. Beim ersten Start Spielordner und ausführbare Datei des Titels wählen.
-4. Im Spielfenster **F1** drücken für das Einstellungsmenü.
+2. Per Doppelklick oder aus einem Terminal starten: Das Startfenster öffnet sich.
+3. Beim ersten Start dort den Spielordner wählen; nach Wunsch Bild- und Leistungseinstellungen setzen.
+4. **Spielen** zum Spielen oder **Messen** für einen Messlauf drücken; ein Update erscheint dort mit eigenem Knopf.
+5. Während des Spiels im Spielfenster **F1** drücken für das Einstellungsmenü.
 
 Series-X-Profil statt Series S:
 
@@ -284,6 +317,7 @@ Befehle: `--setup`, `--prebuild`, `--run`, `--capture` (Diagnose-Build: speicher
 | `LEONUESEN_HUD=1` | Bildraten-Overlay von MangoHud, falls installiert |
 | `LEONUESEN_FRAMEGEN=1` | FidelityFX-Frame-Generierung (standardmäßig aus; nimmt FidelityFX als Hochskalierer) |
 | `LEONUESEN_UPSCALER=game\|fsr` | Der eigene Hochskalierer des Titels im Series-S-Profil (`game`, Standard: weniger Spielspeicher kopiert und zurückkopiert) oder FidelityFX (`fsr`, wie bisher) |
+| `LEONUESEN_UPLOAD=diff\|whole` | Blöcke, die der Titel beschrieben hat, gehen mit dem Geänderten hoch (`diff`, Standard seit v0.9.0-test.13) oder ganz bei jedem Auffrischen, solange sie offen bleiben (`whole`, wie bis v0.9.0-test.12, falls Licht oder Geometrie spinnen) |
 | `LEONUESEN_FIDELITYFX=<Ordner>` | Ordner mit dem PC-FidelityFX-Loader; Standard der Unterordner `fidelityfx/` des Datenordners |
 | `LEONUESEN_BUFFERS=card\|copies\|ps1` | Woher die Grafikkarte den Speicher des Titels liest: Kopien, die mit jeder Übergabe gemacht werden, die ab 64 KiB auf der Karte (`card`, Standard); dieselben Kopien alle im Arbeitsspeicher des PCs (`copies`); oder direkt wie in `play.ps1` (`ps1`), was die Karte auf den PCIe-Bus warten lässt |
 | `LEONUESEN_ASYNC_PRESENT=1` | Die Kopie in den Backbuffer als eigener Flight wie in `play.ps1` (standardmäßig aus: das Intro-Video sprang damit vor und zurück) |
@@ -295,6 +329,7 @@ Befehle: `--setup`, `--prebuild`, `--run`, `--capture` (Diagnose-Build: speicher
 | `LEONUESEN_STOCK_WINESERVER=1` | Protons eigener wineserver statt des mitgelieferten |
 | `LEONUESEN_POOL_ASSERT=1` | Behält den Pool-Halt des Titels |
 | `LEONUESEN_NO_UPDATE=1` | Keine Update-Prüfung beim Start |
+| `LEONUESEN_NO_LAUNCHER=1`, `LEONUESEN_TERMINAL=1` | Kein Startfenster (Dialoge und Terminal wie bisher); ein Terminalfenster neben dem Startfenster |
 | `LEONUESEN_DEBUG=1`, `LEONUESEN_PROTON_LOG=1` | Mehr Ausgaben im Log; Protons eigenes Log |
 | `VICTORY_*` | Werden durchgereicht und gehen den Vorgaben vor |
 
