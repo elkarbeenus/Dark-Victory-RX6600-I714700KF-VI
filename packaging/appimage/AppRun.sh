@@ -1069,7 +1069,7 @@ menu_stop_game() {
 
 # The menu's own window (bin/leonuesen-menu, LaküenRecomp's look): it is
 # given the menu's values and prints "set KEY=VALUE" for each change and
-# "action back|restart|quit". False if it is not there or did not start.
+# "action back|restart|measure|quit". False if it is not there or did not start.
 menu_window() {
 	local bin="$HERE/bin/leonuesen-menu" k out line kv choice=""
 	[[ -x "$bin" && -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]] || return 1
@@ -1089,6 +1089,12 @@ menu_window() {
 	restart)
 		log "menu: restart"
 		: >"$MENU_RESTART"
+		menu_stop_game ;;
+	measure)
+		# Once, with the diagnostics build and the card's time per kind of
+		# pass (as --diag): the next normal restart is the release build.
+		log "menu: restart as a measuring run (diagnostics build, the card's time per kind of pass)"
+		echo diag >"$MENU_RESTART"
 		menu_stop_game ;;
 	quit)
 		log "menu: quit"
@@ -1286,13 +1292,16 @@ gpu_monitor_stop() {
 # Starts the title, and again as long as the menu asks for a restart.
 MENU_RESTART="$DATA_ROOT/run/restart-$$"
 play() {
-	local rc
+	local rc mode="${1:-}"
 	while :; do
 		mkdir -p "$DATA_ROOT/run"
 		rm -f "$MENU_RESTART"
-		( menu_apply; run_title "$@" )
+		( menu_apply; run_title ${mode:+"$mode"} )
 		rc=$?
 		[[ -f "$MENU_RESTART" ]] || break
+		# A restart asked for as a measuring run says "diag" in the file.
+		mode="$(head -c 16 "$MENU_RESTART" 2>/dev/null | tr -cd 'a-z')"
+		[[ "$mode" == diag ]] || mode=""
 		rm -f "$MENU_RESTART"
 		export LEONUESEN_RESTARTED=1
 		section "Restart from the F1 menu"

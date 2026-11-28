@@ -351,6 +351,84 @@ struct State {
     pending: Vec<Event>,
     /// Device callbacks running now: token and thread.
     running: Vec<(u64, ThreadId)>,
+    /// Keys the host makes of a pad's buttons, left out ([`Echo`]).
+    echo: Echo,
+}
+
+/// How near a key press and a host pad's button press lie to be one press,
+/// in microseconds ([`Echo`]).
+const ECHO: u64 = 40_000;
+
+/// Keys the host makes of a pad's buttons. Steam's desktop layout (SteamOS
+/// outside Game Mode, and any program not started as a Steam game) types a
+/// key for some buttons, B as Esc among them, while the pad is also seen as
+/// a pad: B closed the phone and Esc, the stand-in pad's Menu button,
+/// opened the pause menu in the same press (v0.9.0-test.9). While a host
+/// pad is connected, a key pressed within [`ECHO`] of one of its buttons is
+/// taken to be that button over again and left out of the keyboard and of
+/// the stand-in pad until it is released; other keys come [`ECHO`] later
+/// than without a pad. `VICTORY_PAD_ECHO=0`: every key counts, as before.
+#[derive(Default)]
+struct Echo {
+    /// The host pads' buttons at the last poll.
+    buttons: u32,
+    /// When one of them was last pressed (`now`; 0: never).
+    pressed: u64,
+    /// Keys held that came with a button press.
+    echoes: Vec<u8>,
+    /// Keys held that came with no button press yet, and since when.
+    waiting: Vec<(u8, u64)>,
+    /// The keys let through at the last poll.
+    through: Vec<u8>,
+}
+
+fn echo_filter() -> bool {
+    std::env::var_os("VICTORY_PAD_ECHO").is_none_or(|v| v != "0")
+}
+
+impl Echo {
+    /// `keys` less those that are a host pad's buttons over again.
+    fn filter(&mut self, pads: &[Option<PadState>], keys: Vec<KeyState>, now: u64) -> Vec<KeyState> {
+        let any_pad = pads.iter().any(Option::is_some);
+        let buttons = pads.iter().flatten().fold(0, |all, p| all | p.buttons);
+        if buttons & !self.buttons != 0 {
+            self.pressed = now.max(1);
+        }
+        self.buttons = buttons;
+        let held = |vk: u8| keys.iter().any(|k| k.virtual_key == vk);
+        self.echoes.retain(|&vk| held(vk));
+        self.waiting.retain(|&(vk, _)| held(vk));
+        self.through.retain(|&vk| held(vk));
+        let pressed = self.pressed;
+        let near = |at: u64| pressed != 0 && pressed.abs_diff(at) <= ECHO;
+        // Keys that waited: a button press came near them, or their time is up.
+        let mut still = Vec::new();
+        for (vk, since) in std::mem::take(&mut self.waiting) {
+            if near(since) {
+                self.echoes.push(vk);
+            } else if now.saturating_sub(since) > ECHO || !any_pad {
+                self.through.push(vk);
+            } else {
+                still.push((vk, since));
+            }
+        }
+        self.waiting = still;
+        // Keys new since the last poll.
+        for k in &keys {
+            let vk = k.virtual_key;
+            if self.through.contains(&vk) || self.echoes.contains(&vk) || self.waiting.iter().any(|w| w.0 == vk) {
+                continue;
+            }
+            if !any_pad {
+                self.through.push(vk);
+            } else if near(now) {
+                self.echoes.push(vk);
+            } else {
+                self.waiting.push((vk, now));
+            }
+        }
+        keys.into_iter().filter(|k| self.through.contains(&k.virtual_key)).collect()
+    }
 }
 
 pub struct Hub {
@@ -398,6 +476,7 @@ impl Hub {
                 callbacks: Vec::new(),
                 pending: Vec::new(),
                 running: Vec::new(),
+                echo: Echo::default(),
             }),
             returned: Condvar::new(),
         }));
@@ -484,6 +563,7 @@ impl State {
     ) -> Vec<Event> {
         let now = now();
         let mut events = std::mem::take(&mut self.pending);
+        let keys = if echo_filter() { self.echo.filter(&pads, keys, now) } else { keys };
         if one_pad {
             let pad = pads.into_iter().flatten().fold(fallback(&keys), merged);
             self.update(devices, FALLBACK, Some(Value::Pad(pad)), now, &mut events);
@@ -1575,6 +1655,45 @@ mod tests {
         release(r);
         // A keyboard reading is no gamepad reading.
         assert_eq!(current(hub, GAMEPAD_KIND, KEYBOARD), Err(READING_NOT_FOUND));
+    }
+
+    #[test]
+    fn a_key_the_host_makes_of_a_pad_button_is_left_out() {
+        let (hub, host) = fake_with(true);
+        let pad = |hub: &Hub| match &hub.state().slots[FALLBACK].history.back().unwrap().value {
+            Value::Pad(p) => *p,
+            Value::Keys(_) => unreachable!(),
+        };
+        let keys = |hub: &Hub| match &hub.state().slots[KEYBOARD].history.back().unwrap().value {
+            Value::Keys(k) => k.iter().map(|k| k.virtual_key).collect::<Vec<_>>(),
+            Value::Pad(_) => unreachable!(),
+        };
+        host.lock().unwrap().pads[0] = Some(PadState::default());
+        hub.poll();
+        // B on the pad and Esc from the host's layout in the same press: B
+        // alone, no Menu.
+        host.lock().unwrap().pads[0] = Some(PadState { buttons: B, ..Default::default() });
+        host.lock().unwrap().keys = vec![key(0x1B)];
+        hub.poll();
+        assert_eq!(pad(hub).buttons, B);
+        assert!(keys(hub).is_empty());
+        // Esc a poll later still belongs to that press.
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        hub.poll();
+        assert_eq!(pad(hub).buttons, B);
+        host.lock().unwrap().pads[0] = Some(PadState::default());
+        host.lock().unwrap().keys = Vec::new();
+        hub.poll();
+        assert_eq!(pad(hub).buttons, 0);
+        // A key of its own comes, a little later.
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        host.lock().unwrap().keys = vec![key(0x1B)];
+        hub.poll();
+        assert_eq!(pad(hub).buttons, 0);
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        hub.poll();
+        assert_eq!(pad(hub).buttons, MENU);
+        assert_eq!(keys(hub), [0x1B]);
     }
 
     #[test]

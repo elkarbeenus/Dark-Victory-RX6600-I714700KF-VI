@@ -3,7 +3,8 @@
 //! The launcher starts it with the menu's current values as arguments
 //! (`KEY=VALUE`, the keys of its `menu.conf`) and reads what it prints when
 //! it closes: a line `set KEY=VALUE` for each setting changed, then
-//! `action back`, `action restart` or `action quit`. It changes no file
+//! `action back`, `action restart`, `action measure` (a restart as a
+//! measuring run) or `action quit`. It changes no file
 //! itself; the launcher writes the settings and ends or restarts the game.
 //! The look follows LaküenRecomp's builder (its dark theme and colours).
 
@@ -269,6 +270,7 @@ impl eframe::App for Menu {
                 );
                 ui.add_space(6.0);
 
+                let mut measure = false;
                 let now = &mut self.now;
                 card(ui, |ui| {
                     ui.label(RichText::new("BILD").size(11.5).strong().color(INK_FAINT));
@@ -278,7 +280,7 @@ impl eframe::App for Menu {
                     ui.separator();
                     row(ui, "Dunkle Bereiche", "Stärke der Lichtschätzung (Raytracing ist aus)", |ui| {
                         ui.add(
-                            egui::Slider::new(&mut now.ambient, 0.4..=1.4)
+                            egui::Slider::new(&mut now.ambient, 0.2..=1.4)
                                 .step_by(0.1)
                                 .fixed_decimals(1)
                                 .show_value(true),
@@ -302,7 +304,21 @@ impl eframe::App for Menu {
                     row(ui, "Frame-Generierung", "FidelityFX, experimentell · erst ab ~30 fps sinnvoll, bremst sonst", |ui| {
                         switch(ui, &mut now.framegen);
                     });
+                    ui.separator();
+                    row(ui, "Messlauf", "Einmal neu mit Zeitmessung (langsamer) · das Log zeigt, wohin die Zeit geht", |ui| {
+                        let button = egui::Button::new(RichText::new("Messen").size(13.5).color(INK))
+                            .fill(RAISED_HOVER)
+                            .stroke(Stroke::new(1.0, LINE))
+                            .rounding(Rounding::same(8.0))
+                            .min_size(egui::vec2(96.0, 30.0));
+                        if ui.add(button).clicked() {
+                            measure = true;
+                        }
+                    });
                 });
+                if measure {
+                    self.finish(ctx, "measure");
+                }
 
                 ui.add_space(4.0);
                 let changed = self.now != self.before;
@@ -363,8 +379,8 @@ fn main() -> eframe::Result<()> {
         viewport: egui::ViewportBuilder::default()
             .with_title("Leonuesen – Einstellungen")
             .with_app_id("leonuesen-menu")
-            .with_inner_size([680.0, 660.0])
-            .with_min_inner_size([640.0, 620.0])
+            .with_inner_size([680.0, 720.0])
+            .with_min_inner_size([640.0, 680.0])
             .with_always_on_top(),
         centered: true,
         ..Default::default()

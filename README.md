@@ -9,26 +9,28 @@ packed as a single AppImage. No game files are included.
 
 ### Status
 
-Test builds (current: v0.9.0-test.9). Test system: Ryzen 7 5800X3D, Radeon RX 6600 XT (8 GB, Resizable BAR off),
+Test builds (current: v0.9.0-test.10). Test system: Ryzen 7 5800X3D, Radeon RX 6600 XT (8 GB, Resizable BAR off),
 32 GB RAM plus 32 GiB swap, SteamOS, Proton Experimental.
 
 Measured on that system at 1920×1080, ray tracing off:
 
 - The title starts, loads quickly and reaches gameplay; sound plays without faults.
-- v0.9.0-test.8: 11 to 15 frames a second in play, about 10 in cutscenes (v0.9.0-test.7: 8 to 11; v0.9.0-test.5:
-  under 1).
-- The graphics card no longer waits for the PC's memory; the processor's preparation of each frame (55 to 70 ms in
-  steady scenes) is what limits it now.
+- v0.9.0-test.9: 10 to 12 frames a second in play, 12 to 14 in cutscenes (at times up to 18), 5 to 10 in the open
+  world at the start of the bank robbery (v0.9.0-test.7: 8 to 11; v0.9.0-test.5: under 1).
+- Most textures now load correctly and soon; faces are sharper. No draw goes without its descriptor slots any more,
+  and every pipeline is there when it is drawn with.
+- Both sides limit now: the processor's preparation of each frame (55 to 70 ms in steady scenes, over 100 ms in new
+  places) and the graphics card, busy about two thirds of the time.
 
 Known open problems, being worked on:
 
-- Shadows and lighting flicker at times: in busy places up to 5,232 draws a frame found no free descriptor slots and
-  did not run. v0.9.0-test.9 gives the slots back as soon as the card has run their submission.
-- Some faces look pixelated and some textures appear late: the card's memory kept room for render targets that never
-  came. v0.9.0-test.9 gives most of it back once the targets have stopped growing.
-- Characters' mouths do not move in cutscenes; v0.9.0-test.9 logs which draws run without a host pipeline.
-- The intro video stepped forward and back (fixed in v0.9.0-test.8, not yet confirmed).
-- Switches for motion blur and bloom in the F1 menu are planned.
+- The lighting of rooms flickers or pumps at times and is somewhat bright; the picture is grainy. v0.9.0-test.10
+  lets the stand-in for the indirect light follow what it sees over a few frames instead of at once.
+- Some textures on characters show noise for a while: textures the title paints through another view of their
+  memory are noticed changed only at the next look.
+- Characters' mouths do not move in cutscenes.
+- Switches for motion blur and bloom in the F1 menu are planned; the F1 menu's measuring run shows where each frame's
+  time goes.
 
 ### Base
 
@@ -69,6 +71,7 @@ translator's single back edge per loop and the large stack for pipeline workers.
 
 A window of its own over the running game, with kdialog or zenity as a fallback: display (window or fullscreen),
 frame-rate overlay, dark areas, console profile, where the graphics card reads the game's memory, frame generation,
+a measuring run (restarts once with the diagnostics build and the graphics card's time per kind of pass in the log),
 plus back, restart the game and quit. Each setting says when it takes effect; the choices are kept in
 `~/.config/leonuesen/menu.conf`.
 
@@ -92,6 +95,8 @@ plus back, restart the game and quit. Each setting says when it takes effect; th
 - The log counts the descriptor slots made per draw and those refused, says why draws did not run (no host
   pipeline yet, which one; ray-tracing builder; not bound), and how the room for textures is counted.
 - More threads refresh the copies beside the submitting thread (half the processor's threads less two, 4 to 8).
+- With a gamepad connected, keys Steam's desktop layout types for its buttons (B as Esc) are left out, so B no longer
+  opens the pause menu as well.
 
 ### Use
 
@@ -122,6 +127,8 @@ Commands: `--setup`, `--prebuild`, `--run`, `--capture` (diagnostics build: save
 | `LEONUESEN_BUFFERS=card\|copies\|ps1` | Where the graphics card reads the title's memory: copies made with each submission, those from 64 KiB on the card (`card`, default); the same copies all in the PC's memory (`copies`); or in place as in `play.ps1` (`ps1`), which makes the card wait on the PCIe bus |
 | `LEONUESEN_ASYNC_PRESENT=1` | The copy into the back buffer as a flight of its own, as in `play.ps1` (off by default: the intro video stepped back and forth with it) |
 | `VICTORY_CARD_MARGIN_MB=<MB>` | Video memory left free for Proton and the desktop (default 512) |
+| `VICTORY_AMBIENT_FOLLOW=<share>` | How fast the stand-in for the indirect light follows what it sees, per frame (default 0.3; 1: at once) |
+| `VICTORY_PAD_ECHO=0` | Every key counts, also those Steam types for a gamepad's buttons |
 | `LEONUESEN_WARM_ALL=1` | Builds every pipeline the title created before the start, not only those it drew with (takes much longer) |
 | `LEONUESEN_PROTON=<path>` | A Proton script or Wine binary to use instead of the one found in Steam |
 | `LEONUESEN_STOCK_WINESERVER=1` | Proton's own wineserver instead of the bundled one |
@@ -146,29 +153,28 @@ Leonuesen Dark startet einen Xbox-Series-Titel aus deinen eigenen, legal erworbe
 
 ### Stand
 
-Testbuilds (aktuell: v0.9.0-test.9). Testsystem: Ryzen 7 5800X3D, Radeon RX 6600 XT (8 GB, Resizable BAR aus),
+Testbuilds (aktuell: v0.9.0-test.10). Testsystem: Ryzen 7 5800X3D, Radeon RX 6600 XT (8 GB, Resizable BAR aus),
 32 GB RAM plus 32 GiB Swap, SteamOS, Proton Experimental.
 
 Gemessen auf diesem System bei 1920×1080, Raytracing aus:
 
 - Der Titel startet, lädt schnell und erreicht das Gameplay; der Ton läuft fehlerfrei.
-- v0.9.0-test.8: 11 bis 15 Bilder pro Sekunde im Spiel, etwa 10 in Zwischensequenzen (v0.9.0-test.7: 8 bis 11;
-  v0.9.0-test.5: unter 1).
-- Die Grafikkarte wartet nicht mehr auf den Arbeitsspeicher des PCs; jetzt begrenzt die Vorbereitung jedes Bildes
-  durch den Prozessor (55 bis 70 ms in ruhigen Szenen).
+- v0.9.0-test.9: 10 bis 12 Bilder pro Sekunde im Spiel, 12 bis 14 in Zwischensequenzen (zeitweise bis 18), 5 bis 10
+  in der offenen Welt zu Beginn des Banküberfalls (v0.9.0-test.7: 8 bis 11; v0.9.0-test.5: unter 1).
+- Die meisten Texturen laden jetzt richtig und schnell; Gesichter sind schärfer. Kein Zeichenbefehl fällt mehr aus
+  Mangel an Deskriptor-Plätzen aus, und jede Pipeline ist da, wenn mit ihr gezeichnet wird.
+- Jetzt begrenzen beide Seiten: die Vorbereitung jedes Bildes durch den Prozessor (55 bis 70 ms in ruhigen Szenen,
+  über 100 ms an neuen Orten) und die Grafikkarte, die etwa zwei Drittel der Zeit beschäftigt ist.
 
 Bekannte offene Probleme, an denen gearbeitet wird:
 
-- Schatten und Beleuchtung flackern zeitweise: An belebten Stellen fanden bis zu 5.232 Zeichenbefehle pro Bild keine
-  freien Deskriptor-Plätze und liefen nicht. v0.9.0-test.9 gibt die Plätze zurück, sobald die Karte ihre Übergabe
-  ausgeführt hat.
-- Manche Gesichter wirken verpixelt, und manche Texturen erscheinen spät: Im Grafikspeicher blieb Platz für
-  Render-Ziele reserviert, die nie kamen. v0.9.0-test.9 gibt das meiste davon zurück, sobald die Ziele nicht mehr
-  wachsen.
-- Die Münder der Figuren bewegen sich in Zwischensequenzen nicht; v0.9.0-test.9 schreibt ins Log, welche
-  Zeichenbefehle ohne Host-Pipeline laufen.
-- Das Intro-Video sprang vor und zurück (behoben in v0.9.0-test.8, noch nicht bestätigt).
-- Schalter für Bewegungsunschärfe und Bloom im F1-Menü sind geplant.
+- Die Beleuchtung von Räumen flackert oder pumpt zeitweise und ist etwas grell; das Bild ist körnig. v0.9.0-test.10
+  lässt die Ersatz-Lichtschätzung dem Bild über einige Frames folgen statt sofort.
+- Manche Texturen auf Figuren zeigen eine Weile Rauschen: Texturen, die der Titel über eine andere Ansicht ihres
+  Speichers bemalt, werden erst beim nächsten Nachsehen als geändert erkannt.
+- Die Münder der Figuren bewegen sich in Zwischensequenzen nicht.
+- Schalter für Bewegungsunschärfe und Bloom im F1-Menü sind geplant; der Messlauf im F1-Menü zeigt, wohin die Zeit
+  jedes Bildes geht.
 
 ### Basis
 
@@ -214,7 +220,8 @@ Schreibüberwachung in Stücken, Platzhalter für reservierten Speicher und die 
 
 Ein eigenes Fenster über dem laufenden Spiel, mit kdialog oder zenity als Rückfall: Anzeige (Fenster oder Vollbild),
 Bildraten-Overlay, dunkle Bereiche, Konsolenprofil, woher die Grafikkarte den Speicher des Spiels liest,
-Frame-Generierung, dazu Zurück, Spiel neu starten und Beenden. Jede Einstellung sagt, wann sie wirkt; die Auswahl wird
+Frame-Generierung, ein Messlauf (startet einmal mit dem Diagnose-Build neu und schreibt die Zeit der Grafikkarte je
+Art von Durchgang ins Log), dazu Zurück, Spiel neu starten und Beenden. Jede Einstellung sagt, wann sie wirkt; die Auswahl wird
 in `~/.config/leonuesen/menu.conf` gespeichert.
 
 **Behebungen in der Schicht für Proton**
@@ -241,6 +248,8 @@ in `~/.config/leonuesen/menu.conf` gespeichert.
   Platz für Texturen gerechnet wird.
 - Mehr Threads frischen die Kopien neben dem übergebenden Thread auf (die Hälfte der Threads des Prozessors weniger
   zwei, 4 bis 8).
+- Mit angeschlossenem Gamepad bleiben Tasten weg, die Steams Desktop-Layout für seine Knöpfe tippt (B als Esc): B
+  öffnet nicht mehr zusätzlich das Pausenmenü.
 
 ### Benutzung
 
@@ -271,6 +280,8 @@ Befehle: `--setup`, `--prebuild`, `--run`, `--capture` (Diagnose-Build: speicher
 | `LEONUESEN_BUFFERS=card\|copies\|ps1` | Woher die Grafikkarte den Speicher des Titels liest: Kopien, die mit jeder Übergabe gemacht werden, die ab 64 KiB auf der Karte (`card`, Standard); dieselben Kopien alle im Arbeitsspeicher des PCs (`copies`); oder direkt wie in `play.ps1` (`ps1`), was die Karte auf den PCIe-Bus warten lässt |
 | `LEONUESEN_ASYNC_PRESENT=1` | Die Kopie in den Backbuffer als eigener Flight wie in `play.ps1` (standardmäßig aus: das Intro-Video sprang damit vor und zurück) |
 | `VICTORY_CARD_MARGIN_MB=<MB>` | Grafikspeicher, der für Proton und den Desktop frei bleibt (Standard 512) |
+| `VICTORY_AMBIENT_FOLLOW=<Anteil>` | Wie schnell die Ersatz-Lichtschätzung dem Bild folgt, pro Frame (Standard 0,3; 1: sofort) |
+| `VICTORY_PAD_ECHO=0` | Jede Taste zählt, auch die, die Steam für die Knöpfe eines Gamepads tippt |
 | `LEONUESEN_WARM_ALL=1` | Baut vor dem Start jede Pipeline, die der Titel angelegt hat, nicht nur die, mit denen er gezeichnet hat (dauert viel länger) |
 | `LEONUESEN_PROTON=<Pfad>` | Ein Proton-Skript oder Wine-Programm statt des in Steam gefundenen |
 | `LEONUESEN_STOCK_WINESERVER=1` | Protons eigener wineserver statt des mitgelieferten |

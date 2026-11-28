@@ -125,6 +125,20 @@ fn history_limit() -> f32 {
     })
 }
 
+/// How fast each cell of the estimate follows what it sees, a share per
+/// frame (`VICTORY_AMBIENT_FOLLOW`, 0.3; 1: at once, as before): the light of
+/// rooms pumped and flickered with the frame it was taken from (v0.9.0-test.9).
+fn cell_follow() -> f32 {
+    static SET: OnceLock<f32> = OnceLock::new();
+    *SET.get_or_init(|| {
+        std::env::var("VICTORY_AMBIENT_FOLLOW")
+            .ok()
+            .and_then(|v| v.trim().parse::<f32>().ok())
+            .filter(|v| v.is_finite() && *v > 0.0)
+            .map_or(0.3, |v| v.min(1.0))
+    })
+}
+
 /// Strength and radius of the creases' shade.
 fn shade() -> [f32; 2] {
     static SET: OnceLock<[f32; 2]> = OnceLock::new();
@@ -150,7 +164,7 @@ const SOURCE: &str = r#"
 cbuffer Set : register(b0) {
     float level; float constant; float strength; float radius;
     float near; float tan_y; uint width; uint height;
-    float follow; float most; float air; float unused;
+    float follow; float most; float air; float cell_follow;
 };
 Texture2D<float> depth : register(t0);
 // Cells: the light they send out (then, at CELLS, the slow mean), from
@@ -183,7 +197,14 @@ void keep(uint3 at : SV_DispatchThreadID) {
         // Lamps and glints count, but not for everything.
         sum += c / max(1.0, dot(c, LUMA) / 20.0);
     }
-    cells[at.y * CX + at.x] = float4(sum / 25.0, 1.0);
+    // Each cell follows what it sees over a few frames: the light it sees
+    // is last frame's, which holds this stand-in's own light, and at 10 to
+    // 15 frames a second the rooms' light pumped with it and with every
+    // bright thing that came into view.
+    float3 now = sum / 25.0;
+    float4 was = cells[at.y * CX + at.x];
+    bool follows = was.a > 0.0 && cell_follow < 1.0 && all(was.rgb == was.rgb);
+    cells[at.y * CX + at.x] = float4(follows ? lerp(was.rgb, now, cell_follow) : now, 1.0);
 }
 [RootSignature(RS)]
 [numthreads(1, 1, 1)]
@@ -479,6 +500,7 @@ pub(crate) fn after(list: &HostList, role: Role, views: &Views) -> bool {
     words[8] = 0.04f32.to_bits();
     words[9] = history_limit().to_bits();
     words[10] = air().to_bits();
+    words[11] = cell_follow().to_bits();
     let l = &list.list;
     // SAFETY: an open list with the heap of the views set; the title's
     // program has just used both views, so their textures are in the states
