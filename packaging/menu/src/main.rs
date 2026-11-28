@@ -47,6 +47,8 @@ struct Values {
     fullscreen: bool,
     hud: bool,
     ambient: f32,
+    /// How much the scene is sharpened on the way to the screen (0 to 1).
+    sharpen: f32,
     series_x: bool,
     /// Where the card reads the title's memory: 0 copies on the card (the
     /// default), 1 copies in the PC's memory, 2 in place (play.ps1).
@@ -69,10 +71,12 @@ impl Values {
     fn from_args(args: &[(String, String)]) -> Values {
         let get = |key: &str| args.iter().find(|(k, _)| k == key).map(|(_, v)| v.as_str()).unwrap_or("");
         let ambient = get("VICTORY_AMBIENT").parse::<f32>().ok().filter(|a| a.is_finite()).unwrap_or(0.8);
+        let sharpen = get("VICTORY_SHARPEN").parse::<f32>().ok().filter(|a| a.is_finite()).unwrap_or(0.5);
         Values {
             fullscreen: on(get("LEONUESEN_FULLSCREEN")),
             hud: on(get("LEONUESEN_HUD")),
             ambient: (ambient.clamp(0.0, 2.0) * 10.0).round() / 10.0,
+            sharpen: (sharpen.clamp(0.0, 1.0) * 10.0).round() / 10.0,
             series_x: get("LEONUESEN_CONSOLE") == "series-x",
             memory: match get("LEONUESEN_BUFFERS") {
                 "copies" => 1,
@@ -92,6 +96,7 @@ impl Values {
             ("LEONUESEN_FULLSCREEN", flag(self.fullscreen)),
             ("LEONUESEN_HUD", flag(self.hud)),
             ("VICTORY_AMBIENT", format!("{:.1}", self.ambient)),
+            ("VICTORY_SHARPEN", format!("{:.1}", self.sharpen)),
             ("LEONUESEN_CONSOLE", if self.series_x { "series-x" } else { "series-s" }.to_owned()),
             ("LEONUESEN_BUFFERS", MEMORY[self.memory.min(2)].to_owned()),
             ("LEONUESEN_UPSCALER", if self.fsr { "fsr" } else { "game" }.to_owned()),
@@ -264,8 +269,12 @@ fn big_button(text: &str, fill: Color32, ink: Color32, line: Color32) -> egui::B
 /// The picture's settings, in the F1 menu and in the launcher.
 fn picture_rows(ui: &mut egui::Ui, now: &mut Values) {
     ui.label(RichText::new("BILD").size(11.5).strong().color(INK_FAINT));
-    row(ui, "Anzeige", "Fenster bis 1600×900 oder randloses Vollbild", |ui| {
+    row(ui, "Anzeige", "Fenster bis 1600×900 (verkleinert, weicher) · Vollbild = 1:1, am schärfsten", |ui| {
         choice(ui, &mut now.fullscreen, ["Fenster", "Vollbild"]);
+    });
+    ui.separator();
+    row(ui, "Schärfe", "Nachschärfen des Bildes (0 = aus) · wirkt nach einem Neustart", |ui| {
+        ui.add(egui::Slider::new(&mut now.sharpen, 0.0..=1.0).step_by(0.1).fixed_decimals(1).show_value(true));
     });
     ui.separator();
     row(ui, "Dunkle Bereiche", "Stärke der Lichtschätzung (Raytracing ist aus)", |ui| {
@@ -753,8 +762,8 @@ fn main() -> eframe::Result<()> {
             viewport: egui::ViewportBuilder::default()
                 .with_title("Leonuesen – Einstellungen")
                 .with_app_id("leonuesen-menu")
-                .with_inner_size([680.0, 820.0])
-                .with_min_inner_size([640.0, 780.0])
+                .with_inner_size([680.0, 880.0])
+                .with_min_inner_size([640.0, 840.0])
                 .with_always_on_top(),
             centered: true,
             ..Default::default()
