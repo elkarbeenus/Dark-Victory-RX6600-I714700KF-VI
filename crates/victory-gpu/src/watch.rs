@@ -1761,10 +1761,24 @@ struct Guards {
     /// one opens them all. (A write's range can be huge, `fread`'s, so only
     /// these are looked up.)
     aliased: Blocks,
-    /// Blocks opened by a write fault: when, and the asking from which on a
-    /// copy's taking of the block is surely later than the fault
-    /// ([`rest`], [`resting_since`]).
-    opened: std::collections::HashMap<usize, (std::time::Instant, u64), std::hash::BuildHasherDefault<PageHash>>,
+    /// Blocks opened by a write fault: when, the asking from which on a
+    /// copy's taking of the block is surely later than the fault, and
+    /// whether it rests longer ([`rest`], [`faulted_since`], [`rest_hot`]).
+    opened: std::collections::HashMap<usize, Opened, std::hash::BuildHasherDefault<PageHash>>,
+}
+
+/// Of a block a write fault opened ([`Guards::opened`]).
+#[derive(Clone, Copy)]
+struct Opened {
+    at: std::time::Instant,
+    after: u64,
+    hot: bool,
+}
+
+/// How long a block that rests stays open: [`rest`], four times that for a
+/// block the title writes again and again ([`rest_hot`]).
+fn rest_for(rest: std::time::Duration, hot: bool) -> std::time::Duration {
+    if hot && rest_hot() { rest * 4 } else { rest }
 }
 
 impl Guards {
@@ -1772,53 +1786,135 @@ impl Guards {
         self.kernel.iter().chain(&self.changing).any(|&(first, last)| (first..last).contains(&block))
     }
 
-    /// Whether `block` is left open for now: the title has just written it.
+    /// Whether `block` is left open for now: the title has just written it
+    /// (and the takings since its fault found it changing, [`rest_calm`]).
     fn rests(&self, block: usize, rest: std::time::Duration) -> bool {
-        !rest.is_zero() && self.opened.get(&block).is_some_and(|(at, _)| at.elapsed() < rest)
+        !rest.is_zero()
+            && self.opened.get(&block).is_some_and(|o| o.at.elapsed() < rest_for(rest, o.hot))
+            && !calm(block)
     }
 
     /// A write fault opened `block`.
     fn opened(&mut self, block: usize) {
-        const MANY: usize = 1 << 13;
+        const MANY: usize = 1 << 15;
+        let rest = rest();
         if self.opened.len() >= MANY {
-            self.opened.retain(|_, (at, _)| at.elapsed().as_millis() < 50);
+            let kept = rest_for(rest, true).max(std::time::Duration::from_millis(50));
+            self.opened.retain(|_, o| o.at.elapsed() < kept);
             if self.opened.len() >= MANY {
                 self.opened.clear();
             }
         }
         put_count(block).store(0, std::sync::atomic::Ordering::Relaxed);
+        calm_reset(block);
+        let now = std::time::Instant::now();
+        // Written again soon after its last rest ended: it rests longer.
+        let hot = !rest.is_zero()
+            && self.opened.get(&block).is_some_and(|o| {
+                let ended = o.at + rest_for(rest, o.hot);
+                now.saturating_duration_since(ended) < rest
+            });
         // The asking being made may have looked at the block before the
         // fault, and get its number after it: one more is left to it.
         let after = ASKED.load(std::sync::atomic::Ordering::Acquire) + 1;
-        self.opened.insert(block, (std::time::Instant::now(), after));
+        self.opened.insert(block, Opened { at: now, after, hot });
     }
 }
 
-/// Of the 64 KiB blocks `blocks`, each one that rests now ([`rest`]): the
-/// asking after which a copy that took it took it after the write fault
-/// that opened it (see [`Guards::opened`]); `None` for the others. In the
-/// order of `blocks`, under one look at the guards; empty without a rest.
+/// Whether a block the title writes again within a rest of the end of its
+/// last rest rests four times as long (`VICTORY_REST_HOT`, on unless `0`).
+///
+/// test.13's measuring run: 287 write faults and 328 blocks made read-only a
+/// frame, each a change of protection under the guards' lock, which the
+/// title's faulting threads and our refreshes wait for (635 waits, 70 ms a
+/// frame on all threads). A block that rests is compared at every refresh
+/// ([`crate::shadow`]'s rest diff), which costs no lock.
+fn rest_hot() -> bool {
+    crate::toggled!("VICTORY_REST_HOT")
+}
+
+/// Whether a block that rests is made read-only again once two takings in a
+/// row since its fault found nothing changed (`VICTORY_REST_CALM`, on unless
+/// `0`).
+///
+/// test.13's measuring run: 2,740 takings a frame by what differs, 170 MB
+/// compared, for 0.77 MB that had changed. A block the title is done with is
+/// guarded again and costs no compare; one it writes again faults and rests
+/// anew.
+fn rest_calm() -> bool {
+    crate::toggled!("VICTORY_REST_CALM")
+}
+
+/// Takings in a row that found a resting block unchanged before it is
+/// guarded again ([`rest_calm`]).
+const CALM_AFTER: u64 = 2;
+
+/// Of resting blocks, by a few bits of their number: the block and how many
+/// takings in a row found it unchanged (`block << 8 | count`; 0: none).
+/// Written by the refreshes' threads with no lock, read under the guards'.
+static QUIET: [std::sync::atomic::AtomicU64; 1 << 12] = [const { std::sync::atomic::AtomicU64::new(0) }; 1 << 12];
+
+fn quiet_slot(block: usize) -> &'static std::sync::atomic::AtomicU64 {
+    &QUIET[block % QUIET.len()]
+}
+
+/// A copy took resting block `block` by what differs from what it held:
+/// whether anything had `changed` ([`rest_calm`]).
+pub(crate) fn rest_taken(block: usize, changed: bool) {
+    use std::sync::atomic::Ordering::Relaxed;
+    if !rest_calm() {
+        return;
+    }
+    let tag = (block as u64) << 8;
+    let _ = quiet_slot(block).fetch_update(Relaxed, Relaxed, |v| {
+        Some(match (changed, v >> 8 == block as u64) {
+            (true, _) => tag,
+            (false, true) => tag | ((v & 0xff) + 1).min(0xff),
+            (false, false) => tag | 1,
+        })
+    });
+}
+
+/// Whether takings found `block` unchanged often enough to guard it again.
+fn calm(block: usize) -> bool {
+    let v = quiet_slot(block).load(std::sync::atomic::Ordering::Relaxed);
+    rest_calm() && v >> 8 == block as u64 && v & 0xff >= CALM_AFTER
+}
+
+/// A new fault: the block's count starts again.
+fn calm_reset(block: usize) {
+    use std::sync::atomic::Ordering::Relaxed;
+    let slot = quiet_slot(block);
+    let v = slot.load(Relaxed);
+    if v >> 8 == block as u64 {
+        let _ = slot.compare_exchange(v, 0, Relaxed, Relaxed);
+    }
+}
+
+/// Of the 64 KiB blocks `blocks`, each one a write fault opened and that is
+/// still known (it rests, or rested lately): the asking after which a copy
+/// that took it took it after that fault (see [`Guards::opened`]); `None`
+/// for the others. In the order of `blocks`, under one look at the guards;
+/// empty without a rest.
 ///
 /// A block that rests is told as written at every asking, written or not:
 /// with `VICTORY_GUARD_REST=50000` (the line's profile) some 50 ms, a dozen
 /// refreshes of the 174 MB heap, each of which copied the block whole and
 /// sent it up (test.12: 152 MB a frame up of that copy, of some 430 blocks
-/// made read-only a frame). A copy that took the block after its fault holds
-/// every byte the title wrote before that taking; what the title wrote since
-/// is what differs from it ([`crate::shadow`]'s rest diff).
-pub(crate) fn resting_since(blocks: &[usize]) -> Vec<Option<u64>> {
-    let rest = rest();
-    if rest.is_zero() || blocks.is_empty() {
+/// made read-only a frame), and once more when its rest ended and it was
+/// guarded again (test.13: 1,041 pages a frame taken whole so). A copy that
+/// took the block after its fault holds every byte the title wrote before
+/// that taking; what the title wrote since is what differs from it
+/// ([`crate::shadow`]'s rest diff). A later fault makes a new entry.
+pub(crate) fn faulted_since(blocks: &[usize]) -> Vec<Option<u64>> {
+    if rest().is_zero() || blocks.is_empty() {
         return Vec::new();
     }
     inspect_guards(|g| {
         if g.opened.is_empty() {
             return vec![None; blocks.len()];
         }
-        blocks
-            .iter()
-            .map(|block| g.opened.get(block).filter(|(at, _)| at.elapsed() < rest).map(|&(_, after)| after))
-            .collect()
+        blocks.iter().map(|block| g.opened.get(block).map(|o| o.after)).collect()
     })
 }
 

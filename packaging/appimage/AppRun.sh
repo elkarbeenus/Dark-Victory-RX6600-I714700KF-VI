@@ -336,7 +336,11 @@ RUN_PROTON=""
 # The settings the F1 menu changes (menu.conf). One the environment set at
 # the start wins until the menu restarts the game.
 MENU_CONF="$CONFIG_DIR/menu.conf"
-MENU_KEYS=(LEONUESEN_FULLSCREEN LEONUESEN_HUD LEONUESEN_CONSOLE LEONUESEN_FRAMEGEN VICTORY_AMBIENT LEONUESEN_BUFFERS LEONUESEN_UPSCALER LEONUESEN_UPLOAD VICTORY_SHARPEN)
+MENU_KEYS=(LEONUESEN_FULLSCREEN LEONUESEN_HUD LEONUESEN_CONSOLE LEONUESEN_FRAMEGEN VICTORY_AMBIENT LEONUESEN_BUFFERS LEONUESEN_UPSCALER LEONUESEN_UPLOAD VICTORY_SHARPEN VICTORY_AMBIENT_REFLECT)
+# Of those, the ones the running game takes from live.conf (the layer looks
+# at VICTORY_LIVE_FILE twice a second): no restart for them.
+LIVE_KEYS=(VICTORY_AMBIENT VICTORY_SHARPEN VICTORY_AMBIENT_REFLECT)
+LIVE_CONF="$CONFIG_DIR/live.conf"
 MENU_FROM_ENV=" "
 for _k in "${MENU_KEYS[@]}"; do [[ -n "${!_k:-}" ]] && MENU_FROM_ENV+="$_k "; done
 unset _k
@@ -1043,6 +1047,16 @@ run_title() {
 		EXE="$DIAG_EXE"
 		export VICTORY_PASS_TIMING="${VICTORY_PASS_TIMING:-1}"
 		log "diagnostics build: the card's time per kind of pass once a second (VICTORY_PASS_TIMING=1); slower than the release build"
+		# This build's open questions, measured in the same run: every 30 s the
+		# next combination of the switches named, each phase's frame times in
+		# the log ("A/B phase"); VICTORY_AB=0 measures without.
+		local ab="${VICTORY_AB:-30,VICTORY_REST_CALM,VICTORY_REST_HOT}"
+		if [[ "$ab" != 0 ]]; then
+			export VICTORY_AB="$ab"
+			log "measuring run with A/B phases: VICTORY_AB=$VICTORY_AB"
+		else
+			unset VICTORY_AB
+		fi
 	fi
 	if [[ "${1:-}" == capture ]]; then
 		[[ -f "$DIAG_EXE" ]] || die "Diese Version enthält keinen Diagnose-Build / no diagnostics build in this AppImage"
@@ -1074,6 +1088,7 @@ run_title() {
 		log "memory: ${mem} GiB RAM + ${swap} GiB swap"
 	fi
 	dark_profile "$console"
+	live_write
 	menu_watch_start
 	gpu_monitor_start
 	victory run "$(winpath "$TITLE_EXE")" --execute --console "$console"
@@ -1120,6 +1135,41 @@ menu_set() { # key value
 		done
 	} >"$MENU_CONF.part" && mv "$MENU_CONF.part" "$MENU_CONF"
 	log "menu: $key=${value:-(default)}"
+	live_set "$key" "$value"
+}
+
+# live.conf as this start has the live keys (the menus change them while
+# the game runs, menu_set): the layer reads it through VICTORY_LIVE_FILE.
+live_write() {
+	local k
+	mkdir -p "$CONFIG_DIR"
+	{
+		echo "# Leonuesen: settings the running game takes at once"
+		for k in "${LIVE_KEYS[@]}"; do
+			[[ -n "${!k:-}" ]] && echo "$k=${!k}"
+		done
+	} >"$LIVE_CONF.part" && mv -f "$LIVE_CONF.part" "$LIVE_CONF"
+	export VICTORY_LIVE_FILE
+	VICTORY_LIVE_FILE="$(winpath "$LIVE_CONF")"
+	log "live settings for the running game: $(grep -v '^#' "$LIVE_CONF" | tr '\n' ' ')(VICTORY_LIVE_FILE)"
+}
+
+# A live key changed in a menu: into live.conf at once.
+live_set() { # key value
+	local key="$1" value="$2" k line
+	[[ " ${LIVE_KEYS[*]} " == *" $key "* && -f "$LIVE_CONF" ]] || return 0
+	{
+		echo "# Leonuesen: settings the running game takes at once"
+		for k in "${LIVE_KEYS[@]}"; do
+			if [[ "$k" == "$key" ]]; then
+				[[ -n "$value" ]] && echo "$k=$value"
+			else
+				line="$(grep -E "^$k=" "$LIVE_CONF" 2>/dev/null | tail -n 1)"
+				[[ -n "$line" ]] && echo "$line"
+			fi
+		done
+	} >"$LIVE_CONF.part" && mv -f "$LIVE_CONF.part" "$LIVE_CONF"
+	log "live: $key=${value:-(default)} for the running game"
 }
 
 # menu.conf into the environment (before a start); a value of 0 or nothing

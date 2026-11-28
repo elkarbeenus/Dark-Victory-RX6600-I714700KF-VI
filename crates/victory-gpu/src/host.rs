@@ -8539,10 +8539,12 @@ fn split_line(frames: f64) {
     );
     let r: Vec<f64> = crate::shadow::rest_diff_stats().iter().map(|&n| n as f64 / frames).collect();
     tracing::info!(
-        "blocks that rest after a write fault, taken by copies in the card's memory per frame (VICTORY_REST_DIFF): {:.0} pages of \
-         64 KiB by what differs ({:.1} MB compared, {:.2} MB of it to go up in {:.0} runs), {:.0} whole as the first taking after \
-         their fault; {:.0} other pages taken again whole",
+        "blocks a write fault opened, taken by copies in the card's memory per frame (VICTORY_REST_DIFF): {:.0} pages of \
+         64 KiB by what differs ({:.0} of them with nothing changed; {:.1} MB compared, {:.2} MB of it to go up in {:.0} runs), \
+         {:.0} whole as the first taking after their fault; {:.0} other pages taken again whole (VICTORY_REST_CALM: guarded again \
+         after two unchanged takings; VICTORY_REST_HOT: blocks written again soon rest four times as long)",
         r[3],
+        r[6],
         r[0] / 1048576.0,
         r[1] / 1048576.0,
         r[2],

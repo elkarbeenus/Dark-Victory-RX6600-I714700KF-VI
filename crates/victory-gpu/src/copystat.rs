@@ -1037,6 +1037,65 @@ fn submitter(all: &mut Vec<(u32, Submitter)>, id: u32) -> &mut Submitter {
     &mut all[at].1
 }
 
+/// The kinds of list calls the account by kind keeps ([`recorded_as`]), and
+/// for each the calls and nanoseconds since the last line.
+static KINDS: Mutex<Vec<&'static str>> = Mutex::new(Vec::new());
+static KIND_COUNTS: [AtomicU64; 2 * KIND_MOST] = [const { AtomicU64::new(0) }; 2 * KIND_MOST];
+const KIND_MOST: usize = 48;
+
+/// [`recorded`], and counted for `kind`.
+pub(crate) fn recorded_as(kind: &'static str, started: std::time::Instant) {
+    let ns = started.elapsed().as_nanos() as u64;
+    thread_local! {
+        /// The kinds' places, as this thread last found them.
+        static PLACES: std::cell::RefCell<Vec<(&'static str, usize)>> = const { std::cell::RefCell::new(Vec::new()) };
+    }
+    let place = PLACES.with_borrow_mut(|places| {
+        if let Some(&(_, at)) = places.iter().find(|(k, _)| *k == kind) {
+            return Some(at);
+        }
+        let mut kinds = KINDS.lock().unwrap_or_else(|e| e.into_inner());
+        let at = match kinds.iter().position(|k| *k == kind) {
+            Some(at) => at,
+            None if kinds.len() < KIND_MOST => {
+                kinds.push(kind);
+                kinds.len() - 1
+            }
+            None => return None,
+        };
+        places.push((kind, at));
+        Some(at)
+    });
+    if let Some(at) = place {
+        KIND_COUNTS[2 * at].fetch_add(1, Relaxed);
+        KIND_COUNTS[2 * at + 1].fetch_add(ns, Relaxed);
+    }
+    recorded(started);
+}
+
+/// The account of list calls by kind over `frames` frames, the costliest
+/// first, and the counts started again.
+fn kinds_line(frames: f64) {
+    let kinds = KINDS.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let mut all: Vec<(&str, f64, f64)> = kinds
+        .iter()
+        .enumerate()
+        .map(|(at, kind)| {
+            let calls = KIND_COUNTS[2 * at].swap(0, Relaxed) as f64 / frames.max(1.0);
+            let ms = KIND_COUNTS[2 * at + 1].swap(0, Relaxed) as f64 / 1e6 / frames.max(1.0);
+            (*kind, calls, ms)
+        })
+        .filter(|k| k.1 > 0.0)
+        .collect();
+    all.sort_by(|a, b| b.2.total_cmp(&a.2));
+    let text: Vec<String> = all
+        .iter()
+        .take(14)
+        .map(|(kind, calls, ms)| format!("{kind} {calls:.0}x {ms:.1} ms ({:.1} us each)", ms * 1000.0 / calls.max(1.0)))
+        .collect();
+    tracing::info!("list calls by kind per frame, all recording threads, the costliest first: {}", text.join(", "));
+}
+
 /// A list call on this thread that began at `started` has returned.
 pub(crate) fn recorded(started: std::time::Instant) {
     let took = started.elapsed();
@@ -1222,6 +1281,7 @@ pub(crate) fn log(frames: f64) {
         c[C::ReadOnlyUavs as usize],
         mb(c[C::ReadOnlyUavBytes as usize]),
     );
+    kinds_line(frames);
     let [together, written, mapped] =
         [0, 1, 2].map(|n| crate::watch::ALIASES[n].load(std::sync::atomic::Ordering::Relaxed));
     tracing::info!(

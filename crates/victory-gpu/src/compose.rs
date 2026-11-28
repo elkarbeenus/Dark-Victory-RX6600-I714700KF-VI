@@ -3,10 +3,11 @@
 //! Compositor adapted from codec-d/cool_fox (GPL-3.0-or-later).
 //!
 //! The scene is sharpened on the way (`VICTORY_SHARPEN=<0..1>`, 0 unless
-//! given): a contrast-adaptive sharpening after AMD FidelityFX CAS (MIT),
-//! written anew here, over the scene's own texels; the interface over it is
-//! left as it is. The Series S profile's scene is upscaled by the title, and
-//! a window smaller than the picture scales it down again: soft.
+//! given; the menus change it while the title runs, [`crate::live`]): a
+//! contrast-adaptive sharpening after AMD FidelityFX CAS (MIT), written anew
+//! here, over the scene's own texels; the interface over it is left as it
+//! is. The Series S profile's scene is upscaled by the title, and a window
+//! smaller than the picture scales it down again: soft.
 
 use windows::Win32::Graphics::Direct3D::Fxc::D3DCompile;
 use windows::Win32::Graphics::Direct3D::ID3DBlob;
@@ -17,7 +18,7 @@ use windows::core::{PCSTR, s};
 use crate::host::Host;
 
 const SOURCE: &str = r#"
-#define RS "DescriptorTable(SRV(t0, numDescriptors=2), visibility=SHADER_VISIBILITY_PIXEL), StaticSampler(s0, filter=FILTER_MIN_MAG_MIP_LINEAR, addressU=TEXTURE_ADDRESS_CLAMP, addressV=TEXTURE_ADDRESS_CLAMP)"
+#define RS "DescriptorTable(SRV(t0, numDescriptors=2), visibility=SHADER_VISIBILITY_PIXEL), RootConstants(num32BitConstants=1, b0, visibility=SHADER_VISIBILITY_PIXEL), StaticSampler(s0, filter=FILTER_MIN_MAG_MIP_LINEAR, addressU=TEXTURE_ADDRESS_CLAMP, addressV=TEXTURE_ADDRESS_CLAMP)"
 Texture2D<float4> scene : register(t0);
 Texture2D<float4> over : register(t1);
 SamplerState smooth_ : register(s0);
@@ -29,13 +30,13 @@ V vs(uint id : SV_VertexID) {
     v.at = float4(v.uv * float2(2, -2) + float2(-1, 1), 0, 1);
     return v;
 }
-static const float SHARP = SHARP_VALUE;
-// The scene at `uv`, sharpened by SHARP: each of the four neighbours a texel
+cbuffer Look : register(b0) { float sharp; };
+// The scene at `uv`, sharpened by `sharp`: each of the four neighbours a texel
 // away is weighed against the middle, less where they span much of the range
 // already (after AMD FidelityFX CAS).
 float3 scene_at(float2 uv) {
     float3 c = scene.SampleLevel(smooth_, uv, 0).rgb;
-    if (SHARP <= 0.0) return c;
+    if (sharp <= 0.0) return c;
     uint width, height;
     scene.GetDimensions(width, height);
     float2 t = 1.0 / float2(max(width, 1u), max(height, 1u));
@@ -46,7 +47,7 @@ float3 scene_at(float2 uv) {
     float3 lo = min(c, min(min(n, s), min(e, w)));
     float3 hi = max(c, max(max(n, s), max(e, w)));
     float3 amp = sqrt(saturate(min(lo, 1.0 - hi) / max(hi, 1.0 / 1024.0)));
-    float3 weight = amp * (-1.0 / lerp(8.0, 5.0, saturate(SHARP)));
+    float3 weight = amp * (-1.0 / lerp(8.0, 5.0, saturate(sharp)));
     return saturate((c + (n + s + e + w) * weight) / (1.0 + 4.0 * weight));
 }
 [RootSignature(RS)]
@@ -72,10 +73,11 @@ unsafe impl Send for Composer {}
 // SAFETY: as above.
 unsafe impl Sync for Composer {}
 
-/// How much the scene is sharpened (`VICTORY_SHARPEN`, 0 to 1; 0 unless given).
+/// How much the scene is sharpened (`VICTORY_SHARPEN`, 0 to 1; 0 unless
+/// given; [`crate::live`] while the title runs).
 pub(crate) fn sharpness() -> f32 {
-    static SHARP: std::sync::OnceLock<f32> = std::sync::OnceLock::new();
-    *SHARP.get_or_init(|| {
+    static START: std::sync::OnceLock<f32> = std::sync::OnceLock::new();
+    let start = *START.get_or_init(|| {
         let sharp = std::env::var("VICTORY_SHARPEN")
             .ok()
             .and_then(|v| v.trim().replace(',', ".").parse::<f32>().ok())
@@ -83,18 +85,13 @@ pub(crate) fn sharpness() -> f32 {
             .map_or(0.0, |v| v.clamp(0.0, 1.0));
         tracing::info!(sharp, "the scene is sharpened on the way to the screen (VICTORY_SHARPEN, 0: not)");
         sharp
-    })
-}
-
-/// [`SOURCE`] with its sharpness.
-fn source() -> &'static str {
-    static TEXT: std::sync::OnceLock<String> = std::sync::OnceLock::new();
-    TEXT.get_or_init(|| SOURCE.replace("SHARP_VALUE", &format!("{:.3}", sharpness())))
+    });
+    crate::live::value("VICTORY_SHARPEN").map_or(start, |v| v.clamp(0.0, 1.0))
 }
 
 fn compile(entry: PCSTR, target: PCSTR) -> windows::core::Result<ID3DBlob> {
     let mut code: Option<ID3DBlob> = None;
-    let source = source();
+    let source = SOURCE;
     // SAFETY: the source and names live through the call; the out pointer is
     // ours.
     unsafe {
@@ -228,6 +225,7 @@ impl Composer {
             list.SetGraphicsRootSignature(&self.root);
             list.SetPipelineState(&self.pso);
             list.SetGraphicsRootDescriptorTable(0, gpu);
+            list.SetGraphicsRoot32BitConstant(1, sharpness().to_bits(), 0);
             list.IASetPrimitiveTopology(
                 windows::Win32::Graphics::Direct3D::D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST,
             );

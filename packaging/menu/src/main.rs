@@ -49,6 +49,8 @@ struct Values {
     ambient: f32,
     /// How much the scene is sharpened on the way to the screen (0 to 1).
     sharpen: f32,
+    /// How much of the light around reflections may hold (0: the game's).
+    reflect: f32,
     series_x: bool,
     /// Where the card reads the title's memory: 0 copies on the card (the
     /// default), 1 copies in the PC's memory, 2 in place (play.ps1).
@@ -68,15 +70,24 @@ fn on(value: &str) -> bool {
 }
 
 impl Values {
+    /// Whether something changed that only a new start of the game takes
+    /// (the picture's sliders take effect while it runs).
+    fn needs_restart(&self, before: &Values) -> bool {
+        let live = |v: &Values| Values { ambient: 0.0, sharpen: 0.0, reflect: 0.0, ..v.clone() };
+        live(self) != live(before)
+    }
+
     fn from_args(args: &[(String, String)]) -> Values {
         let get = |key: &str| args.iter().find(|(k, _)| k == key).map(|(_, v)| v.as_str()).unwrap_or("");
         let ambient = get("VICTORY_AMBIENT").parse::<f32>().ok().filter(|a| a.is_finite()).unwrap_or(0.8);
         let sharpen = get("VICTORY_SHARPEN").parse::<f32>().ok().filter(|a| a.is_finite()).unwrap_or(0.5);
+        let reflect = get("VICTORY_AMBIENT_REFLECT").parse::<f32>().ok().filter(|a| a.is_finite()).unwrap_or(0.5);
         Values {
             fullscreen: on(get("LEONUESEN_FULLSCREEN")),
             hud: on(get("LEONUESEN_HUD")),
             ambient: (ambient.clamp(0.0, 2.0) * 10.0).round() / 10.0,
             sharpen: (sharpen.clamp(0.0, 1.0) * 10.0).round() / 10.0,
+            reflect: (reflect.clamp(0.0, 1.5) * 10.0).round() / 10.0,
             series_x: get("LEONUESEN_CONSOLE") == "series-x",
             memory: match get("LEONUESEN_BUFFERS") {
                 "copies" => 1,
@@ -97,6 +108,7 @@ impl Values {
             ("LEONUESEN_HUD", flag(self.hud)),
             ("VICTORY_AMBIENT", format!("{:.1}", self.ambient)),
             ("VICTORY_SHARPEN", format!("{:.1}", self.sharpen)),
+            ("VICTORY_AMBIENT_REFLECT", format!("{:.1}", self.reflect)),
             ("LEONUESEN_CONSOLE", if self.series_x { "series-x" } else { "series-s" }.to_owned()),
             ("LEONUESEN_BUFFERS", MEMORY[self.memory.min(2)].to_owned()),
             ("LEONUESEN_UPSCALER", if self.fsr { "fsr" } else { "game" }.to_owned()),
@@ -119,6 +131,7 @@ struct Menu {
     version: String,
     outcome: Rc<RefCell<Outcome>>,
     closing: bool,
+    tab: usize,
 }
 
 impl Menu {
@@ -268,22 +281,47 @@ fn big_button(text: &str, fill: Color32, ink: Color32, line: Color32) -> egui::B
 
 /// The picture's settings, in the F1 menu and in the launcher.
 fn picture_rows(ui: &mut egui::Ui, now: &mut Values) {
-    ui.label(RichText::new("BILD").size(11.5).strong().color(INK_FAINT));
+    ui.label(RichText::new("GRAFIK").size(11.5).strong().color(INK_FAINT));
     row(ui, "Anzeige", "Fenster bis 1600×900 (verkleinert, weicher) · Vollbild = 1:1, am schärfsten", |ui| {
         choice(ui, &mut now.fullscreen, ["Fenster", "Vollbild"]);
     });
     ui.separator();
-    row(ui, "Schärfe", "Nachschärfen des Bildes (0 = aus) · wirkt nach einem Neustart", |ui| {
+    row(ui, "Schärfe", "Nachschärfen des Bildes, 0 = aus · wirkt sofort", |ui| {
         ui.add(egui::Slider::new(&mut now.sharpen, 0.0..=1.0).step_by(0.1).fixed_decimals(1).show_value(true));
     });
     ui.separator();
-    row(ui, "Dunkle Bereiche", "Stärke der Lichtschätzung (Raytracing ist aus)", |ui| {
+    row(ui, "Dunkle Bereiche", "Stärke der Lichtschätzung (Raytracing ist aus) · wirkt sofort", |ui| {
         ui.add(egui::Slider::new(&mut now.ambient, 0.2..=1.4).step_by(0.1).fixed_decimals(1).show_value(true));
+    });
+    ui.separator();
+    row(ui, "Spiegelungen", "Glanz auf Augen, Böden, Glas · weniger = matter, 0 = wie das Spiel · wirkt sofort", |ui| {
+        ui.add(egui::Slider::new(&mut now.reflect, 0.0..=1.5).step_by(0.1).fixed_decimals(1).show_value(true));
     });
     ui.separator();
     row(ui, "FPS-Anzeige", "MangoHud-Overlay oben links, falls installiert", |ui| {
         switch(ui, &mut now.hud);
     });
+}
+
+/// Tabs side by side over the window's width; `tab` is the one shown.
+fn tabs(ui: &mut egui::Ui, tab: &mut usize, labels: &[&str]) {
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 6.0;
+        let width = (ui.available_width() - 6.0 * (labels.len() as f32 - 1.0)) / labels.len() as f32;
+        for (index, label) in labels.iter().enumerate() {
+            let on = *tab == index;
+            let text = RichText::new(*label).size(15.0).strong().color(if on { INK } else { INK_SOFT });
+            let button = egui::Button::new(text)
+                .fill(if on { BRAND } else { RAISED })
+                .stroke(Stroke::new(1.0, if on { BRAND_HOVER } else { LINE }))
+                .rounding(Rounding::same(10.0))
+                .min_size(egui::vec2(width, 38.0));
+            if ui.add(button).clicked() {
+                *tab = index;
+            }
+        }
+    });
+    ui.add_space(4.0);
 }
 
 /// The settings of speed, in the F1 menu and in the launcher.
@@ -352,8 +390,11 @@ impl eframe::App for Menu {
                 ui.add_space(6.0);
 
                 let mut measure = false;
+                tabs(ui, &mut self.tab, &["Grafik", "Leistung"]);
                 let now = &mut self.now;
-                card(ui, |ui| picture_rows(ui, now));
+                if self.tab == 0 {
+                    card(ui, |ui| picture_rows(ui, now));
+                } else {
                 card(ui, |ui| {
                     performance_rows(ui, now);
                     ui.separator();
@@ -368,12 +409,13 @@ impl eframe::App for Menu {
                         }
                     });
                 });
+                }
                 if measure {
                     self.finish(ctx, "measure");
                 }
 
                 ui.add_space(4.0);
-                let changed = self.now != self.before;
+                let changed = self.now.needs_restart(&self.before);
                 if changed {
                     egui::Frame::none()
                         .fill(Color32::from_rgba_unmultiplied(0xE2, 0xB8, 0x6B, 0x1F))
@@ -388,9 +430,17 @@ impl eframe::App for Menu {
                                     .color(WARN),
                             );
                         });
+                } else if self.now != self.before {
+                    ui.label(
+                        RichText::new("Schärfe, dunkle Bereiche und Spiegelungen wirken sofort, wenn du zurück im Spiel bist.")
+                            .size(13.0)
+                            .color(GO),
+                    );
                 } else {
                     ui.label(
-                        RichText::new("Alle Einstellungen wirken nach einem Neustart des Spiels.").size(13.0).color(INK_FAINT),
+                        RichText::new("Grafik-Regler wirken sofort, die übrigen Einstellungen nach „Neu starten“.")
+                            .size(13.0)
+                            .color(INK_FAINT),
                     );
                 }
 
@@ -426,6 +476,7 @@ struct Launcher {
     diag: bool,
     outcome: Rc<RefCell<Outcome>>,
     closing: bool,
+    tab: usize,
 }
 
 impl Launcher {
@@ -527,43 +578,61 @@ impl eframe::App for Launcher {
                         });
                     ui.add_space(4.0);
                 }
-                egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-                    card(ui, |ui| {
-                        ui.label(RichText::new("SPIEL").size(11.5).strong().color(INK_FAINT));
-                        let folder = if ready { self.game_dir.as_str() } else { "noch nicht gewählt" };
-                        row(ui, "Spielordner", folder, |ui| {
-                            let text = if ready { "Ändern …" } else { "Wählen …" };
-                            if ui.add(small_button(text)).clicked() {
-                                action = Some("folder");
+                tabs(ui, &mut self.tab, &["Start", "Grafik", "Leistung"]);
+                egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| match self.tab {
+                    0 => {
+                        card(ui, |ui| {
+                            ui.label(RichText::new("SPIEL").size(11.5).strong().color(INK_FAINT));
+                            let folder = if ready { self.game_dir.as_str() } else { "noch nicht gewählt" };
+                            row(ui, "Spielordner", folder, |ui| {
+                                let text = if ready { "Ändern …" } else { "Wählen …" };
+                                if ui.add(small_button(text)).clicked() {
+                                    action = Some("folder");
+                                }
+                            });
+                            if !self.title_exe.is_empty() {
+                                ui.separator();
+                                row(ui, "Programm", file_name(&self.title_exe), |_| {});
                             }
-                        });
-                        if !self.title_exe.is_empty() {
                             ui.separator();
-                            row(ui, "Programm", file_name(&self.title_exe), |_| {});
-                        }
-                        ui.separator();
-                        let (state, color) = if self.shaders_current {
-                            ("aktuell", GO)
-                        } else {
-                            ("wird vor dem Start übersetzt", WARN)
-                        };
-                        row(
-                            ui,
-                            "Shader-Cache",
-                            "einmalig nach einem Update oder neuen Spieldateien, das dauert einige Minuten",
-                            |ui| {
-                                ui.label(RichText::new(state).size(13.5).color(color));
-                            },
-                        );
-                    });
-                    let now = &mut self.now;
-                    card(ui, |ui| picture_rows(ui, now));
-                    card(ui, |ui| performance_rows(ui, now));
-                    ui.label(
-                        RichText::new("Die Einstellungen gelten für den nächsten Start und stehen im Spiel auch im F1-Menü.")
+                            let (state, color) = if self.shaders_current {
+                                ("aktuell", GO)
+                            } else {
+                                ("wird vor dem Start übersetzt", WARN)
+                            };
+                            row(
+                                ui,
+                                "Shader-Cache",
+                                "einmalig nach einem Update oder neuen Spieldateien, das dauert einige Minuten",
+                                |ui| {
+                                    ui.label(RichText::new(state).size(13.5).color(color));
+                                },
+                            );
+                        });
+                        ui.label(
+                            RichText::new(
+                                "Grafik und Leistung stellst du in den Reitern oben ein; im Spiel öffnet F1 dieselben Regler.",
+                            )
                             .size(12.5)
                             .color(INK_FAINT),
-                    );
+                        );
+                    }
+                    1 => {
+                        card(ui, |ui| picture_rows(ui, &mut self.now));
+                        ui.label(
+                            RichText::new("Weitere Grafik-Regler, mit denen du Effekte für mehr fps verringern kannst, kommen hier dazu.")
+                                .size(12.5)
+                                .color(INK_FAINT),
+                        );
+                    }
+                    _ => {
+                        card(ui, |ui| performance_rows(ui, &mut self.now));
+                        ui.label(
+                            RichText::new("Diese Einstellungen gelten ab dem nächsten Start; im Spiel stehen sie auch im F1-Menü.")
+                                .size(12.5)
+                                .color(INK_FAINT),
+                        );
+                    }
                 });
                 if let Some(action) = action {
                     self.finish(ctx, action);
@@ -731,7 +800,7 @@ fn main() -> eframe::Result<()> {
             viewport: egui::ViewportBuilder::default()
                 .with_title("Leonuesen – Start")
                 .with_app_id("leonuesen-menu")
-                .with_inner_size([700.0, 900.0])
+                .with_inner_size([700.0, 760.0])
                 .with_min_inner_size([640.0, 600.0]),
             centered: true,
             ..Default::default()
@@ -754,6 +823,7 @@ fn main() -> eframe::Result<()> {
                     diag,
                     outcome: shared,
                     closing: false,
+                    tab: 0,
                 }))
             }),
         )?;
@@ -762,8 +832,8 @@ fn main() -> eframe::Result<()> {
             viewport: egui::ViewportBuilder::default()
                 .with_title("Leonuesen – Einstellungen")
                 .with_app_id("leonuesen-menu")
-                .with_inner_size([680.0, 880.0])
-                .with_min_inner_size([640.0, 840.0])
+                .with_inner_size([680.0, 760.0])
+                .with_min_inner_size([640.0, 720.0])
                 .with_always_on_top(),
             centered: true,
             ..Default::default()
@@ -779,6 +849,7 @@ fn main() -> eframe::Result<()> {
                     version,
                     outcome: shared,
                     closing: false,
+                    tab: 0,
                 }))
             }),
         )?;

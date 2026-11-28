@@ -2386,9 +2386,10 @@ pub(crate) fn send_stats() -> [u64; 4] {
     [0, 1, 2, 3].map(|i| SEND[i].swap(0, Ordering::Relaxed))
 }
 
-/// Whether a copy in the card's memory takes a block that rests after a
-/// write fault, and that it took since that fault, by the dwords that differ
-/// from what it holds (`VICTORY_REST_DIFF`, on unless `0`).
+/// Whether a copy in the card's memory takes a block that a write fault
+/// opened, and that it took since that fault, by the dwords that differ from
+/// what it holds (`VICTORY_REST_DIFF`, on unless `0`): while the block rests,
+/// and once more when it is guarded again at its rest's end.
 ///
 /// A block the title opens by a write rests open ([`crate::watch`]'s
 /// `VICTORY_GUARD_REST`, 50 ms in the line's profile) and is told as written
@@ -2412,14 +2413,15 @@ fn rest_diff() -> bool {
 
 /// Since the last frame-rate line, of the rest diff ([`rest_diff`]): bytes
 /// compared, bytes to go up, the runs they are, 64 KiB pages taken that way,
-/// resting pages taken whole (the first taking after their fault), and the
-/// other pages taken again whole.
-static REST_DIFF: [AtomicU64; 6] = [const { AtomicU64::new(0) }; 6];
+/// pages taken whole as the first taking after their fault, the other pages
+/// taken again whole, and the pages taken by what differs that had nothing
+/// changed.
+static REST_DIFF: [AtomicU64; 7] = [const { AtomicU64::new(0) }; 7];
 
 /// [`REST_DIFF`], taken.
 #[cfg(feature = "diagnostics")]
-pub(crate) fn rest_diff_stats() -> [u64; 6] {
-    [0, 1, 2, 3, 4, 5].map(|i| REST_DIFF[i].swap(0, Ordering::Relaxed))
+pub(crate) fn rest_diff_stats() -> [u64; 7] {
+    [0, 1, 2, 3, 4, 5, 6].map(|i| REST_DIFF[i].swap(0, Ordering::Relaxed))
 }
 
 /// How a run of a refresh is taken into the copy.
@@ -4668,7 +4670,7 @@ impl Shadow {
         }
         // (A page is a block of the guards': both 64 KiB.)
         let blocks: Vec<usize> = pages.iter().map(|&(page, _)| page).collect();
-        let since = crate::watch::resting_since(&blocks);
+        let since = crate::watch::faulted_since(&blocks);
         if since.is_empty() {
             return plain(runs);
         }
@@ -4719,6 +4721,10 @@ impl Shadow {
                 let held = unsafe { std::slice::from_raw_parts_mut(self.data.add(at - start), n) };
                 runs.clear();
                 word_runs(at, title, held, runs);
+                crate::watch::rest_taken(at / PAGE, !runs.is_empty());
+                if runs.is_empty() {
+                    REST_DIFF[6].fetch_add(1, Ordering::Relaxed);
+                }
                 if let (Some(&(lo, _)), Some(&(last, last_len))) = (runs.first(), runs.last()) {
                     for &(a, len) in runs.iter() {
                         held[a..a + len].copy_from_slice(&title[a..a + len]);
