@@ -26,6 +26,8 @@ mod console_insn;
 #[cfg(windows)]
 pub mod descriptor_sites;
 mod crash;
+#[cfg(windows)]
+mod pool_asserts;
 pub mod prepare;
 pub(crate) mod publish;
 pub mod resolve;

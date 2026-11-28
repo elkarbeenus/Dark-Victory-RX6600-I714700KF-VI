@@ -4,6 +4,9 @@
 //! `VICTORY_LOG=victory_loader=trace,info`. Debug and trace output exist
 //! only in builds with the `diagnostics` feature; a plain release build
 //! logs info and above whatever the filter asks for.
+//!
+//! `VICTORY_LOG_FILE=<path>` also writes every line to that file, for hosts
+//! where stderr does not reach anyone (a program started through Proton).
 
 use tracing_subscriber::EnvFilter;
 use tracing_subscriber::filter::LevelFilter;
@@ -23,6 +26,21 @@ pub fn init(default_level: &str) {
         .ok()
         .and_then(|v| EnvFilter::try_new(v).ok())
         .unwrap_or_else(|| EnvFilter::new(default_level));
+    let file = std::env::var_os("VICTORY_LOG_FILE")
+        .filter(|p| !p.is_empty())
+        .and_then(|p| {
+            std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(p)
+                .ok()
+        })
+        .map(|f| {
+            tracing_subscriber::fmt::layer()
+                .with_target(true)
+                .with_ansi(false)
+                .with_writer(std::sync::Mutex::new(f))
+        });
     let _ = tracing_subscriber::registry()
         .with(CAP)
         .with(filter)
@@ -31,5 +49,6 @@ pub fn init(default_level: &str) {
                 .with_target(true)
                 .with_writer(std::io::stderr),
         )
+        .with(file)
         .try_init();
 }
