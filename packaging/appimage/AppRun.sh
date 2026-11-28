@@ -9,7 +9,8 @@
 #   3. asks once for the game folder and the title's executable,
 #   4. builds the shader cache and the compute pipelines ahead of time after
 #      an update or when the game files changed,
-#   5. starts the title.
+#   5. starts the title; F1 in its window opens the settings menu (kdialog
+#      or zenity) over the running game, with restart and quit.
 #
 # Commands: (none) | --setup | --prebuild | --run | --capture | --diag |
 #           --update | --report | --log | --version | --help
@@ -308,6 +309,14 @@ RUN_PROTON=""
 # shellcheck disable=SC1090
 [[ -f "$CONF" ]] && . "$CONF"
 [[ -n "${LEONUESEN_PROTON:-}" ]] && PROTON="$LEONUESEN_PROTON"
+
+# The settings the F1 menu changes (menu.conf). One the environment set at
+# the start wins until the menu restarts the game.
+MENU_CONF="$CONFIG_DIR/menu.conf"
+MENU_KEYS=(LEONUESEN_FULLSCREEN LEONUESEN_HUD LEONUESEN_CONSOLE LEONUESEN_FRAMEGEN VICTORY_AMBIENT)
+MENU_FROM_ENV=" "
+for _k in "${MENU_KEYS[@]}"; do [[ -n "${!_k:-}" ]] && MENU_FROM_ENV+="$_k "; done
+unset _k
 
 save_conf() {
 	{
@@ -918,8 +927,10 @@ run_title() {
 		log "memory: ${mem} GiB RAM + ${swap} GiB swap"
 	fi
 	dark_profile "$console"
+	menu_watch_start
 	victory run "$(winpath "$TITLE_EXE")" --execute --console "$console"
 	local rc=$?
+	menu_watch_stop
 	while IFS= read -r f; do
 		local was=${before["$f"]:-0} now
 		now=$(wc -l <"$f")
@@ -929,6 +940,161 @@ run_title() {
 		fi
 	done < <(find "$SAVES" -name crashes.log 2>/dev/null)
 	section "Ended with exit code $rc"
+	return "$rc"
+}
+
+
+# ---------------------------------------------------------------------------
+# The settings menu while playing: F1 in the game's window (the layer adds a
+# line to the keys file, VICTORY_LAUNCHER_KEYS) opens it, over the game,
+# which goes on running. Each setting says when it takes effect; "restart"
+# ends the game and starts it again with them.
+
+# The menu's value of $1: menu.conf's, else the current one.
+menu_value() {
+	local key="$1" line value="${!1:-}"
+	if [[ -f "$MENU_CONF" ]]; then
+		line="$(grep -E "^$key=" "$MENU_CONF" 2>/dev/null | tail -n 1)"
+		[[ -n "$line" ]] && value="${line#*=}"
+	fi
+	printf '%s' "$value"
+}
+
+menu_set() { # key value
+	local key="$1" value="$2" k
+	[[ "$value" =~ ^[A-Za-z0-9._-]*$ ]] || return 1
+	mkdir -p "$CONFIG_DIR"
+	{
+		echo "# Leonuesen: settings of the F1 menu"
+		for k in "${MENU_KEYS[@]}"; do
+			if [[ "$k" == "$key" ]]; then echo "$k=$value"; else echo "$k=$(menu_value "$k")"; fi
+		done
+	} >"$MENU_CONF.part" && mv "$MENU_CONF.part" "$MENU_CONF"
+	log "menu: $key=${value:-(default)}"
+}
+
+# menu.conf into the environment (before a start); a value of 0 or nothing
+# leaves the switch off, except the ambient level, where 0 is a level.
+menu_apply() {
+	[[ -f "$MENU_CONF" ]] || return 0
+	local k v
+	for k in "${MENU_KEYS[@]}"; do
+		v="$(menu_value "$k")"
+		if [[ "$MENU_FROM_ENV" == *" $k "* && -z "${LEONUESEN_RESTARTED:-}" ]]; then continue; fi
+		[[ "$v" =~ ^[A-Za-z0-9._-]*$ ]] || continue
+		if [[ -z "$v" || ( "$v" == 0 && "$k" != VICTORY_AMBIENT ) ]]; then
+			unset "$k"
+		else
+			export "$k=$v"
+		fi
+	done
+	log "settings of the F1 menu ($MENU_CONF) applied"
+}
+
+# Ends the game (the menu's restart and quit): every process of the prefix.
+menu_stop_game() {
+	local dir server
+	dir="$(dirname "${RUN_PROTON:-$PROTON}")"
+	for server in "$dir/files/bin/wineserver" "$dir/dist/bin/wineserver"; do
+		if [[ -x "$server" ]]; then
+			WINEPREFIX="$PREFIX/pfx" "$server" -k 2>/dev/null
+			return 0
+		fi
+	done
+	log "menu: no wineserver found to end the game"
+}
+
+menu_show() {
+	local title="$APP - Einstellungen / settings (F1)" choice
+	local note="Das Spiel läuft weiter. Änderungen wirken nach „Spiel neu starten“. / The game goes on running; changes take effect after a restart."
+	while :; do
+		local fs hud con fg amb
+		fs="$(menu_value LEONUESEN_FULLSCREEN)"; hud="$(menu_value LEONUESEN_HUD)"
+		con="$(menu_value LEONUESEN_CONSOLE)"; fg="$(menu_value LEONUESEN_FRAMEGEN)"
+		amb="$(menu_value VICTORY_AMBIENT)"
+		on() { [[ -n "$1" && "$1" != 0 ]]; }
+		local -a items=(
+			display "Anzeige / display: $(on "$fs" && echo "Vollbild / fullscreen" || echo "Fenster / window")  [nach Neustart]"
+			hud "FPS-Anzeige (MangoHud): $(on "$hud" && echo an || echo aus)  [nach Neustart]"
+			ambient "Dunkle Bereiche / dark areas (Lichtschätzung): ${amb:-0.8}  [nach Neustart]"
+			console "Konsolenprofil / console: ${con:-series-s}  [nach Neustart]"
+			framegen "Frame-Generierung (FidelityFX, experimentell): $(on "$fg" && echo an || echo aus)  [nach Neustart]"
+			restart "Spiel neu starten (übernimmt die Änderungen) / restart the game"
+			quit "Spiel beenden / quit the game"
+			back "Zurück zum Spiel / back to the game"
+		)
+		if have kdialog; then
+			choice="$(kdialog --title "$title" --menu "$note" "${items[@]}" 2>/dev/null)" || choice=back
+		elif have zenity; then
+			choice="$(zenity --list --title "$title" --text "$note" --width 640 --height 420 \
+				--column id --column Einstellung --hide-column 1 --print-column 1 "${items[@]}" 2>/dev/null)" || choice=back
+		else
+			log "menu: neither kdialog nor zenity is installed"
+			return 0
+		fi
+		case "${choice:-back}" in
+		display) if on "$fs"; then menu_set LEONUESEN_FULLSCREEN 0; else menu_set LEONUESEN_FULLSCREEN 1; fi ;;
+		hud) if on "$hud"; then menu_set LEONUESEN_HUD 0; else menu_set LEONUESEN_HUD 1; fi ;;
+		framegen) if on "$fg"; then menu_set LEONUESEN_FRAMEGEN 0; else menu_set LEONUESEN_FRAMEGEN 1; fi ;;
+		console) if [[ "${con:-series-s}" == series-s ]]; then menu_set LEONUESEN_CONSOLE series-x; else menu_set LEONUESEN_CONSOLE series-s; fi ;;
+		ambient)
+			case "${amb:-0.8}" in
+			0.6) menu_set VICTORY_AMBIENT 0.8 ;; 0.8) menu_set VICTORY_AMBIENT 1.0 ;;
+			1.0) menu_set VICTORY_AMBIENT 1.2 ;; *) menu_set VICTORY_AMBIENT 0.6 ;;
+			esac ;;
+		restart)
+			log "menu: restart"
+			: >"$MENU_RESTART"
+			menu_stop_game
+			return 0 ;;
+		quit)
+			log "menu: quit"
+			menu_stop_game
+			return 0 ;;
+		*) return 0 ;;
+		esac
+	done
+}
+
+# Watches the keys file while the game runs (menu_watch_start/stop).
+MENU_WATCH=""
+menu_watch_start() {
+	local keys="$DATA_ROOT/run/keys-$$"
+	mkdir -p "$DATA_ROOT/run"
+	: >"$keys"
+	export VICTORY_LAUNCHER_KEYS
+	VICTORY_LAUNCHER_KEYS="$(winpath "$keys")"
+	(
+		tail -n 0 -F "$keys" 2>/dev/null | while IFS= read -r key; do
+			[[ "$key" == F1* ]] && { log "menu: F1 pressed in the game"; menu_show; }
+		done
+	) &
+	MENU_WATCH=$!
+	log "F1 in the game's window: the settings menu"
+}
+menu_watch_stop() {
+	[[ -n "$MENU_WATCH" ]] || return 0
+	pkill -P "$MENU_WATCH" 2>/dev/null
+	kill "$MENU_WATCH" 2>/dev/null
+	wait "$MENU_WATCH" 2>/dev/null
+	MENU_WATCH=""
+	rm -f "$DATA_ROOT/run/keys-$$"
+}
+
+# Starts the title, and again as long as the menu asks for a restart.
+MENU_RESTART="$DATA_ROOT/run/restart-$$"
+play() {
+	local rc
+	while :; do
+		mkdir -p "$DATA_ROOT/run"
+		rm -f "$MENU_RESTART"
+		( menu_apply; run_title "$@" )
+		rc=$?
+		[[ -f "$MENU_RESTART" ]] || break
+		rm -f "$MENU_RESTART"
+		export LEONUESEN_RESTARTED=1
+		section "Restart from the F1 menu"
+	done
 	return "$rc"
 }
 
@@ -946,15 +1112,15 @@ main() {
 	--report) report ;;
 	--setup) setup_proton; setup_game force; prebuild ;;
 	--prebuild) setup_proton; setup_game; prebuild ;;
-	--run) setup_proton; setup_game; prepare; run_title ;;
-	--capture) setup_proton; setup_game; run_title capture ;;
-	--diag) setup_proton; setup_game; prepare; run_title diag ;;
+	--run) setup_proton; setup_game; prepare; play ;;
+	--capture) setup_proton; setup_game; play capture ;;
+	--diag) setup_proton; setup_game; prepare; play diag ;;
 	"")
 		check_update
 		setup_proton
 		setup_game
 		prepare
-		run_title
+		play
 		;;
 	*) die "unknown option: $1 (see --help)" ;;
 	esac

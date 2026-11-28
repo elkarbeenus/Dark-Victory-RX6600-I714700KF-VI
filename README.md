@@ -56,6 +56,11 @@ LEONUESEN_CONSOLE=series-x ./Leonuesen-Dark-x86_64.AppImage --run
 The title runs in a window of at most 1600×900 (the picture stays 1920×1080); `LEONUESEN_FULLSCREEN=1` makes it
 borderless fullscreen. `LEONUESEN_HUD=1` shows MangoHud's frame-rate overlay if it is installed. Ray tracing is off.
 
+**F1** in the game's window opens the settings menu over the running game (kdialog or zenity): display, frame-rate
+overlay, dark areas, console profile, frame generation, restart and quit. Each setting says when it takes effect;
+"restart the game" ends the game and starts it again with them. The choices are kept in
+`~/.config/leonuesen/menu.conf`.
+
 Commands: `--setup`, `--prebuild`, `--run`, `--capture` (diagnostics build: saves frames 1, 2, 4, 8 … as PNG),
 `--diag` (diagnostics build: the graphics card's time per kind of pass in the log), `--update`, `--report`, `--log`,
 `--version`, `--help`.
@@ -133,6 +138,11 @@ LEONUESEN_CONSOLE=series-x ./Leonuesen-Dark-x86_64.AppImage --run
 Der Titel läuft in einem Fenster von höchstens 1600×900 (das Bild bleibt 1920×1080); `LEONUESEN_FULLSCREEN=1` macht
 daraus randloses Vollbild. `LEONUESEN_HUD=1` zeigt das Bildraten-Overlay von MangoHud, falls es installiert ist.
 Raytracing ist aus.
+
+**F1** im Spielfenster öffnet das Einstellungsmenü über dem laufenden Spiel (kdialog oder zenity): Anzeige,
+Bildraten-Overlay, dunkle Bereiche, Konsolenprofil, Frame-Generierung, Neustart und Beenden. Jede Einstellung sagt,
+wann sie wirkt; „Spiel neu starten“ beendet das Spiel und startet es mit ihnen neu. Die Auswahl wird in
+`~/.config/leonuesen/menu.conf` gespeichert.
 
 Befehle: `--setup`, `--prebuild`, `--run`, `--capture` (Diagnose-Build: speichert Frames 1, 2, 4, 8 … als PNG),
 `--diag` (Diagnose-Build: die Zeit der Grafikkarte je Art von Durchgang im Log), `--update`, `--report`, `--log`,

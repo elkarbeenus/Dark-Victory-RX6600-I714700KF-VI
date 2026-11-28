@@ -290,6 +290,9 @@ extern "system" fn window_proc(
     if message == wm::WM_SYSCOMMAND && wparam & 0xFFF0 == wm::SC_KEYMENU as usize {
         return 0;
     }
+    if (message == wm::WM_KEYDOWN || message == wm::WM_SYSKEYDOWN) && launcher_key(wparam, lparam) {
+        return 0;
+    }
     // SAFETY: the procedure `hook` stored, called the way the system would.
     unsafe {
         let title = wm::GetPropW(hwnd, TITLE_PROC);
@@ -299,6 +302,40 @@ extern "system" fn window_proc(
         let title = std::mem::transmute::<*mut c_void, wm::WNDPROC>(title);
         wm::CallWindowProcW(title, hwnd, message, wparam, lparam)
     }
+}
+
+/// The keys that belong to the launcher while the title runs: F1 (its
+/// settings menu). With `VICTORY_LAUNCHER_KEYS=<file>` the key's name is
+/// added to that file as a line, which the launcher watches, and the title
+/// does not see the key; a key held down is told once. Without it the title
+/// gets the key as before. Whether the key was the launcher's.
+fn launcher_key(key: WPARAM, lparam: LPARAM) -> bool {
+    /// `VK_F1`.
+    const F1: WPARAM = 0x70;
+    static FILE: OnceLock<Option<std::path::PathBuf>> = OnceLock::new();
+    if key != F1 {
+        return false;
+    }
+    let Some(file) = FILE.get_or_init(|| {
+        std::env::var_os("VICTORY_LAUNCHER_KEYS").filter(|p| !p.is_empty()).map(std::path::PathBuf::from)
+    }) else {
+        return false;
+    };
+    // Bit 30: the key was down before (a repeat).
+    if lparam & (1 << 30) != 0 {
+        return true;
+    }
+    use std::io::Write;
+    let told = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(file)
+        .and_then(|mut f| f.write_all(b"F1\n"));
+    match told {
+        Ok(()) => tracing::info!(key = "F1", "a key for the launcher (its settings menu)"),
+        Err(e) => tracing::warn!(error = %e, ?file, "a key for the launcher not told"),
+    }
+    true
 }
 
 /// Suspends the title as the console does when it ends it, runs `then`
