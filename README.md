@@ -9,7 +9,7 @@ packed as a single AppImage. No game files are included.
 
 ### Status
 
-Test builds (current: v0.9.0-test.14). Test system: Ryzen 7 5800X3D, Radeon RX 6600 XT (8 GB, Resizable BAR off),
+Test builds (current: v0.9.0-test.15). Test system: Ryzen 7 5800X3D, Radeon RX 6600 XT (8 GB, Resizable BAR off),
 32 GB RAM plus 32 GiB swap, SteamOS, Proton Experimental, Steam Controller.
 
 Measured on that system at 1920×1080, ray tracing off:
@@ -28,7 +28,14 @@ Measured on that system at 1920×1080, ray tracing off:
   under 1 MB changed), waits for the guards' lock, and the title's recording threads (32,000 list calls a frame).
 - v0.9.0-test.14 guards quiet blocks again early and lets busy ones rest longer (measured against each other in the
   measuring run, A/B phases every 30 s), holds reflections to the light around (a strange shine on eyes), lets the
-  picture's sliders work while the game runs, and gives the start window and the F1 menu tabs.
+  picture's sliders work while the game runs, and gives the start window and the F1 menu tabs. In play it runs at
+  13 to 18 frames a second, mostly 15 to 18; the comparing of blocks fell from about 200 to 27 to 47 MB a frame.
+- v0.9.0-test.15 shows the frame rate and frame time in the picture, switched on and off from the F1 menu while the
+  game runs. Its logs had shown textures waiting for 30 to 50 seconds whenever the game's render targets grew a little
+  (a new place, a cutscene): 1.7 to 1.9 GB of the card were then held back for targets that never came, and textures
+  idle for 1.5 s were let go (5.2 GB let go in a play, 1.7 GB of it made again: faces and trees late). Targets that
+  grow again now hold back at most 512 MB, and copies of the title's buffers may take 1.25 GB of the card instead of
+  1 GB. The measuring run also times the parts inside the recording of draws.
 
 Known open problems, being worked on:
 
@@ -143,7 +150,9 @@ Commands: `--setup`, `--prebuild`, `--run`, `--capture` (diagnostics build: save
 | --- | --- |
 | `LEONUESEN_CONSOLE=series-x\|series-s` | Console profile; default Series S, the fork's validated profile, upscaled with FidelityFX |
 | `LEONUESEN_FULLSCREEN=1` | Borderless fullscreen; default a window of at most 1600×900, the picture stays 1920×1080 |
+| `VICTORY_FPS=1` | Frame rate and frame time over the picture (also in the menus as FPS-Anzeige; takes effect while the game runs) |
 | `LEONUESEN_HUD=1` | MangoHud's frame-rate overlay, if installed |
+| `VICTORY_TARGETS_GROWTH_MB=<MB>` | Video memory held back for render targets that grow again after a world's have settled (512; 0: the full room, as up to v0.9.0-test.14) |
 | `LEONUESEN_FRAMEGEN=1` | FidelityFX frame generation (off by default; takes FidelityFX as the upscaler) |
 | `LEONUESEN_UPSCALER=game\|fsr` | The title's own upscaler on the Series S profile (`game`, default: less title memory copied and copied back) or FidelityFX (`fsr`, as before) |
 | `VICTORY_SHARPEN=<0..1>`, `VICTORY_AMBIENT_REFLECT=<part>` | Sharpening of the picture (0.5; 0: off) and how much of the light around reflections may hold (0.5; 0: the game's); both also in the menus, and they take effect while the game runs |
@@ -179,7 +188,7 @@ Leonuesen Dark startet einen Xbox-Series-Titel aus deinen eigenen, legal erworbe
 
 ### Stand
 
-Testbuilds (aktuell: v0.9.0-test.14). Testsystem: Ryzen 7 5800X3D, Radeon RX 6600 XT (8 GB, Resizable BAR aus),
+Testbuilds (aktuell: v0.9.0-test.15). Testsystem: Ryzen 7 5800X3D, Radeon RX 6600 XT (8 GB, Resizable BAR aus),
 32 GB RAM plus 32 GiB Swap, SteamOS, Proton Experimental, Steam Controller.
 
 Gemessen auf diesem System bei 1920×1080, Raytracing aus:
@@ -200,7 +209,16 @@ Gemessen auf diesem System bei 1920×1080, Raytracing aus:
   die Aufnahme-Threads des Titels (32.000 Listenaufrufe pro Bild).
 - v0.9.0-test.14 schützt ruhige Blöcke früher wieder und lässt viel beschriebene länger offen (im Messlauf
   gegeneinander gemessen, A/B-Phasen alle 30 s), begrenzt Spiegelungen auf das Umgebungslicht (seltsam glänzende
-  Augen), lässt die Bildregler im laufenden Spiel wirken und gibt Startfenster und F1-Menü Reiter.
+  Augen), lässt die Bildregler im laufenden Spiel wirken und gibt Startfenster und F1-Menü Reiter. Im Spiel läuft er
+  mit 13 bis 18 Bildern pro Sekunde, meist 15 bis 18; das Vergleichen der Blöcke fiel von etwa 200 auf 27 bis 47 MB
+  pro Bild.
+- v0.9.0-test.15 zeigt Bildrate und Frametime im Bild, im laufenden Spiel über das F1-Menü ein- und ausschaltbar.
+  Seine Logs hatten gezeigt, dass Texturen 30 bis 50 Sekunden warteten, sobald die Render-Targets des Spiels ein wenig
+  wuchsen (ein neuer Ort, eine Zwischensequenz): Dann wurden 1,7 bis 1,9 GB der Karte für Targets freigehalten, die
+  nie kamen, und Texturen, die 1,5 s unbenutzt waren, wurden freigegeben (5,2 GB in einer Sitzung, 1,7 GB davon neu
+  gemacht: Gesichter und Bäume kamen spät). Wachsen die Targets erneut, werden jetzt höchstens 512 MB freigehalten,
+  und Kopien der Puffer des Titels dürfen 1,25 GB der Karte belegen statt 1 GB. Der Messlauf misst zudem die Teile
+  innerhalb der Aufnahme von Zeichenbefehlen.
 
 Bekannte offene Probleme, an denen gearbeitet wird:
 
@@ -327,7 +345,9 @@ Befehle: `--setup`, `--prebuild`, `--run`, `--capture` (Diagnose-Build: speicher
 | --- | --- |
 | `LEONUESEN_CONSOLE=series-x\|series-s` | Konsolenprofil; Standard Series S, das geprüfte Profil des Forks, hochskaliert mit FidelityFX |
 | `LEONUESEN_FULLSCREEN=1` | Randloses Vollbild; Standard ein Fenster von höchstens 1600×900, das Bild bleibt 1920×1080 |
+| `VICTORY_FPS=1` | Bildrate und Frametime im Bild (auch in den Menüs als FPS-Anzeige; wirkt im laufenden Spiel) |
 | `LEONUESEN_HUD=1` | Bildraten-Overlay von MangoHud, falls installiert |
+| `VICTORY_TARGETS_GROWTH_MB=<MB>` | Grafikspeicher, der für Render-Targets freigehalten wird, die nach dem Einschwingen einer Welt erneut wachsen (512; 0: der volle Platz wie bis v0.9.0-test.14) |
 | `LEONUESEN_FRAMEGEN=1` | FidelityFX-Frame-Generierung (standardmäßig aus; nimmt FidelityFX als Hochskalierer) |
 | `LEONUESEN_UPSCALER=game\|fsr` | Der eigene Hochskalierer des Titels im Series-S-Profil (`game`, Standard: weniger Spielspeicher kopiert und zurückkopiert) oder FidelityFX (`fsr`, wie bisher) |
 | `VICTORY_SHARPEN=<0..1>`, `VICTORY_AMBIENT_REFLECT=<Anteil>` | Nachschärfen des Bildes (0,5; 0: aus) und wie viel vom Umgebungslicht Spiegelungen höchstens haben (0,5; 0: wie das Spiel); beides auch in den Menüs, wirkt im laufenden Spiel |
