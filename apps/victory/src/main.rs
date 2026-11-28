@@ -5,6 +5,7 @@
 
 mod census;
 mod inspect;
+mod memcmp;
 mod progress;
 #[cfg(all(windows, feature = "diagnostics"))]
 mod replay;
