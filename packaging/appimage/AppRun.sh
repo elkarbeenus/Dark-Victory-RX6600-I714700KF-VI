@@ -1536,6 +1536,12 @@ play() {
 # ---------------------------------------------------------------------------
 
 main() {
+	# The updater up to test.15 started the new AppImage with its own
+	# arguments (the tag, the download's and the checksum's addresses): such
+	# a start is the start window's.
+	if [[ "${1:-}" == v[0-9]* && "${2:-}" == https://* ]]; then
+		set --
+	fi
 	MAIN_ARGS=("$@")
 	case "${1:-}" in
 	--version) echo "$APP $(version_label "$VERSION")"; exit 0 ;;
