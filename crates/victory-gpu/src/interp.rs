@@ -253,14 +253,16 @@ fn radius() -> i32 {
 }
 
 /// Up to which mean luma difference a texel a block's vector is taken
-/// (`VICTORY_INTERP_TRUST`, 0.08; 0: every vector, as up to v0.9.0-test.32).
-/// Past it, up to half as much again, the made frame turns to the nearer of
-/// the title's pictures: lights glittering in an oven or an aquarium found
-/// no vector that fits, and were moved by the best of the bad ones.
+/// (`VICTORY_INTERP_TRUST=<x>`, 0.08 is a start; 0, the default from
+/// v0.9.0-test.34: every vector). Past it, up to half as much again, the made
+/// frame turns to the nearer of the title's pictures: lights glittering in an
+/// oven or an aquarium found no vector that fits, and were moved by the best
+/// of the bad ones. On in test.33 (0.08), artefacts showed around the player's
+/// character: the choice goes by blocks of 16 pixels.
 fn trust() -> f32 {
     static T: OnceLock<f32> = OnceLock::new();
     *T.get_or_init(|| {
-        std::env::var("VICTORY_INTERP_TRUST").ok().and_then(|v| v.trim().parse::<f32>().ok()).unwrap_or(0.08).clamp(0.0, 1.0)
+        std::env::var("VICTORY_INTERP_TRUST").ok().and_then(|v| v.trim().parse::<f32>().ok()).unwrap_or(0.0).clamp(0.0, 1.0)
     })
 }
 

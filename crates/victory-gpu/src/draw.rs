@@ -1005,7 +1005,7 @@ pub(crate) fn tally_line(frames: f64) {
     tracing::info!(
         "guarded view memory asked about a frame: {quick:.0} times only looked at (VICTORY_QUICK_GUARD), {slow:.0} times taken; \
          {:.0} blocks made read-only, {:.0} opened by a write fault, {:.0} of them written again soon (rest longer); the rests \
-         go by a frame of {frame_ms:.0} ms (VICTORY_REST_FRAMES)",
+         go by a frame of {frame_ms:.0} ms (0: VICTORY_REST_FRAMES off)",
         per(made),
         per(opened),
         per(hot),

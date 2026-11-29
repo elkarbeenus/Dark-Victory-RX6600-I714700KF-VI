@@ -1797,8 +1797,15 @@ fn hot_window(rest: std::time::Duration) -> std::time::Duration {
 }
 
 /// Whether the rests of the blocks the title writes again and again go by
-/// its frames (`VICTORY_REST_FRAMES=0`: by `VICTORY_GUARD_REST` alone, as up
-/// to v0.9.0-test.32).
+/// its frames (`VICTORY_REST_FRAMES=1`; off by default from v0.9.0-test.34:
+/// by `VICTORY_GUARD_REST` alone).
+///
+/// On in test.33: blocks made read-only fell from 1,000-1,330 a frame to
+/// 270-350 and write faults from 474 to 310-380, but the bytes copied rose
+/// from 165 MB a frame to 590-730 MB (a resting block is taken whole at
+/// every asking by the copies in the PC's memory, which have no rest diff),
+/// the submitting thread from 84 ms a frame to 130, the frame rate from 9.0
+/// to 6.9. The protection changes cost less than the copies.
 ///
 /// The rest (50 ms in the line's profile) was set when a frame took some 60
 /// ms; at 100 to 130 ms a frame (test.31 and test.32 in the open world) a
@@ -1812,7 +1819,8 @@ fn hot_window(rest: std::time::Duration) -> std::time::Duration {
 /// unchanged across two of the title's presents; what rests is compared at
 /// every taking ([`crate::shadow`]'s rest diff), with no lock.
 fn rest_frames() -> bool {
-    crate::toggled!("VICTORY_REST_FRAMES")
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| crate::switch::on("VICTORY_REST_FRAMES"))
 }
 
 /// `n` of the title's recent frames ([`presented`]), at most a second; zero
