@@ -300,7 +300,7 @@ fn picture_rows(ui: &mut egui::Ui, now: &mut Values) {
         choice(ui, &mut now.fullscreen, ["Fenster", "Vollbild"]);
     });
     ui.separator();
-    row(ui, "Spielgrafik", "Weniger Objekte, Gras und Effekte = mehr fps · nach Neustart", |ui| {
+    row(ui, "Spielgrafik", "Weniger Objekte und Gras = mehr fps · nach Neustart", |ui| {
         // Shown best first: Maximal, Leistung, Spiel.
         let mut shown = 2 - now.graphics.min(2);
         choices(ui, &mut shown, &["Maximal", "Leistung", "Spiel"]);
