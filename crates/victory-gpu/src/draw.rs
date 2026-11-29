@@ -925,6 +925,82 @@ fn drop_why(why: usize, pipeline: usize) {
     }
 }
 
+/// What the descriptor table path found, counted in every build for the
+/// line a second ([`tally_line`]): how often what a list made ready before
+/// was found ready still, and how often the list's epoch moved.
+#[derive(Clone, Copy)]
+pub(crate) enum Tally {
+    /// A table made afresh known in the list and ready still.
+    TableReady,
+    /// Known in the list, but made ready again (the epoch moved).
+    TableAgain,
+    /// Made afresh in dynamic slots.
+    TableNew,
+    /// A slot of the title's own tables ready in the list already.
+    OwnReady,
+    /// Gone through (mirrored and made ready).
+    OwnAgain,
+    /// A view a fresh table holds that the list made before, ready still.
+    ViewReady,
+    /// Such a view made ready again.
+    ViewAgain,
+    /// The list's epoch moved ([`crate::host::HostList::changed_something`]).
+    EpochMoved,
+    /// A texture's first use in a list, which leaves it.
+    FirstUse,
+}
+
+const TALLIES: usize = 9;
+
+/// [`Tally`] counts of all threads (what each thread counted, in steps of
+/// [`TALLY_STEP`]).
+static TALLIED: [AtomicU64; TALLIES] = [const { AtomicU64::new(0) }; TALLIES];
+const TALLY_STEP: u32 = 256;
+
+thread_local! {
+    static TALLY: std::cell::Cell<[u32; TALLIES]> = const { std::cell::Cell::new([0; TALLIES]) };
+}
+
+/// Counts one `what` (on this thread; the shared count in steps, not one
+/// write of a shared line for each of tens of thousands a frame).
+pub(crate) fn tally(what: Tally) {
+    let i = what as usize;
+    TALLY.with(|t| {
+        let mut counts = t.get();
+        counts[i] += 1;
+        if counts[i] >= TALLY_STEP {
+            TALLIED[i].fetch_add(u64::from(counts[i]), Ordering::Relaxed);
+            counts[i] = 0;
+        }
+        t.set(counts);
+    });
+}
+
+/// The line a second about the descriptor table path, per frame over
+/// `frames`.
+pub(crate) fn tally_line(frames: f64) {
+    let n: [f64; TALLIES] = std::array::from_fn(|i| TALLIED[i].swap(0, Ordering::Relaxed) as f64 / frames.max(1.0));
+    let share = |ready: f64, again: f64| if ready + again > 0.0 { 100.0 * ready / (ready + again) } else { 0.0 };
+    tracing::info!(
+        "descriptor tables a frame: {:.0} made afresh, {:.0} known and ready still, {:.0} known and made ready again \
+         ({:.0} % ready); the title's slots {:.0} ready, {:.0} gone through ({:.0} %); views of fresh tables {:.0} ready, \
+         {:.0} made ready again ({:.0} %); the lists' epochs moved {:.0} times, first uses that left them {:.0} \
+         (VICTORY_FIRST_USE_KEEPS_EPOCH=0 moves them)",
+        n[Tally::TableNew as usize],
+        n[Tally::TableReady as usize],
+        n[Tally::TableAgain as usize],
+        share(n[Tally::TableReady as usize], n[Tally::TableAgain as usize]),
+        n[Tally::OwnReady as usize],
+        n[Tally::OwnAgain as usize],
+        share(n[Tally::OwnReady as usize], n[Tally::OwnAgain as usize]),
+        n[Tally::ViewReady as usize],
+        n[Tally::ViewAgain as usize],
+        share(n[Tally::ViewReady as usize], n[Tally::ViewAgain as usize]),
+        n[Tally::EpochMoved as usize],
+        n[Tally::FirstUse as usize],
+    );
+}
+
 /// Marks the last traced draw as not run on the host.
 #[cfg(feature = "diagnostics")]
 fn dropped(pipeline: usize) {
@@ -3450,6 +3526,7 @@ impl State {
             && let Some(&(epoch, depth, texture)) = self.own_ready.get(&key)
             && epoch == list.epoch()
         {
+            tally(Tally::OwnReady);
             part!("tables: a slot of the title's, ready in the list already", {
                 if depth {
                     TESTED_DEPTH.set((tested.0, true));
@@ -3464,6 +3541,7 @@ impl State {
         }
         let mirrored = part!("tables: a slot of the title's mirrored", host.mirror(index, handle, true));
         if let Some(view) = mirrored {
+            tally(Tally::OwnAgain);
             let access = table_access(u.kind, bindings, u.slot, u.table_offset_dwords);
             TESTED_DEPTH.set((tested.0, false));
             part!("tables: what a slot of the title's shows made ready", readable(list, u.kind, &view, access));
@@ -3667,9 +3745,11 @@ impl State {
                     if *depth {
                         TESTED_DEPTH.set((reader.3, true));
                     }
+                    tally(Tally::TableReady);
                     made.push((slot, first * 32));
                     continue;
                 }
+                tally(Tally::TableAgain);
                 #[cfg(feature = "diagnostics")]
                 let _part = crate::copystat::Part::new("fresh tables: known in the list, made ready again");
                 let depth_before = TESTED_DEPTH.get();
@@ -3716,6 +3796,7 @@ impl State {
                 made.push((slot, u32::MAX));
                 continue;
             };
+            tally(Tally::TableNew);
             self.fresh_tables.insert(key, FreshTable { first, epoch: 0, ready: Vec::new() });
             self.dynamic
                 .push((std::ptr::from_ref(heap) as usize, first, n));
@@ -3760,10 +3841,12 @@ impl State {
                     if let Some(kind) = kind {
                         let tested = TESTED_DEPTH.get();
                         if kind == ResourceType::Srv && listed.ready.0 == list.epoch() && listed.ready.1 == tested.0 {
+                            tally(Tally::ViewReady);
                             if listed.ready.2 {
                                 TESTED_DEPTH.set((tested.0, true));
                             }
                         } else if let Some(view) = crate::descriptor::host::listed_view(recording, words) {
+                            tally(Tally::ViewAgain);
                             TESTED_DEPTH.set((tested.0, false));
                             let access = table_access(kind, bindings, slot, k * 8);
                             readable(list, kind, &view, access);

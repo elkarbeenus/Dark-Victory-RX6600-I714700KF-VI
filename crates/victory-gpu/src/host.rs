@@ -7291,7 +7291,8 @@ impl HostList {
             self.local_constants.wait(host);
             self.local_constants.recycle();
         }
-        self.changed_something();
+        // (A range of numbers of its own again.)
+        self.epoch.store(next_epoch(), Ordering::Relaxed);
         #[cfg(feature = "diagnostics")]
         let started = std::time::Instant::now();
         let _resetting = crate::timeline::span("resetting a host list");
@@ -7334,8 +7335,12 @@ impl HostList {
     /// Something changed in this list that bringing a draw's textures and
     /// buffers up to date depends on: a texture's state, a twin, what was
     /// refreshed.
+    ///
+    /// A step within the list's own range of numbers ([`next_epoch`]): no
+    /// shared counter that every recording thread writes for every change.
     pub(crate) fn changed_something(&self) {
-        self.epoch.store(next_epoch(), Ordering::Relaxed);
+        self.epoch.fetch_add(1, Ordering::Relaxed);
+        crate::draw::tally(crate::draw::Tally::EpochMoved);
     }
 
     /// See [`HostList::changed_something`].
@@ -7361,7 +7366,17 @@ impl HostList {
         match states.entry(std::sync::Arc::as_ptr(&copy) as usize) {
             std::collections::hash_map::Entry::Vacant(v) => {
                 v.insert((wanted, wanted, copy));
-                self.changed_something();
+                // A texture the list did not use before: nothing that a
+                // table, slot or view already made ready in this list reads
+                // changed (what such a draw read is in the list's states
+                // since then, and a change of those moves the epoch). Moving
+                // it here made almost every draw go through its tables and
+                // views again ([`first_use_keeps_epoch`]).
+                if first_use_keeps_epoch() {
+                    crate::draw::tally(crate::draw::Tally::FirstUse);
+                } else {
+                    self.changed_something();
+                }
                 None
             }
             std::collections::hash_map::Entry::Occupied(mut o) => {
@@ -8449,10 +8464,18 @@ impl HostList {
     }
 }
 
-/// The numbers of [`HostList::epoch`].
+/// The numbers of [`HostList::epoch`]: a range of 2^32 of its own for each
+/// list made or reset, which [`HostList::changed_something`] steps through.
 fn next_epoch() -> u64 {
     static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
-    NEXT.fetch_add(1, Ordering::Relaxed)
+    NEXT.fetch_add(1, Ordering::Relaxed) << 32
+}
+
+/// Whether a texture's first use in a list leaves the list's epoch as it is
+/// ([`HostList::transition`]; `VICTORY_FIRST_USE_KEEPS_EPOCH=0`: it moves it,
+/// as up to v0.9.0-test.31).
+fn first_use_keeps_epoch() -> bool {
+    crate::toggled!("VICTORY_FIRST_USE_KEEPS_EPOCH")
 }
 
 /// A table by a copy's address.
@@ -10026,6 +10049,7 @@ impl Meter {
                 for (why, n) in crate::pipeline::take_missing().iter().take(8) {
                     tracing::info!("without a host pipeline, {:.1} a frame: {why}", *n as f64 / window);
                 }
+                crate::draw::tally_line(window);
             }
         }
         let mesh_largest = MESH_GROUPS[0].swap(0, Ordering::Relaxed);
