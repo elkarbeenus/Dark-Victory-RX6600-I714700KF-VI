@@ -8472,10 +8472,18 @@ fn next_epoch() -> u64 {
 }
 
 /// Whether a texture's first use in a list leaves the list's epoch as it is
-/// ([`HostList::transition`]; `VICTORY_FIRST_USE_KEEPS_EPOCH=0`: it moves it,
-/// as up to v0.9.0-test.31).
+/// ([`HostList::transition`]; `VICTORY_FIRST_USE_KEEPS_EPOCH=1`; off by
+/// default from v0.9.0-test.33).
+///
+/// On in test.32: the title's own table slots were found ready 96 % of the
+/// time instead of being gone through, the tables made afresh still only
+/// 15 % (the epoch moved some 900 times a frame for other reasons), the frame
+/// rate was the same, and the open world showed flicker and black textures
+/// that test.31 did not. What a slot shows is brought up to date when it is
+/// gone through; with the epoch held, a texture the title changed meanwhile
+/// is not.
 fn first_use_keeps_epoch() -> bool {
-    crate::toggled!("VICTORY_FIRST_USE_KEEPS_EPOCH")
+    crate::switch::on("VICTORY_FIRST_USE_KEEPS_EPOCH")
 }
 
 /// A table by a copy's address.
@@ -10749,6 +10757,8 @@ impl Host {
             #[cfg(feature = "diagnostics")]
             p.panel.frame(p.meter.line_due());
             p.meter.frame(p.hwnd);
+            // (The rests of the blocks the title writes go by its frames.)
+            crate::watch::presented();
             showing.end();
             #[cfg(feature = "diagnostics")]
             return Some(probe.is_some_and(|b| crate::capture::black(&b)));

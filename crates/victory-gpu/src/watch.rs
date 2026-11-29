@@ -1783,9 +1783,76 @@ struct Opened {
 }
 
 /// How long a block that rests stays open: [`rest`], four times that for a
-/// block the title writes again and again ([`rest_hot`]).
+/// block the title writes again and again ([`rest_hot`]), and then at least
+/// four of the title's frames ([`rest_frames`]).
 fn rest_for(rest: std::time::Duration, hot: bool) -> std::time::Duration {
-    if hot && rest_hot() { rest * 4 } else { rest }
+    if hot && rest_hot() { (rest * 4).max(frames_of(4)) } else { rest }
+}
+
+/// How soon after the end of its last rest a write makes a block one the
+/// title writes again and again: a rest, and at least two of the title's
+/// frames ([`rest_frames`]).
+fn hot_window(rest: std::time::Duration) -> std::time::Duration {
+    rest.max(frames_of(2))
+}
+
+/// Whether the rests of the blocks the title writes again and again go by
+/// its frames (`VICTORY_REST_FRAMES=0`: by `VICTORY_GUARD_REST` alone, as up
+/// to v0.9.0-test.32).
+///
+/// The rest (50 ms in the line's profile) was set when a frame took some 60
+/// ms; at 100 to 130 ms a frame (test.31 and test.32 in the open world) a
+/// block the title writes once a frame rested only within its frame, was
+/// found calm by two takings of that frame, made read-only, and faulted
+/// again in the next: the measuring run of test.31 made 1,000 to 1,330
+/// blocks read-only a frame, took 474 write faults and 1,068 pages whole
+/// again, under the guards' lock that every thread waited 145 to 183 ms a
+/// frame for. Such a block now counts as written again within two frames,
+/// rests at least four, and is calm only when its takings found it
+/// unchanged across two of the title's presents; what rests is compared at
+/// every taking ([`crate::shadow`]'s rest diff), with no lock.
+fn rest_frames() -> bool {
+    crate::toggled!("VICTORY_REST_FRAMES")
+}
+
+/// `n` of the title's recent frames ([`presented`]), at most a second; zero
+/// without [`rest_frames`] or before the first presents.
+fn frames_of(n: u32) -> std::time::Duration {
+    if !rest_frames() {
+        return std::time::Duration::ZERO;
+    }
+    let us = FRAME_US.load(std::sync::atomic::Ordering::Relaxed);
+    (std::time::Duration::from_micros(us) * n).min(std::time::Duration::from_secs(1))
+}
+
+/// The title's presents so far, and the time of a frame of late (a mean, in
+/// microseconds, of the gaps under a second).
+static PRESENTS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static FRAME_US: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Since the last look ([`rest_counts`]): blocks made read-only, blocks opened
+/// by a write fault, of those the ones that count as written again and again.
+static RESTS: [std::sync::atomic::AtomicU64; 3] = [const { std::sync::atomic::AtomicU64::new(0) }; 3];
+
+/// [`RESTS`], taken, and the frame time the rests go by now (ms).
+pub(crate) fn rest_counts() -> ([u64; 3], f64) {
+    let counts = [0, 1, 2].map(|i| RESTS[i].swap(0, std::sync::atomic::Ordering::Relaxed));
+    (counts, frames_of(1).as_secs_f64() * 1e3)
+}
+
+/// The title presented a frame.
+pub(crate) fn presented() {
+    use std::sync::atomic::Ordering::Relaxed;
+    static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+    static LAST: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let now = START.get_or_init(std::time::Instant::now).elapsed().as_micros() as u64 + 1;
+    let last = LAST.swap(now, Relaxed);
+    PRESENTS.fetch_add(1, Relaxed);
+    let gap = now.saturating_sub(last);
+    if last != 0 && gap < 1_000_000 {
+        let mean = FRAME_US.load(Relaxed);
+        FRAME_US.store(if mean == 0 { gap } else { (mean * 7 + gap) / 8 }, Relaxed);
+    }
 }
 
 impl Guards {
@@ -1797,8 +1864,7 @@ impl Guards {
     /// (and the takings since its fault found it changing, [`rest_calm`]).
     fn rests(&self, block: usize, rest: std::time::Duration) -> bool {
         !rest.is_zero()
-            && self.opened.get(&block).is_some_and(|o| o.at.elapsed() < rest_for(rest, o.hot))
-            && !calm(block)
+            && self.opened.get(&block).is_some_and(|o| o.at.elapsed() < rest_for(rest, o.hot) && !calm(block, o.hot))
     }
 
     /// A write fault opened `block`.
@@ -1816,11 +1882,17 @@ impl Guards {
         calm_reset(block);
         let now = std::time::Instant::now();
         // Written again soon after its last rest ended: it rests longer.
+        // (Soon: within a rest, or two of the title's frames
+        // ([`rest_frames`]).)
         let hot = !rest.is_zero()
             && self.opened.get(&block).is_some_and(|o| {
                 let ended = o.at + rest_for(rest, o.hot);
-                now.saturating_duration_since(ended) < rest
+                now.saturating_duration_since(ended) < hot_window(rest)
             });
+        RESTS[1].fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        if hot {
+            RESTS[2].fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        }
         // The asking being made may have looked at the block before the
         // fault, and get its number after it: one more is left to it.
         let after = ASKED.load(std::sync::atomic::Ordering::Acquire) + 1;
@@ -1856,9 +1928,11 @@ fn rest_calm() -> bool {
 /// guarded again ([`rest_calm`]).
 const CALM_AFTER: u64 = 2;
 
-/// Of resting blocks, by a few bits of their number: the block and how many
-/// takings in a row found it unchanged (`block << 8 | count`; 0: none).
-/// Written by the refreshes' threads with no lock, read under the guards'.
+/// Of resting blocks, by a few bits of their number: the block, the title's
+/// presents ([`PRESENTS`], 24 bits) at the first of the takings in a row that
+/// found it unchanged, and how many they are (`block << 32 | presents << 8 |
+/// count`; 0: none). Written by the refreshes' threads with no lock, read
+/// under the guards'.
 static QUIET: [std::sync::atomic::AtomicU64; 1 << 12] = [const { std::sync::atomic::AtomicU64::new(0) }; 1 << 12];
 
 fn quiet_slot(block: usize) -> &'static std::sync::atomic::AtomicU64 {
@@ -1872,20 +1946,32 @@ pub(crate) fn rest_taken(block: usize, changed: bool) {
     if !rest_calm() {
         return;
     }
-    let tag = (block as u64) << 8;
+    let tag = (block as u64) << 32;
+    let presents = (PRESENTS.load(Relaxed) & 0xff_ffff) << 8;
     let _ = quiet_slot(block).fetch_update(Relaxed, Relaxed, |v| {
-        Some(match (changed, v >> 8 == block as u64) {
+        Some(match (changed, v >> 32 == block as u64) {
             (true, _) => tag,
-            (false, true) => tag | ((v & 0xff) + 1).min(0xff),
-            (false, false) => tag | 1,
+            (false, true) if v & 0xff == 0 => tag | presents | 1,
+            (false, true) => v & !0xff | ((v & 0xff) + 1).min(0xff),
+            (false, false) => tag | presents | 1,
         })
     });
 }
 
-/// Whether takings found `block` unchanged often enough to guard it again.
-fn calm(block: usize) -> bool {
+/// Whether takings found `block` unchanged often enough to guard it again;
+/// one the title writes again and again (`hot`) only across two of its
+/// presents ([`rest_frames`]).
+fn calm(block: usize, hot: bool) -> bool {
     let v = quiet_slot(block).load(std::sync::atomic::Ordering::Relaxed);
-    rest_calm() && v >> 8 == block as u64 && v & 0xff >= CALM_AFTER
+    if !(rest_calm() && v >> 32 == block as u64 && v & 0xff >= CALM_AFTER) {
+        return false;
+    }
+    if !hot || !rest_frames() {
+        return true;
+    }
+    let first = v >> 8 & 0xff_ffff;
+    let now = PRESENTS.load(std::sync::atomic::Ordering::Relaxed) & 0xff_ffff;
+    now.wrapping_sub(first) & 0xff_ffff >= 2
 }
 
 /// A new fault: the block's count starts again.
@@ -1893,7 +1979,7 @@ fn calm_reset(block: usize) {
     use std::sync::atomic::Ordering::Relaxed;
     let slot = quiet_slot(block);
     let v = slot.load(Relaxed);
-    if v >> 8 == block as u64 {
+    if v >> 32 == block as u64 {
         let _ = slot.compare_exchange(v, 0, Relaxed, Relaxed);
     }
 }
@@ -2491,6 +2577,7 @@ fn protect_here(g: &mut Guards, from: usize, to: usize) {
         done
     };
     let note = |g: &mut Guards, from: usize, to: usize| {
+        RESTS[0].fetch_add((to - from) as u64, std::sync::atomic::Ordering::Relaxed);
         g.protected.insert_all(from..to);
         g.clean.insert_all(from..to);
     };

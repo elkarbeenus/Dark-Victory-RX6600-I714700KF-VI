@@ -985,7 +985,7 @@ pub(crate) fn tally_line(frames: f64) {
         "descriptor tables a frame: {:.0} made afresh, {:.0} known and ready still, {:.0} known and made ready again \
          ({:.0} % ready); the title's slots {:.0} ready, {:.0} gone through ({:.0} %); views of fresh tables {:.0} ready, \
          {:.0} made ready again ({:.0} %); the lists' epochs moved {:.0} times, first uses that left them {:.0} \
-         (VICTORY_FIRST_USE_KEEPS_EPOCH=0 moves them)",
+         (VICTORY_FIRST_USE_KEEPS_EPOCH=1 leaves them)",
         n[Tally::TableNew as usize],
         n[Tally::TableReady as usize],
         n[Tally::TableAgain as usize],
@@ -1000,8 +1000,15 @@ pub(crate) fn tally_line(frames: f64) {
         n[Tally::FirstUse as usize],
     );
     let [quick, slow] = crate::watch::guard_counts().map(|n| n as f64 / frames.max(1.0));
+    let ([made, opened, hot], frame_ms) = crate::watch::rest_counts();
+    let per = |n: u64| n as f64 / frames.max(1.0);
     tracing::info!(
-        "guarded view memory asked about a frame: {quick:.0} times only looked at (VICTORY_QUICK_GUARD), {slow:.0} times taken"
+        "guarded view memory asked about a frame: {quick:.0} times only looked at (VICTORY_QUICK_GUARD), {slow:.0} times taken; \
+         {:.0} blocks made read-only, {:.0} opened by a write fault, {:.0} of them written again soon (rest longer); the rests \
+         go by a frame of {frame_ms:.0} ms (VICTORY_REST_FRAMES)",
+        per(made),
+        per(opened),
+        per(hot),
     );
 }
 
