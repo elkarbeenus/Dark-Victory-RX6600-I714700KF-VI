@@ -1115,7 +1115,9 @@ run_title() {
 		# the log ("A/B phase"); VICTORY_AB=0 measures without.
 		# (test.14 and test.15 measured VICTORY_REST_CALM and VICTORY_REST_HOT:
 		# both stay on; from test.19 the run measures steady by default.)
-		local ab="${VICTORY_AB:-0}"
+		# test.35: the guards' protection changes with their lock let go
+		# (VICTORY_GUARD_OUTSIDE), on and off every 30 s.
+		local ab="${VICTORY_AB:-30,VICTORY_GUARD_OUTSIDE}"
 		if [[ "$ab" != 0 ]]; then
 			export VICTORY_AB="$ab"
 			log "measuring run with A/B phases: VICTORY_AB=$VICTORY_AB"

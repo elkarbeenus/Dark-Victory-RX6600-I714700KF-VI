@@ -4688,7 +4688,7 @@ mod tests {
                             n = n.wrapping_add(1);
                             let at = block * BLOCK + (n as usize * 4 % BLOCK);
                             // Through either view: the pages are the same.
-                            let view = if aliased && n % 3 == 0 { two } else { one };
+                            let view = if aliased && n.is_multiple_of(3) { two } else { one };
                             // SAFETY: inside a view of ours; the handler opens it.
                             unsafe { ((view + at) as *mut u32).write_volatile(n) };
                         }
