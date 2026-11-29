@@ -7,7 +7,7 @@
 Leonuesen Dark runs an Xbox Series title on Linux and SteamOS through Proton, packed as a single AppImage with a
 launcher, an in-game settings menu (F1) and updates from inside the program. No game files are included.
 
-### Current state (v0.9.0-test.28)
+### Current state (v0.9.0-test.29)
 
 Test system: Ryzen 7 5800X3D, Radeon RX 6600 XT (8 GB, Resizable BAR off), 32 GB RAM, SteamOS, Proton Experimental.
 Series S profile, 1920×1080, ray tracing off, FSR frame generation 2x:
@@ -21,6 +21,8 @@ Series S profile, 1920×1080, ray tracing off, FSR frame generation 2x:
 
 The processor is the limit, not the graphics card: each of the title's draws costs the layer processor time (its
 descriptor tables above all), the card works about a quarter of the frame.
+
+New in v0.9.0-test.29: the Debug run shows the descriptor table path in finer parts (the next step's measurement).
 
 New in v0.9.0-test.28: the single graphics settings as steps like a PC game's menu (Minimal to Ultra), and the F1
 menu scrolls when they are open.
@@ -95,7 +97,7 @@ bundled wineserver is built from Wine (LGPL-2.1-or-later), see [packaging/winese
 Leonuesen Dark startet einen Xbox-Series-Titel unter Linux und SteamOS über Proton, verpackt als ein einziges AppImage
 mit Launcher, Einstellungsmenü im Spiel (F1) und Updates aus dem Programm heraus. Spieldateien sind nicht enthalten.
 
-### Aktueller Stand (v0.9.0-test.28)
+### Aktueller Stand (v0.9.0-test.29)
 
 Testsystem: Ryzen 7 5800X3D, Radeon RX 6600 XT (8 GB, Resizable BAR aus), 32 GB RAM, SteamOS, Proton Experimental.
 Series-S-Profil, 1920×1080, Raytracing aus, FSR-Frame-Generierung 2x:
@@ -109,6 +111,9 @@ Series-S-Profil, 1920×1080, Raytracing aus, FSR-Frame-Generierung 2x:
 
 Die Grenze ist der Prozessor, nicht die Grafikkarte: Jeder Zeichenbefehl des Titels kostet die Schicht Prozessorzeit
 (vor allem seine Deskriptortabellen), die Karte arbeitet etwa ein Viertel des Bildes.
+
+Neu in v0.9.0-test.29: Der Debug-Lauf zeigt den Weg der Deskriptortabellen in feineren Teilen (die Messung für den
+nächsten Schritt).
 
 Neu in v0.9.0-test.28: Die einzelnen Grafikeinstellungen als Stufen wie im Grafikmenü eines PC-Spiels (Minimal bis
 Ultra), und das F1-Menü scrollt, wenn sie aufgeklappt sind.
