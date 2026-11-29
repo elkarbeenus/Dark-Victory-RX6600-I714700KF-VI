@@ -7,7 +7,7 @@
 Leonuesen Dark runs an Xbox Series title on Linux and SteamOS through Proton, packed as a single AppImage with a
 launcher, an in-game settings menu (F1) and updates from inside the program. No game files are included.
 
-### Current state (v0.9.0-test.31)
+### Current state (v0.9.0-test.32)
 
 Test system: Ryzen 7 5800X3D, Radeon RX 6600 XT (8 GB, Resizable BAR off), 32 GB RAM, SteamOS, Proton Experimental.
 Series S profile, 1920×1080, ray tracing off, FSR frame generation 2x:
@@ -21,6 +21,20 @@ Series S profile, 1920×1080, ray tracing off, FSR frame generation 2x:
 
 The processor is the limit, not the graphics card: each of the title's draws costs the layer processor time (its
 descriptor tables above all), the card works about a quarter of the frame.
+
+New in v0.9.0-test.32, the first step of the larger rework (each part can be switched off on its own):
+
+- **Fewer waits for the guards of the title's memory**: a look at guarded memory that changes nothing no longer takes
+  the guards' lock for itself. The measuring run of test.31 waited 145 to 183 ms a frame on all threads for that lock,
+  the game's recording threads 38 to 53 ms of it (`VICTORY_QUICK_GUARD=0`: as before).
+- **Descriptor tables made ready once per list**: a texture's first use in a list no longer makes every table, slot
+  and view already made ready in it be gone through again at the next draw (`VICTORY_FIRST_USE_KEEPS_EPOCH=0`: as
+  before).
+- **Own frame generation 2x to 4x without flicker**: the HUD, the minimap and what loading screens and videos show are
+  drawn over every frame shown; FidelityFX's swap chain keeps the way to the screen it had in test.29
+  (`VICTORY_INTERP_UI=0`: as before). FSR 2x is unchanged.
+- A line every ten seconds in the log counts how often tables were found ready and how often guarded memory was only
+  looked at.
 
 New in v0.9.0-test.31: the state of test.29 again. Test.30 drew the overlay plane over our own frames in between,
 which kept the HUD steady but cost frame rate. With our own 2x the minimap and icons still change from frame to frame;
@@ -101,7 +115,7 @@ bundled wineserver is built from Wine (LGPL-2.1-or-later), see [packaging/winese
 Leonuesen Dark startet einen Xbox-Series-Titel unter Linux und SteamOS über Proton, verpackt als ein einziges AppImage
 mit Launcher, Einstellungsmenü im Spiel (F1) und Updates aus dem Programm heraus. Spieldateien sind nicht enthalten.
 
-### Aktueller Stand (v0.9.0-test.31)
+### Aktueller Stand (v0.9.0-test.32)
 
 Testsystem: Ryzen 7 5800X3D, Radeon RX 6600 XT (8 GB, Resizable BAR aus), 32 GB RAM, SteamOS, Proton Experimental.
 Series-S-Profil, 1920×1080, Raytracing aus, FSR-Frame-Generierung 2x:
@@ -115,6 +129,20 @@ Series-S-Profil, 1920×1080, Raytracing aus, FSR-Frame-Generierung 2x:
 
 Die Grenze ist der Prozessor, nicht die Grafikkarte: Jeder Zeichenbefehl des Titels kostet die Schicht Prozessorzeit
 (vor allem seine Deskriptortabellen), die Karte arbeitet etwa ein Viertel des Bildes.
+
+Neu in v0.9.0-test.32, der erste Schritt des größeren Umbaus (jeder Teil einzeln abschaltbar):
+
+- **Weniger Warten auf die Wächter des Spielspeichers**: Ein Blick auf bewachten Speicher, der nichts ändert, nimmt
+  deren Sperre nicht mehr für sich allein. Der Messlauf von test.31 wartete pro Bild 145 bis 183 ms auf allen Threads
+  auf diese Sperre, die Aufnahme-Threads des Spiels 38 bis 53 ms davon (`VICTORY_QUICK_GUARD=0`: wie bisher).
+- **Deskriptortabellen einmal pro Liste bereit**: Die erste Nutzung einer Textur in einer Liste lässt nicht mehr jede
+  dort schon bereitgemachte Tabelle, jeden Platz und jede View beim nächsten Zeichenbefehl erneut durchgehen
+  (`VICTORY_FIRST_USE_KEEPS_EPOCH=0`: wie bisher).
+- **Eigene Frame-Generierung 2x bis 4x ohne Flackern**: HUD, Minimap und was Ladebildschirme und Videos zeigen, werden
+  über jedes gezeigte Bild gezeichnet; der FidelityFX-Swapchain behält den Weg zum Bildschirm von test.29
+  (`VICTORY_INTERP_UI=0`: wie bisher). FSR 2x bleibt unverändert.
+- Eine Zeile alle zehn Sekunden im Log zählt, wie oft Tabellen schon bereit waren und wie oft bewachter Speicher nur
+  angesehen wurde.
 
 Neu in v0.9.0-test.31: Wieder der Stand von test.29. Test.30 zeichnete die Anzeigen-Ebene über die eigenen
 Zwischenbilder; das hielt das HUD ruhig, kostete aber Bildrate. Mit eigener 2x wechseln Minimap und Icons weiterhin

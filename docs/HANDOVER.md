@@ -1,4 +1,4 @@
-# Übergabe für neue Sitzungen (Stand 29.11.2026, v0.9.0-test.31 = Code von test.29)
+# Übergabe für neue Sitzungen (Stand 29.11.2026, v0.9.0-test.32)
 
 Diese Datei wird bei jedem Build aktualisiert. Eine neue Sitzung liest sie zuerst und setzt hier an: Stand, Messwerte,
 Regeln, Plan. Antworte dem Besitzer immer auf Deutsch. Lies alles, bevor du etwas änderst, und prüfe den Plan selbst
@@ -30,41 +30,51 @@ kritisch – eigene bessere Ideen sind ausdrücklich erwünscht.
 - Die Menü-Crate (packaging/menu) hat Edition 2021: keine let-chains dort.
 - Logs: neben dem AppImage `Leonuesen-master.log` (Link aufs neueste), alle unter `~/.local/share/leonuesen/logs/`. Debug-Knopf im Startfenster = Diagnose-Build (victory-diag.exe) mit Teilzeiten.
 
-## Stand v0.9.0-test.31 (= Code von test.29, Entscheidung des Besitzers)
-- test.30 (78545c7, HUD-Ebene über jedes eigene Zwischenbild) ist per Revert zurückgenommen: Das HUD flackerte nicht mehr,
-  aber die fps fielen beim Besitzer deutlich. Ausgangspunkt für alles Weitere ist test.29. Der Code unter `crates/` ist
-  identisch mit 39f9826 („README: test.29“), dem letzten Commit vor test.30.
-- test.31 ist dieser Stand als Release (7891d58 und README), damit der Updater test.29 wieder anbietet.
-- Ziel des Besitzers: **30 fps stabil**, am Ende nativ 30 oder nahe dran (mit Frame-Gen 2x darüber). 30 werden schon
-  erreicht, aber nicht gehalten.
-- FSR 2x Frame-Gen ist Standard und sieht gut aus.
-- Eigene Frame-Gen 2x/3x/4x (`crates/victory-gpu/src/interp.rs`, nach LakuenRecomps vk_framegen), live umschaltbar im F1-Menü.
-  Bekannter Fehler (wie in test.29): Mit eigener 2x wechseln Minimap und Icons von Bild zu Bild (die HUD-Ebene geht an
-  den FidelityFX-Swapchain, unsere Zwischenbilder haben sie nicht). Mit FSR 2x tritt das nicht auf.
-- Grafikmenü „Eigene Werte“ mit PC-Stufen: Sichtweite (lodScale), Gras, Objektdichte (smallCullThreshold), Textur-Streaming, Spiegelungen, Wasser, Anisotropie. Wirkt nach „Spiel neu starten“. Bevölkerungsdichte gibt es nicht.
-- Fixes und Ports bis test.29:
-  - Placed-View-Fix aus VIctory-AMD (Einbruch nach 30 min weg)
-  - DSP-Faltung (Telefon/TV hörbar)
-  - Ambient-Violett-Filter
-  - Bewegungsunschärfe ganz aus
-  - Textur-Aufräumen sanfter
-  - Tabellen-Memo für eigene Plätze
-  - asyncComputeEnabled=false
+## Stand v0.9.0-test.32 (auf test.29/test.31 aufgebaut)
+- Ziel des Besitzers: **30 fps stabil**, am Ende nativ 30 oder nahe dran (mit Frame-Gen 2x darüber). Er will große
+  Sprünge pro Build, keine Builds ohne Fortschritt (test.31 war nur test.29 wieder, das kam schlecht an).
+- test.31 = Code von test.29 (test.30 per Revert raus). test.32 baut darauf auf, Commits:
+  - 8ce837c Epoche: Die erste Nutzung einer Textur in einer Liste bewegt `HostList::epoch` nicht mehr (`transition`,
+    Vacant-Zweig), die Epoche läuft in einem eigenen Zahlenbereich pro Liste statt über einen globalen Zähler.
+    Schalter `VICTORY_FIRST_USE_KEEPS_EPOCH=0`. Begründung im Code: Was ein bereitgemachter Leser liest, steht schon in
+    den States der Liste; dessen Änderung bewegt die Epoche weiter. Zählzeile alle 10 s („descriptor tables a frame“).
+  - 31616a1 Wächter: `watch::guard` schaut nur unter der geteilten Sperre (`inspect_guards`), wenn nichts zu schützen,
+    abzudecken oder zu notieren ist (alles Nicht-Saubere ruht/ist fremd/left_alone, alles Geschützte ist sauber);
+    `publish` ebenso. Schalter `VICTORY_QUICK_GUARD=0`. Zählzeile „guarded view memory asked about a frame“.
+  - 07aed78 Eigene Frame-Gen: test.30-Overlay wieder drin (Anzeigen-Ebene über jedes gezeigte Bild), aber FidelityFX
+    bekommt statt `None` eine durchsichtige Ebene (`Presenter::framegen_blank`, einmal mit dem Pass `blank` in
+    `interp.rs` geleert). Annahme: Der fps-Verlust von test.30 kam daher, dass FidelityFX ohne UI-Ebene einen anderen
+    Präsentationsweg nimmt. Schalter `VICTORY_INTERP_UI=0`. FSR 2x unverändert.
+- FSR 2x Frame-Gen ist Standard. Der Besitzer meldet mit test.31 und FSR 2x keine großen Grafikfehler im Spiel.
+- Eigene Frame-Gen 2x/3x/4x (`crates/victory-gpu/src/interp.rs`), live umschaltbar im F1-Menü.
+- Grafikmenü „Eigene Werte“ mit PC-Stufen (lodScale, Gras, smallCullThreshold, Textur-Streaming, Spiegelungen, Wasser,
+  Anisotropie). Wirkt nach „Spiel neu starten“.
 - Werte des Testers: „Dunkle Bereiche“ (VICTORY_AMBIENT) 0.8, Eigene Werte mit Sichtweite 0.3.
 
-## Offene Punkte
-- HUD-Wechsel mit eigener 2x: erst wieder angehen, wenn klar ist, warum der test.30-Weg die fps kostete. Ein neuer
-  Versuch nur abschaltbar (Umgebungsvariable, standardmäßig aus) und mit Vergleich `summary: … fps` gegen test.29.
-  Was test.30 im eigenen Modus anders machte: `fg.register_ui(None, …)` in jedem Bild (die HUD-Ebene ging nicht mehr an
-  FidelityFX), ein Overlay-Pass in voller Auflösung, eine SRV pro Bild. Ob der Verlust echt war oder nur MangoHud anders
-  zählte, ist ungeklärt.
-- Auf der Straße mehr Texturfehler (aufploppen/flackern) mit eigener 2x als mit FSR 2x. Prüfen mit FSR 2x an derselben
-  Stelle und mit Sichtweite 0.3 gegen Standard.
-- Empfehlung an Tester: FSR 2x (bestes Bild, keine HUD-Fehler).
+## Offene Punkte (zuerst mit dem test.32-Log klären)
+- Wirken die drei Teile? Im Normal-Log: `summary:` (fps, preparing, copies) gegen test.31 an ähnlicher Stelle
+  (Haus/Straße); Zählzeilen „descriptor tables a frame … % ready“ und „guarded view memory … only looked at / taken“.
+  Im Debug-Log: „waits for the write trackers' locks per frame … guards N ms“ (test.31: 1.000 Wartevorgänge, 145–183 ms).
+- Eigene 2x: Flackert noch etwas (Intro-Video, Ladebildschirm, Icons)? Sind die fps gleich wie mit test.29 eigenem 2x?
+  Funkelnde Lichter (Ofen, Aquarium) mit eigener 2x: Fehler der Bewegungssuche bei glitzernden Glanzlichtern, offen.
+- Auf der Straße mehr Texturfehler mit eigener 2x als mit FSR 2x (aus test.30), offen.
 
 ## Messwerte
-- Normal gespielt (test.29, Eigene Werte): im Schnitt 17 echte fps, Median 13. Im Stand 20–26, beim Fahren 14–20 (mit FSR 2x angezeigt etwa 20–35).
-- Debug-Log beim Fahren (8.300–8.900 Draws/Bild, Diagnose etwa 6 fps), Summe über alle Aufnahme-Threads pro Bild:
+- test.31 Normal-Build, FSR 2x, Haus/Straße (Log 18:41): 171 s Spiel, **9,0 echte fps, 121 ms/Bild, preparing 82,7 ms
+  (copies 47,4 ms bei 165 MB, copying back 23,8 ms bei 17–20 MB), Karte 63 %**, 7.467 Draws. MangoHud zeigt 15–24.
+- test.29/30 Normal-Log (17:59, 177 s): 13,9 fps, preparing 57,2 ms (copies 31,5, zurück 17,1), Karte 51 %.
+- **Der Übergabe-Thread (preparing) ist 70–80 % der Bildzeit.** Für 30 fps muss er unter 33 ms.
+- test.31 Debug-Log (18:35, Diagnose etwa 7 fps, 130–140 ms/Bild):
+  - preparing 59–66 ms: lists' steps 42–44 (Refreshes 32–34 ms in 53–56 Flushes mit 5.900–6.500 Bereichen, davon
+    4.900–5.600 schon als unverändert bekannt), copies and fills 5–6, Kopien im Kartenspeicher 10–11, Schreibüberwachung
+    fragen 6, Submission-Lock 2–3, Heap-Records 3–6. **41 Submissions pro Bild** (Thread des Titels).
+  - **Wächter-Sperre: ~1.000 Wartevorgänge, 145–183 ms pro Bild auf allen Threads**, davon Aufnahme-Threads 38–53 ms.
+    Schutzwechsel 20–40 ms, 1.000–1.330 Blöcke pro Bild schreibgeschützt, 474 Schreibfehler (guard faults) pro Bild.
+    1.068 Seiten pro Bild nach Ruhe-Ende ganz neu genommen (~67 MB), 748 per Diff (46 MB verglichen).
+  - Die 8 `victory-wide`-Threads arbeiten nur ~11 ms pro Bild: Die Refreshes warten auf Sperren, nicht auf Rechenzeit.
+  - Aufnahme-Threads des Titels: 5 × ~93 ms CPU pro Bild (Diagnose), Übergabe-Thread des Titels ~68 ms.
+  - Landen (Zurückkopieren): Merge 9 ms (40 ms auf 8 Threads), 5–7 ms Wächter öffnen/notieren.
+- Ältere Messung test.29 (Debug, Fahren, 8.300–8.900 Draws/Bild), Summe über alle Aufnahme-Threads pro Bild:
 
 | Posten | Anzahl × Zeit je Aufruf | Summe/Bild |
 |---|---|---|
@@ -72,37 +82,30 @@ kritisch – eigene bessere Ideen sind ausdrücklich erwünscht.
 | indirect: prepare | 7.347 × 40,1 µs | 295 ms |
 | bind: descriptor tables | 17.177 × 19,1 µs | 328 ms |
 
-  Aufteilung von „bind: descriptor tables“:
-
-| Teil | Anzahl × Zeit je Aufruf | Summe/Bild |
-|---|---|---|
-| Kopien bekannter Views | 121.024 × 0,8 µs | 99 ms |
-| Erkennung + eigene Plätze | | 51,6 ms |
-| bekannt, aber neu bereitgemacht (Epoche) | 8.800 × 5,1 µs | 45 ms |
-| Konstantenplätze | 21.861 × 1,3 µs | 28 ms |
-| dynamische Plätze | | 9 ms |
-| Schlüssel | | 5,6 ms |
-| unaufgeschlüsselt | | ~85 ms |
-
-  Außerhalb der Tabellen: root views 38 ms, Textur-Uploads 18 ms und etwa 130 ms noch nicht aufgeschlüsselt.
-- Übergabe-Thread: 80–94 ms/Bild (Kopien zur Karte 50–55 ms, Zurückkopieren 19–28 ms). Beide Seiten liegen nahe an der Bildzeit.
-- Die GPU rechnet nur etwa 18–25 ms pro Bild: Sie ist nicht die Grenze. Der Shader-Cache ist warm, Vorbau bringt nichts.
+  Aufteilung von „bind: descriptor tables“: Kopien bekannter Views 121.024 × 0,8 µs (99 ms), Erkennung + eigene Plätze
+  51,6 ms, bekannt aber neu bereitgemacht (Epoche) 8.800 × 5,1 µs (45 ms), Konstantenplätze 21.861 × 1,3 µs (28 ms),
+  dynamische Plätze 9 ms, Schlüssel 5,6 ms, unaufgeschlüsselt ~85 ms (vermutlich Messaufwand).
+- Die GPU ist nicht die Grenze (Karte 50–63 % ausgelastet).
 
 ## Ziel und Plan
-- Meilensteine:
-  - M2: 30 fps angezeigt mit Frame-Gen (nahezu erreicht)
-  - M3: richtige Darstellung, mehr native fps (nächstes Ziel 24 echte, Ansporn 30)
-  - M4: 30 nativ, dann x2 auf 60
-- Großer Umbau, beide Seiten:
-  1. Deskriptortabellen pro Draw billiger (`crates/victory-gpu/src/draw.rs`: `tables()`, `table_entry()`; `descriptor/host.rs`: `make_listed()`, `copy_from`):
-     - Kopien einer Tabelle bündeln (ein CopyDescriptors)
-     - „bekannt, neu bereit“ vermeiden (was bewegt die Epoche: `HostList::changed_something` bei transition, settle, twins_written, defer_copy, defer)
-     - Konstantenplätze billiger
-     - Allokationen und Schleifen in `tables()` entfernen
-     - die übrigen ~130 ms in draw bind/indirect prepare erst messen
-  2. Übergabe-Thread entlasten: Kopien und Zurückkopieren auf Helfer-Threads oder die GPU. Vorbilder in trustno1-coder/VIctory-NVIDIA (dort meist standardmäßig aus): SNAP/SEND_BESIDE 059e5c5, FRONT_SIFT 4e42a1d / FLUSH_SIFT c2aaf90, CBV_ONCE 311cbba, 8-GB-Texturpriorität 739f833. Die Patches lassen sich nicht sauber anwenden: von Hand übertragen.
-  3. Texturen, die in der Welt aufploppen oder flackern: Warnungen „texture … changed after its upload … uploaded again“ und das Textur-Aufräumen ansehen.
-- Jede Optimierung abschaltbar über eine Umgebungsvariable, im README mit EN/DE-Zeile.
+- Meilensteine: M2 30 fps angezeigt mit Frame-Gen (nahezu), M3 mehr native fps (24, Ansporn 30), M4 30 nativ, dann x2.
+- Nächste Hebel, nach Wirkung geordnet (jeweils abschaltbar, README EN/DE, Schalter in docs/HISTORY.md):
+  1. **Wächter-Sperre weiter entlasten**: Der Fault-Handler (`watch.rs`, `open` unter `guards()`) und das Schützen
+     (`protect`/`cover`/`protect_alias` mit VirtualProtect unter der exklusiven Sperre) halten sie. Ideen: VirtualProtect
+     außerhalb der Sperre mit sauberem Protokoll (vorher genau prüfen: ein Fault zwischen Schutz und Notiz darf keinen
+     Block als sauber hinterlassen), Sperre nach Bereichen teilen (Achtung: Aliase über Bereiche).
+  2. **Ruhezeiten an die Bildzeit anpassen**: `VICTORY_GUARD_REST=50000` (AppRun) stammt aus Zeiten mit ~60 ms Bildern.
+     Bei 100–120 ms pro Bild ruht ein jedes Bild beschriebener Block nicht über das nächste Bild: Schutz, Fault und
+     ganze Kopie pro Bild (1.068 Seiten, 1.300 Schutzwechsel, 474 Faults). Vorsicht: CPU-Kopien (nicht im
+     Kartenspeicher) nehmen ruhende Blöcke bei jedem Refresh ganz (kein Diff), längere Ruhe kostet dort Kopien.
+  3. **41 Submissions pro Bild**: feste Kosten pro Submission (ask_once 6 ms, Heap-Records, Lock). `VICTORY_JOIN_PARTS`
+     ist 4, `joinable` lässt Teile mit `Step::Copy`/`Step::Run` nicht zu.
+  4. Aufnahme-Seite: `make_listed` (ein Hash-Lookup statt drei je Platz), Konstantenplätze (CBV_ONCE aus
+     VIctory-NVIDIA 311cbba, dort standardmäßig aus), dann Rest von draw bind/indirect prepare messen.
+  5. Übernahmen aus trustno1-coder/VIctory-NVIDIA nur von Hand: FRONT_SIFT 4e42a1d (bei uns bringt es wohl nur
+     Lastverteilung: `ask_ahead` ist mit ask_once meist ein No-op), SEND_BESIDE 059e5c5 (unser send.rs ist schon
+     parallel), 8-GB-Texturpriorität 739f833.
+- Messbitten knapp halten: ein Normal-Log und, wenn nötig, ein Debug-Log an derselben Stelle.
 
 ## Zum Schluss jeder Arbeit
 Diese Datei im selben Format aktualisieren: Stand, Version, was geändert wurde (Commits), Messwerte, offene Fehler,

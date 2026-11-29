@@ -220,6 +220,9 @@ Commands: `--setup`, `--prebuild`, `--run`, `--capture` (diagnostics build: save
 | `LEONUESEN_ASYNC_COMPUTE=1` | With `maximal` and `performance`: the title's compute work on a queue of its own, as the title has it (from v0.9.0-test.25 on its graphics queue) |
 | `VICTORY_TEXTURE_CHURN=1` | Textures let go from 88 % of the video memory budget down to 85 %, past 95 % after 1.5 s idle, as up to v0.9.0-test.24 |
 | `VICTORY_OWN_READY_ONCE=0` | Every slot of the title's own tables gone through at every draw, as up to v0.9.0-test.24 |
+| `VICTORY_QUICK_GUARD=0` | Every look at guarded title memory takes the guards' lock for itself, also when it changes nothing, as up to v0.9.0-test.31 |
+| `VICTORY_FIRST_USE_KEEPS_EPOCH=0` | A texture's first use in a list makes what was made ready in it be gone through again, as up to v0.9.0-test.31 |
+| `VICTORY_INTERP_UI=0` | With the layer's own frames in between, the overlay plane (HUD, minimap) goes to FidelityFX's swap chain and comes and goes with every frame of ours, as in v0.9.0-test.29 and test.31 |
 | `LEONUESEN_FRAMEGEN=0` | Without FidelityFX frame generation (on by default since v0.9.0-test.20 when the FidelityFX files are there; takes FidelityFX as the upscaler) |
 | `LEONUESEN_FRAMEGEN=3\|4`, `VICTORY_INTERP=<2..4>`, `VICTORY_INTERP_RADIUS=<n>` | The layer's own frames in between: 3 or 4 frames shown for each of the title's (from v0.9.0-test.26), searched within n quarter-size texels (12: 48 pixels) |
 | `LEONUESEN_CUSTOM=1` with `LEONUESEN_LOD`, `LEONUESEN_GRASS`, `LEONUESEN_CULL`, `LEONUESEN_TEXSPEED`, `LEONUESEN_SSRO`, `LEONUESEN_WATER=low\|high`, `LEONUESEN_ANISO` | The title's settings one by one over the Spielgrafik step (lodScale, grassLod, smallCullThreshold, maxTexUpgradesPerFrame, ssroSampleCount, water reflections, anisotropicFiltering; F1: Eigene Werte) |
@@ -492,6 +495,9 @@ Befehle: `--setup`, `--prebuild`, `--run`, `--capture` (Diagnose-Build: speicher
 | `LEONUESEN_ASYNC_COMPUTE=1` | Mit `maximal` und `performance`: die Rechenarbeit des Titels auf einer eigenen Queue, wie der Titel sie hat (ab v0.9.0-test.25 auf seiner Grafik-Queue) |
 | `VICTORY_TEXTURE_CHURN=1` | Texturen ab 88 % des Grafikspeicher-Budgets bis 85 % freigeben, über 95 % nach 1,5 s ohne Nutzung, wie bis v0.9.0-test.24 |
 | `VICTORY_OWN_READY_ONCE=0` | Jeder Platz der eigenen Tabellen des Titels bei jedem Zeichenbefehl durchgegangen, wie bis v0.9.0-test.24 |
+| `VICTORY_QUICK_GUARD=0` | Jeder Blick auf bewachten Spielspeicher nimmt die Sperre der Wächter für sich allein, auch wenn er nichts ändert, wie bis v0.9.0-test.31 |
+| `VICTORY_FIRST_USE_KEEPS_EPOCH=0` | Die erste Nutzung einer Textur in einer Liste lässt das dort bereits Bereitgemachte erneut durchgehen, wie bis v0.9.0-test.31 |
+| `VICTORY_INTERP_UI=0` | Mit den eigenen Zwischenbildern geht die Anzeigen-Ebene (HUD, Minimap) an den FidelityFX-Swapchain und flackert mit jedem eigenen Bild, wie in v0.9.0-test.29 und test.31 |
 | `LEONUESEN_FRAMEGEN=0` | Ohne FidelityFX-Frame-Generierung (seit v0.9.0-test.20 standardmäßig an, wenn die FidelityFX-Dateien da sind; nimmt FidelityFX als Hochskalierer) |
 | `LEONUESEN_FRAMEGEN=3\|4`, `VICTORY_INTERP=<2..4>`, `VICTORY_INTERP_RADIUS=<n>` | Eigene Zwischenbilder der Schicht: 3 oder 4 gezeigte Bilder je Bild des Titels (ab v0.9.0-test.26), gesucht innerhalb von n Texeln in Viertelgröße (12: 48 Pixel) |
 | `LEONUESEN_CUSTOM=1` mit `LEONUESEN_LOD`, `LEONUESEN_GRASS`, `LEONUESEN_CULL`, `LEONUESEN_TEXSPEED`, `LEONUESEN_SSRO`, `LEONUESEN_WATER=low\|high`, `LEONUESEN_ANISO` | Die Einstellungen des Titels einzeln über der Spielgrafik-Stufe (lodScale, grassLod, smallCullThreshold, maxTexUpgradesPerFrame, ssroSampleCount, Wasserspiegelung, anisotropicFiltering; F1: Eigene Werte) |
