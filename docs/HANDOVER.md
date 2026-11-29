@@ -46,6 +46,24 @@ kritisch – eigene bessere Ideen sind ausdrücklich erwünscht.
   - asyncComputeEnabled=false
 - Werte des Testers: „Dunkle Bereiche“ (VICTORY_AMBIENT) 0.8, Eigene Werte mit Sichtweite 0.3.
 
+## Rückmeldung zu test.30 (offen, zuerst klären)
+- Eigene Frame-Gen 2x: Minimap/HUD flackern nicht mehr, **aber die fps fielen deutlich**. Ursache noch unklar.
+  - Mit dem Normal-Log von test.30 (eigene 2x) vergleichen: `summary: … fps` (echte fps) und
+    `own frames in between, last 10 s: N shown` gegen test.29.
+  - Verdächtig ist, was test.30 im eigenen Modus ändert:
+    - `separate_ui` (Szene und UI getrennt komponiert)
+    - `fg.register_ui(None, …)` in jedem Bild
+    - der Overlay-Pass in `interp.rs` (record: `overlaid`)
+    - die SRV-Erzeugung pro Bild
+  - Möglich ist auch, dass test.29 durch FidelityFX-UI-Komposition zusätzliche Presents hatte, die MangoHud mitzählte.
+    Dann wäre der „Verlust“ nur die Anzeige.
+- Auf der Straße wieder mehr Texturfehler (aufploppen/flackern) als kurz vorher mit FSR 2x. Mögliche Ursachen:
+  - der Modus (eigene 2x gegen FSR 2x)
+  - die Gegend
+  - die Eigenen Werte (Sichtweite 0.3)
+  - Prüfen mit FSR 2x an derselben Stelle.
+- Bis das geklärt ist: FSR 2x als Standard empfehlen (bestes Bild, keine HUD-Fehler).
+
 ## Messwerte
 - Normal gespielt (test.29, Eigene Werte): im Schnitt 17 echte fps, Median 13. Im Stand 20–26, beim Fahren 14–20 (mit FSR 2x angezeigt etwa 20–35).
 - Debug-Log beim Fahren (8.300–8.900 Draws/Bild, Diagnose etwa 6 fps), Summe über alle Aufnahme-Threads pro Bild:
