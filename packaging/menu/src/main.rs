@@ -292,7 +292,7 @@ fn picture_rows(ui: &mut egui::Ui, now: &mut Values) {
         choice(ui, &mut now.fullscreen, ["Fenster", "Vollbild"]);
     });
     ui.separator();
-    row(ui, "Spielgrafik", "Leistung: weniger Objekte, Gras, Schatten und Effekte = mehr fps · nach Neustart", |ui| {
+    row(ui, "Spielgrafik", "Weniger Objekte, Gras und Effekte = mehr fps · nach Neustart", |ui| {
         let mut game = !now.performance;
         choice(ui, &mut game, ["Leistung", "Wie das Spiel"]);
         now.performance = !game;
