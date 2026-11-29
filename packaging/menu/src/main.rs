@@ -453,7 +453,7 @@ fn performance_rows(ui: &mut egui::Ui, now: &mut Values) {
         choices(ui, &mut now.memory, &["Grafikkarte", "Kopien", "direkt"]);
     });
     ui.separator();
-    row(ui, "Hochskalierung", "Spiel = weniger Kopien, schneller · FSR = wie bisher (nötig für Frame-Gen.)", |ui| {
+    row(ui, "Hochskalierung", "Spiel = weniger Kopien, schneller (auch mit eigener 2x–4x) · FSR = schärfer, nötig für FSR-Frame-Gen.", |ui| {
         choice(ui, &mut now.fsr, ["Spiel", "FSR"]);
     });
     ui.separator();
@@ -461,7 +461,7 @@ fn performance_rows(ui: &mut egui::Ui, now: &mut Values) {
         choice(ui, &mut now.whole_uploads, ["Änderungen", "Ganze Blöcke"]);
     });
     ui.separator();
-    row(ui, "Frame-Generierung", "2x–4x eigene · wirkt sofort", |ui| {
+    row(ui, "Frame-Generierung", "2x–4x eigene, mit Hochskalierung Spiel am schnellsten · zwischen FSR und eigenen nach Neustart", |ui| {
         choices(ui, &mut now.framegen, &["Aus", "FSR", "2x", "3x", "4x"]);
     });
 }

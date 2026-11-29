@@ -10502,32 +10502,36 @@ impl Host {
                 p.framegen_blank = made.map(|b| (b, false));
             }
             let blank_ready = p.framegen_blank.as_ref().filter(|(_, ready)| *ready).map(|(b, _)| b.clone());
-            let separate_ui = p.framegen.as_ref().is_some_and(|fg| {
-                if planes.is_some() {
-                    if p.framegen_plane.is_none() {
-                        p.framegen_plane = crate::compose::Composer::single_plane(self, format).ok();
-                    }
-                    if p.framegen_ui.is_none() {
-                        let mut desc = back.GetDesc();
-                        desc.Flags = D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;
-                        let heap = D3D12_HEAP_PROPERTIES { Type: D3D12_HEAP_TYPE_DEFAULT, ..Default::default() };
-                        let _ = self.device.CreateCommittedResource(
-                            &heap, D3D12_HEAP_FLAG_NONE, &desc, D3D12_RESOURCE_STATE_COMMON, None, &mut p.framegen_ui,
-                        );
-                    }
+            // The overlay plane apart from the picture: for FidelityFX's swap
+            // chain, or for our own frames, which draw it over every frame
+            // shown (also with no FidelityFX swap chain: our frames on the
+            // title's own upscaler, from test.34).
+            if planes.is_some() && (p.framegen.is_some() || own_ui) {
+                if p.framegen_plane.is_none() {
+                    p.framegen_plane = crate::compose::Composer::single_plane(self, format).ok();
                 }
-                let ui = p.framegen_ui.as_ref().filter(|_| planes.is_some() && p.framegen_plane.is_some());
-                if own_ui {
+                if p.framegen_ui.is_none() {
+                    let mut desc = back.GetDesc();
+                    desc.Flags = D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;
+                    let heap = D3D12_HEAP_PROPERTIES { Type: D3D12_HEAP_TYPE_DEFAULT, ..Default::default() };
+                    let _ = self.device.CreateCommittedResource(
+                        &heap, D3D12_HEAP_FLAG_NONE, &desc, D3D12_RESOURCE_STATE_COMMON, None, &mut p.framegen_ui,
+                    );
+                }
+            }
+            let ui = p.framegen_ui.as_ref().filter(|_| planes.is_some() && p.framegen_plane.is_some());
+            let separate_ui = match p.framegen.as_ref() {
+                Some(fg) if own_ui => {
                     // FidelityFX's swap chain goes on as with the plane, and
                     // draws nothing (the first frame: the plane as before,
                     // while the blank one is made).
                     let given = blank_ready.as_ref().or(ui);
                     let _ = fg.register_ui(given, [width, height]);
                     ui.is_some()
-                } else {
-                    fg.register_ui(ui, [width, height]) && ui.is_some()
                 }
-            });
+                Some(fg) => fg.register_ui(ui, [width, height]) && ui.is_some(),
+                None => own_ui && ui.is_some(),
+            };
             let composed = if let Some((over, over_state, base_fmt, over_fmt)) = planes {
                 copy.keep(over);
                 if let Some(composer) = p.composer.as_mut() {

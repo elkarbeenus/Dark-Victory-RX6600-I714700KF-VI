@@ -1067,9 +1067,23 @@ dark_profile() {
 			# From test.27 FidelityFX's frame generation is set up for 1 to
 			# 4 alike, so that the F1 menu can switch between it and ours
 			# while the game runs (ours switches it off while it runs).
+			# From test.34 our own frames start without FidelityFX's swap chain
+			# (they draw the overlay plane themselves), so that the title keeps
+			# its own upscaler with Hochskalierung Spiel: 38 MB a frame copied
+			# for the card instead of 88, 0.8 MB copied back instead of 21.6
+			# (VIctory-NVIDIA ba360f5f2). Switching between FSR and ours then
+			# takes a restart; LEONUESEN_OWN_WITH_FSR=1 sets FidelityFX up as
+			# from test.27 to test.33.
 			case "${LEONUESEN_FRAMEGEN:-1}" in
 			0) export VICTORY_FRAMEGEN="${VICTORY_FRAMEGEN:-0}" VICTORY_INTERP="${VICTORY_INTERP:-0}" ;;
-			2 | 3 | 4) export VICTORY_FRAMEGEN="${VICTORY_FRAMEGEN:-1}" VICTORY_INTERP="${VICTORY_INTERP:-$LEONUESEN_FRAMEGEN}" ;;
+			2 | 3 | 4)
+				if [[ "${LEONUESEN_OWN_WITH_FSR:-0}" == 1 ]]; then
+					export VICTORY_FRAMEGEN="${VICTORY_FRAMEGEN:-1}"
+				else
+					export VICTORY_FRAMEGEN="${VICTORY_FRAMEGEN:-0}"
+				fi
+				export VICTORY_INTERP="${VICTORY_INTERP:-$LEONUESEN_FRAMEGEN}"
+				;;
 			*) export VICTORY_FRAMEGEN="${VICTORY_FRAMEGEN:-1}" VICTORY_INTERP="${VICTORY_INTERP:-0}" ;;
 			esac
 			log "FidelityFX: upscaler $VICTORY_FFX_UPSCALER, frame generation $VICTORY_FRAMEGEN (LEONUESEN_FRAMEGEN=0: off); own frames in between: ${VICTORY_INTERP:-0}x (LEONUESEN_FRAMEGEN=2|3|4; the F1 menu switches while the game runs)"
