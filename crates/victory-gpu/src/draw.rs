@@ -3422,9 +3422,10 @@ impl State {
         let (Some(host), Some(index)) = (heap.host(), heap.index(handle)) else {
             return;
         };
-        if let Some(view) = host.mirror(index, handle, true) {
+        let mirrored = part!("tables: a slot of the title's mirrored", host.mirror(index, handle, true));
+        if let Some(view) = mirrored {
             let access = table_access(u.kind, bindings, u.slot, u.table_offset_dwords);
-            readable(list, u.kind, &view, access);
+            part!("tables: what a slot of the title's shows made ready", readable(list, u.kind, &view, access));
             // Up to date by this draw: not the texture pass's to make.
             if crate::descriptor::host::is_texture_view(&view) {
                 host.texture_slot_tabled(index, true);
@@ -3514,7 +3515,7 @@ impl State {
         fresh.sort_unstable();
         for u in used.iter().filter(tables) {
             if !fresh.contains(&u.slot) {
-                self.table_entry(list, u, bindings, compute);
+                part!("tables: the title's own slots", self.table_entry(list, u, bindings, compute));
             }
         }
         let mut made = Few::default();
@@ -4509,11 +4510,12 @@ fn readable(list: &HostList, kind: ResourceType, view: &View, access: BufferAcce
     let view = placed.as_ref().unwrap_or(view);
     // Buffer views read title memory: their range is copied at submission;
     // what shaders write through unordered access goes back to it after.
-    if let Some((shadow, address, len)) = crate::descriptor::host::buffer_copy(view) {
+    let copy = part!("readable: finding a buffer view's copy", crate::descriptor::host::buffer_copy(view));
+    if let Some((shadow, address, len)) = copy {
         if kind == ResourceType::Uav {
-            access.prepare(list, &shadow, address, len, 0);
+            part!("readable: a written buffer view prepared", access.prepare(list, &shadow, address, len, 0));
         } else {
-            shadow.refresh(list, address, len);
+            part!("readable: a buffer view's copy refreshed", shadow.refresh(list, address, len));
         }
     }
     match (view, kind) {
@@ -4534,7 +4536,7 @@ fn readable(list: &HostList, kind: ResourceType, view: &View, access: BufferAcce
                     (Some(_), View::Shader(_, Some(desc))) => crate::resource::first_mip(desc),
                     _ => 0,
                 };
-                crate::texture::upload_from(list, *resource as This, first);
+                part!("readable: a texture's upload", crate::texture::upload_from(list, *resource as This, first));
             }
             // A depth texture shaders also write: what they wrote, first.
             list.twin_use(*resource as This, false, false);
@@ -4547,7 +4549,7 @@ fn readable(list: &HostList, kind: ResourceType, view: &View, access: BufferAcce
             } else {
                 SHADER_RESOURCE
             };
-            crate::list::ensure_state(list, *resource as This, state);
+            part!("readable: a texture's state", crate::list::ensure_state(list, *resource as This, state));
             #[cfg(feature = "diagnostics")]
             if tracing::enabled!(tracing::Level::DEBUG)
                 && let Some(t) = crate::resource::host_resource(*resource as This)

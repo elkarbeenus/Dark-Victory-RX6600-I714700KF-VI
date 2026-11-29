@@ -561,7 +561,7 @@ victory() {
 setup_game() {
 	section "Game files"
 	if [[ -z "$GAME_DIR" || ! -d "$GAME_DIR" || "${1:-}" == force ]]; then
-		ui_info "Bitte wähle den Ordner mit deinen eigenen Spieldateien.\n\nChoose the folder with your own game files."
+		ui_info "Bitte wähle den Spielordner.\n\nChoose the game folder."
 		GAME_DIR="$(ui_folder "Spielordner / Game folder")"
 		[[ -d "$GAME_DIR" ]] || die "Kein gültiger Ordner gewählt / no folder chosen: '$GAME_DIR'"
 		TITLE_EXE=""
@@ -850,8 +850,12 @@ do_update() {
 	if [[ -z "$want" || "$want" != "$got" ]]; then rm -f "$tmp"; die "Prüfsumme stimmt nicht, Update verworfen / checksum mismatch, update discarded"; fi
 	chmod +x "$tmp"
 	mv -f "$tmp" "$dest" || die "Konnte $dest nicht ersetzen / could not replace $dest"
-	log "updated; restarting"
-	exec "$dest" "$@"
+	# Started again as the user started it: up to test.15 the new AppImage
+	# was given this function's arguments (the tag, the download's and the
+	# checksum's addresses) and ended with "unknown option".
+	log "updated; restarting as started: $dest ${MAIN_ARGS[*]:-(the start window)}"
+	publish_log
+	exec "$dest" "${MAIN_ARGS[@]}"
 }
 
 # ---------------------------------------------------------------------------
@@ -960,6 +964,14 @@ dark_profile() {
 		VICTORY_RECORDED_BUFFERS=1 VICTORY_UAV_WRITE_PROOF=1 VICTORY_CARD_BUFFERS_MB=768
 		VICTORY_CARD_BUFFERS_MIN_KB=4096 VICTORY_CARD_SMALL_MB=256 VICTORY_UNDER_WIDE=0 VICTORY_LAND_ECHO=0
 		VICTORY_LAND_THREADS=6)
+	# Room the texture queue keeps for the render targets a world makes in
+	# its first frames: the layer's 3,072 MB were measured on a larger card
+	# with the Series X profile. With Series S at 1920x1080 on an RX 6600 XT
+	# the targets came to 1,170 to 1,430 MB (test.13 to test.15), and the
+	# rest of that room stood empty while textures waited in the first
+	# world's first 40 seconds (the cutscene before the boat mission:
+	# untextured, flat people where the scenes cut).
+	series_s+=(VICTORY_CARD_ROOM_FOR_TARGETS_MB=1792)
 	local -a series_x=(VICTORY_WINDOW_MAX=1600x900)
 	# A window by default (screenshots, other programs beside it); the
 	# picture stays 1920x1080 and is scaled into it. play.ps1's borderless
@@ -1524,6 +1536,7 @@ play() {
 # ---------------------------------------------------------------------------
 
 main() {
+	MAIN_ARGS=("$@")
 	case "${1:-}" in
 	--version) echo "$APP $(version_label "$VERSION")"; exit 0 ;;
 	--help | -h) sed -n '2,/^$/p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;

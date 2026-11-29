@@ -9,9 +9,12 @@
 //! is. The Series S profile's scene is upscaled by the title, and a window
 //! smaller than the picture scales it down again: soft.
 //!
-//! On top, the frame rate and the frame time (`VICTORY_FPS=1`, also while the
-//! title runs, [`crate::live`]): white figures on a dark box in the upper
-//! left corner, in a font of 3x5 dots drawn by the same pass.
+//! On top, an overlay (`VICTORY_FPS=1`, also while the title runs,
+//! [`crate::live`]): the frame rate and frame time, the card's busy share,
+//! the process's share of the processors and the submitting thread's
+//! preparing per frame, the card's memory against the budget the system
+//! gives us, and the PC's memory; white characters on a dark box in the
+//! upper left corner, in a font of 3x5 dots drawn by the same pass.
 
 use windows::Win32::Graphics::Direct3D::Fxc::D3DCompile;
 use windows::Win32::Graphics::Direct3D::ID3DBlob;
@@ -22,7 +25,7 @@ use windows::core::{PCSTR, s};
 use crate::host::Host;
 
 const SOURCE: &str = r#"
-#define RS "DescriptorTable(SRV(t0, numDescriptors=2), visibility=SHADER_VISIBILITY_PIXEL), RootConstants(num32BitConstants=4, b0, visibility=SHADER_VISIBILITY_PIXEL), StaticSampler(s0, filter=FILTER_MIN_MAG_MIP_LINEAR, addressU=TEXTURE_ADDRESS_CLAMP, addressV=TEXTURE_ADDRESS_CLAMP)"
+#define RS "DescriptorTable(SRV(t0, numDescriptors=2), visibility=SHADER_VISIBILITY_PIXEL), RootConstants(num32BitConstants=48, b0, visibility=SHADER_VISIBILITY_PIXEL), StaticSampler(s0, filter=FILTER_MIN_MAG_MIP_LINEAR, addressU=TEXTURE_ADDRESS_CLAMP, addressV=TEXTURE_ADDRESS_CLAMP)"
 Texture2D<float4> scene : register(t0);
 Texture2D<float4> over : register(t1);
 SamplerState smooth_ : register(s0);
@@ -34,43 +37,44 @@ V vs(uint id : SV_VertexID) {
     v.at = float4(v.uv * float2(2, -2) + float2(-1, 1), 0, 1);
     return v;
 }
-cbuffer Look : register(b0) { float sharp; float fps; float frame_ms; uint show; };
-// Figures and a few letters of 3x5 dots, a bit a dot from the top left,
-// row by row: 0-9, F, P, S, M, the point and the space.
-static const uint GLYPHS[16] = {
+cbuffer Look : register(b0) { float sharp; uint show; uint wide; uint rows; uint4 text[11]; };
+// Characters of 3x5 dots from the space (32) to the underscore (95), a bit a
+// dot from the top left, row by row: the space, %, -, ., /, :, 0-9, A-Z.
+static const uint FONT[64] = {
+    0, 0, 0, 0, 0, 21157, 0, 0,
+    0, 0, 0, 0, 0, 448, 8192, 4772,
     31599, 29850, 29671, 31207, 18925, 31183, 31695, 18727,
-    31727, 31215, 4815, 5103, 31183, 23421, 8192, 0
+    31727, 31215, 1040, 0, 0, 0, 0, 0,
+    0, 23530, 15083, 25166, 15211, 29391, 4815, 27470,
+    23533, 29847, 11044, 23277, 29257, 23549, 23403, 11114,
+    4843, 26474, 23275, 14478, 9367, 31597, 11117, 24557,
+    23213, 9389, 29351, 0, 0, 0, 0, 0
 };
-// The character at column `col` of line `line`: "FPS" and the frame rate,
-// "MS" and the frame time, each with one decimal.
-uint glyph_at(uint row, uint col) {
-    if (col < 4) {
-        if (row == 0) return col == 0 ? 10 : col == 1 ? 11 : col == 2 ? 12 : 15;
-        return col == 0 ? 13 : col == 1 ? 12 : 15;
-    }
-    float v = row == 0 ? fps : frame_ms;
-    uint n = uint(clamp(v, 0.0, 999.9) * 10.0 + 0.5);
-    uint h = (n / 1000) % 10, t = (n / 100) % 10, o = (n / 10) % 10, d = n % 10;
-    if (col == 4) return h == 0 ? 15 : h;
-    if (col == 5) return (h == 0 && t == 0) ? 15 : t;
-    if (col == 6) return o;
-    if (col == 7) return 14;
-    return d;
+// The character at column `col` of line `row` (TEXT_COLS a line, a byte each).
+static const uint TEXT_COLS = 24;
+uint char_at(uint row, uint col) {
+    uint i = row * TEXT_COLS + col;
+    uint4 four = text[i / 16];
+    uint word = (i / 4) % 4 == 0 ? four.x : (i / 4) % 4 == 1 ? four.y : (i / 4) % 4 == 2 ? four.z : four.w;
+    return (word >> ((i % 4) * 8)) & 0xffu;
 }
-// The numbers over the picture at pixel `at`: a dark box, white dots.
+// The overlay's lines over the picture at pixel `at`: a dark box, white dots.
 float3 numbers(float2 at, float3 c) {
-    if (show == 0) return c;
-    const float DOT = 4.0, CELL_W = 16.0, LINE_H = 28.0;
-    float2 lo = float2(14.0, 14.0), hi = float2(14.0 + 9.0 * CELL_W + 16.0, 14.0 + 2.0 * LINE_H + 10.0);
+    if (show == 0u || rows == 0u) return c;
+    const float DOT = 3.0, CELL_W = 12.0, LINE_H = 21.0, PAD = 8.0;
+    float2 lo = float2(12.0, 12.0);
+    float2 hi = lo + float2(float(wide) * CELL_W + 2.0 * PAD - (CELL_W - 3.0 * DOT), float(rows) * LINE_H + 2.0 * PAD - (LINE_H - 5.0 * DOT));
     if (any(at < lo) || any(at >= hi)) return c;
     c *= 0.3;
-    float2 p = at - float2(22.0, 20.0);
+    float2 p = at - lo - float2(PAD, PAD);
     if (p.x < 0.0 || p.y < 0.0) return c;
     uint row = uint(p.y / LINE_H), col = uint(p.x / CELL_W);
-    if (row > 1 || col > 8) return c;
+    if (row >= rows || col >= TEXT_COLS) return c;
     uint fx = uint(fmod(p.x, CELL_W) / DOT), fy = uint(fmod(p.y, LINE_H) / DOT);
-    if (fx > 2 || fy > 4) return c;
-    bool lit = ((GLYPHS[glyph_at(row, col)] >> (fy * 3 + fx)) & 1u) != 0u;
+    if (fx > 2u || fy > 4u) return c;
+    uint ch = char_at(row, col);
+    uint glyph = (ch >= 32u && ch < 96u) ? FONT[clamp(ch, 32u, 95u) - 32u] : 0u;
+    bool lit = ((glyph >> (fy * 3u + fx)) & 1u) != 0u;
     return lit ? float3(1.0, 1.0, 1.0) : c;
 }
 // The scene at `uv`, sharpened by `sharp`: each of the four neighbours a texel
@@ -131,7 +135,7 @@ pub(crate) fn sharpness() -> f32 {
     crate::live::value("VICTORY_SHARPEN").map_or(start, |v| v.clamp(0.0, 1.0))
 }
 
-/// Whether the frame rate is shown over the picture (`VICTORY_FPS=1`;
+/// Whether the overlay is shown over the picture (`VICTORY_FPS=1`;
 /// [`crate::live`] while the title runs).
 fn numbers_shown() -> bool {
     static START: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
@@ -139,30 +143,165 @@ fn numbers_shown() -> bool {
     crate::live::value("VICTORY_FPS").map_or(start, |v| v >= 0.5)
 }
 
+/// From the frame-rate line once a second (`host.rs`): the submitting
+/// thread's preparing per frame (ms) and the card's busy share (percent),
+/// as `f32` bits; `u32::MAX` while not known.
+static FRAME_STATS: [std::sync::atomic::AtomicU32; 2] =
+    [const { std::sync::atomic::AtomicU32::new(u32::MAX) }; 2];
+
+/// Notes what the frame-rate line found, for the overlay.
+pub(crate) fn note_frame_stats(preparing_ms: f64, busy_percent: f64) {
+    use std::sync::atomic::Ordering::Relaxed;
+    FRAME_STATS[0].store((preparing_ms as f32).to_bits(), Relaxed);
+    FRAME_STATS[1].store((busy_percent as f32).to_bits(), Relaxed);
+}
+
+/// Characters a line of the overlay (the shader's `TEXT_COLS`) and lines.
+const TEXT_COLS: usize = 24;
+const TEXT_ROWS: usize = 7;
+
+/// The overlay's lines: as bytes for the shader (four a word), the longest
+/// line's length and the number of lines.
+#[derive(Clone, Copy)]
+struct Text {
+    words: [u32; TEXT_COLS * TEXT_ROWS / 4],
+    wide: u32,
+    rows: u32,
+}
+
+impl Text {
+    const EMPTY: Text = Text { words: [0; TEXT_COLS * TEXT_ROWS / 4], wide: 0, rows: 0 };
+
+    /// Lines in capitals, figures and ` %-./:`; anything else shows as a
+    /// space, and what does not fit is left out.
+    fn of(lines: &[String]) -> Text {
+        let mut t = Text::EMPTY;
+        for (row, line) in lines.iter().take(TEXT_ROWS).enumerate() {
+            let line = line.trim_end();
+            let mut n = 0;
+            for (col, b) in line.bytes().take(TEXT_COLS).enumerate() {
+                let b = b.to_ascii_uppercase();
+                let i = row * TEXT_COLS + col;
+                t.words[i / 4] |= u32::from(b) << ((i % 4) * 8);
+                n = col + 1;
+            }
+            t.wide = t.wide.max(n as u32);
+            t.rows = row as u32 + 1;
+        }
+        t
+    }
+}
+
 /// Frames presented through the compositor, half a second at a time: the
-/// window's start, its frames, and the last rate and frame time.
+/// window's start and its frames, the process's processor time at its
+/// start (microseconds), and the overlay's lines made at its end.
 struct Rate {
     began: Option<std::time::Instant>,
     frames: u32,
-    shown: (f32, f32),
+    processor: u64,
+    text: Text,
 }
 
-static RATE: std::sync::Mutex<Rate> = std::sync::Mutex::new(Rate { began: None, frames: 0, shown: (0.0, 0.0) });
+static RATE: std::sync::Mutex<Rate> =
+    std::sync::Mutex::new(Rate { began: None, frames: 0, processor: 0, text: Text::EMPTY });
 
-/// A frame is presented: the frame rate and frame time to show.
-fn rate() -> (f32, f32) {
+/// The process's processor time so far (user and kernel), in microseconds.
+fn processor_us() -> u64 {
+    use windows_sys::Win32::Foundation::FILETIME;
+    use windows_sys::Win32::System::Threading::{GetCurrentProcess, GetProcessTimes};
+    let zero = FILETIME { dwLowDateTime: 0, dwHighDateTime: 0 };
+    let (mut created, mut exited, mut kernel, mut user) = (zero, zero, zero, zero);
+    // SAFETY: our own process and four valid out pointers.
+    unsafe { GetProcessTimes(GetCurrentProcess(), &mut created, &mut exited, &mut kernel, &mut user) };
+    let micros = |t: FILETIME| ((u64::from(t.dwHighDateTime) << 32) | u64::from(t.dwLowDateTime)) / 10;
+    micros(user) + micros(kernel)
+}
+
+/// The processors the system has.
+fn processors() -> u32 {
+    static N: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+    *N.get_or_init(|| {
+        use windows_sys::Win32::System::SystemInformation::{GetSystemInfo, SYSTEM_INFO};
+        // SAFETY: plain data the call fills in.
+        let mut info: SYSTEM_INFO = unsafe { std::mem::zeroed() };
+        // SAFETY: a valid out pointer.
+        unsafe { GetSystemInfo(&mut info) };
+        info.dwNumberOfProcessors.max(1)
+    })
+}
+
+/// The PC's memory in use and in all, in bytes.
+fn ram() -> Option<(u64, u64)> {
+    use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
+    // SAFETY: plain data the call fills in.
+    let mut m: MEMORYSTATUSEX = unsafe { std::mem::zeroed() };
+    m.dwLength = std::mem::size_of::<MEMORYSTATUSEX>() as u32;
+    // SAFETY: a valid structure with its length set.
+    if unsafe { GlobalMemoryStatusEx(&mut m) } == 0 {
+        return None;
+    }
+    Some((m.ullTotalPhys.saturating_sub(m.ullAvailPhys), m.ullTotalPhys))
+}
+
+/// The overlay's lines from what was measured: frame rate and frame time
+/// (over the compositor's presents), the card's busy share and the
+/// submitting thread's preparing per frame (the frame-rate line), the
+/// process's share of all processors, the card's memory in use against the
+/// budget the system gives us, and the PC's memory.
+fn overlay_lines(fps: f32, frame_ms: f32, processor: f32, video: Option<[u64; 4]>, ram: Option<(u64, u64)>) -> Vec<String> {
+    use std::sync::atomic::Ordering::Relaxed;
+    let stat = |i: usize| {
+        let bits = FRAME_STATS[i].load(Relaxed);
+        (bits != u32::MAX).then_some(f32::from_bits(bits))
+    };
+    let gb = |bytes: u64| bytes as f64 / f64::from(1u32 << 30);
+    let mut lines = vec![format!("FPS   {fps:6.1}"), format!("FRAME {frame_ms:6.1} MS")];
+    lines.push(match stat(1) {
+        Some(busy) => format!("GPU   {busy:6.0} %"),
+        None => "GPU        - %".into(),
+    });
+    lines.push(format!("CPU   {processor:6.0} %"));
+    if let Some(prep) = stat(0) {
+        lines.push(format!("PREP  {prep:6.1} MS"));
+    }
+    if let Some([budget, used, ..]) = video {
+        lines.push(format!("VRAM  {:6.1} / {:.1} GB", gb(used), gb(budget)));
+    }
+    if let Some((used, all)) = ram {
+        lines.push(format!("RAM   {:6.1} / {:.1} GB", gb(used), gb(all)));
+    }
+    lines
+}
+
+/// A frame is presented: the overlay's lines to show (made anew each half
+/// second, and only while it is shown).
+fn rate(host: &Host, shown: bool) -> Text {
     let now = std::time::Instant::now();
     let mut r = RATE.lock().unwrap_or_else(|e| e.into_inner());
-    let began = *r.began.get_or_insert(now);
+    let began = match r.began {
+        Some(began) => began,
+        None => {
+            r.began = Some(now);
+            r.processor = processor_us();
+            now
+        }
+    };
     r.frames += 1;
     let took = now.duration_since(began).as_secs_f32();
     if took >= 0.5 {
         let frames = r.frames.saturating_sub(1).max(1) as f32;
-        r.shown = (frames / took, took * 1000.0 / frames);
+        let processor = processor_us();
+        let share = processor.saturating_sub(r.processor) as f32 / 1e4 / took / processors() as f32;
+        r.text = if shown {
+            Text::of(&overlay_lines(frames / took, took * 1000.0 / frames, share.min(100.0), host.video_memory(), ram()))
+        } else {
+            Text::EMPTY
+        };
         r.began = Some(now);
         r.frames = 1;
+        r.processor = processor;
     }
-    r.shown
+    r.text
 }
 
 fn compile(entry: PCSTR, target: PCSTR) -> windows::core::Result<ID3DBlob> {
@@ -301,9 +440,13 @@ impl Composer {
             list.SetGraphicsRootSignature(&self.root);
             list.SetPipelineState(&self.pso);
             list.SetGraphicsRootDescriptorTable(0, gpu);
-            let (fps, frame_ms) = rate();
-            let look = [sharpness().to_bits(), fps.to_bits(), frame_ms.to_bits(), u32::from(numbers_shown())];
-            list.SetGraphicsRoot32BitConstants(1, 4, look.as_ptr().cast(), 0);
+            let shown = numbers_shown();
+            let text = rate(host, shown);
+            // As the shader's `Look` (48 words: four and eleven of four).
+            let mut look = [0u32; 48];
+            look[..4].copy_from_slice(&[sharpness().to_bits(), u32::from(shown), text.wide, text.rows]);
+            look[4..4 + text.words.len()].copy_from_slice(&text.words);
+            list.SetGraphicsRoot32BitConstants(1, look.len() as u32, look.as_ptr().cast(), 0);
             list.IASetPrimitiveTopology(
                 windows::Win32::Graphics::Direct3D::D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST,
             );
@@ -358,6 +501,24 @@ mod compile_tests {
         for (entry, target) in [(s!("vs"), s!("vs_5_1")), (s!("ps"), s!("ps_5_1")), (s!("ps_plane"), s!("ps_5_1"))] {
             assert!(compile(entry, target).is_ok(), "a compositor program must compile");
         }
+    }
+
+    /// The overlay's lines fit its width, and its text holds them.
+    #[test]
+    fn the_overlay_lines_fit() {
+        let video = Some([7_100 << 20, 6_200 << 20, 0, 0]);
+        let ram = Some((10_100 << 20, 32_000 << 20));
+        let before = super::overlay_lines(16.5, 60.6, 48.0, video, ram);
+        super::note_frame_stats(46.6, 62.0);
+        let after = super::overlay_lines(999.9, 999.9, 100.0, video, ram);
+        for lines in [&before, &after] {
+            assert!(lines.iter().all(|l| l.len() <= super::TEXT_COLS), "{lines:?}");
+            assert!(lines.len() <= super::TEXT_ROWS, "{lines:?}");
+            let text = super::Text::of(lines);
+            assert_eq!(text.rows as usize, lines.len());
+            assert_eq!(text.words[0] & 0xff, u32::from(b'F'));
+        }
+        assert!(after.iter().any(|l| l.starts_with("PREP")), "{after:?}");
     }
 }
 

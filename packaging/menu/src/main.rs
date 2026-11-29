@@ -298,7 +298,7 @@ fn picture_rows(ui: &mut egui::Ui, now: &mut Values) {
         ui.add(egui::Slider::new(&mut now.reflect, 0.0..=1.5).step_by(0.1).fixed_decimals(1).show_value(true));
     });
     ui.separator();
-    row(ui, "FPS-Anzeige", "Bildrate und Frametime oben links im Bild · wirkt sofort", |ui| {
+    row(ui, "FPS-Anzeige", "Bildrate, GPU, CPU, VRAM und RAM oben links · wirkt sofort", |ui| {
         switch(ui, &mut now.hud);
     });
 }

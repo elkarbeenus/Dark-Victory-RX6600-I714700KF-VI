@@ -13,7 +13,7 @@ cat >"$dir/leonuesen.desktop" <<'DESKTOP'
 [Desktop Entry]
 Type=Application
 Name=Leonuesen Dark
-Comment=Runs an Xbox Series title from your own files (Proton)
+Comment=Runs an Xbox Series title through Proton
 Exec=AppRun
 Icon=leonuesen
 Terminal=false

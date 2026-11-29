@@ -755,15 +755,16 @@ fn card_clock_watch(clock: &'static CardClock) {
 }
 
 /// For the frame-rate line: [`CARD_CLOCK_US`] per frame, `ms` being the
-/// frame's time.
-fn card_clock_line(frames: f64, ms: f64) {
+/// frame's time. Returns the card's busy share (percent).
+fn card_clock_line(frames: f64, ms: f64) -> f64 {
     let [idle, behind, stood] = [0, 1, 2].map(|i| CARD_CLOCK_US[i].swap(0, Ordering::Relaxed) as f64 / 1000.0 / frames);
+    let busy = if ms > 0.0 { (100.0 * (1.0 - idle / ms)).clamp(0.0, 100.0) } else { 0.0 };
     tracing::info!(
-        "the card's clock per frame: nothing of ours queued {idle:.1} ms (the card about {:.0}% busy by this count), \
+        "the card's clock per frame: nothing of ours queued {idle:.1} ms (the card about {busy:.0}% busy by this count), \
          {behind:.1} ms of that while the submitting thread was working (the card idle behind us), the rest while the title \
-         had not submitted; the submitting thread stood waiting for the card {stood:.1} ms",
-        if ms > 0.0 { (100.0 * (1.0 - idle / ms)).clamp(0.0, 100.0) } else { 0.0 }
+         had not submitted; the submitting thread stood waiting for the card {stood:.1} ms"
     );
+    busy
 }
 
 /// Of the preparing: title memory copies (microseconds, bytes) and texture
@@ -9984,7 +9985,21 @@ impl Meter {
         late_line(frames);
         gpu_upload::log();
         crate::queue::behind_line(frames);
-        card_clock_line(frames, ms);
+        let busy = card_clock_line(frames, ms);
+        crate::compose::note_frame_stats(cpu, busy);
+        // One line a second with the main figures together, in every build:
+        // what the overlay shows, for reading a session's course at a glance
+        // (`grep summary:`).
+        if let Some([budget, used, ..]) = host().and_then(|h| h.video_memory()) {
+            tracing::info!(
+                "summary: {fps:.1} fps, {ms:.1} ms a frame; preparing {cpu:.1} ms (copies {copy_ms:.1}, textures \
+                 {texture_ms:.1}, copying back {back_ms:.1}); the card {busy:.0}% busy; its memory {} of {} MB; {draws:.0} draws; \
+                 room for textures: {}",
+                used >> 20,
+                budget >> 20,
+                if crate::resource::room_lately() { "yes" } else { "no, they wait" }
+            );
+        }
         #[cfg(feature = "diagnostics")]
         spans::line(frames);
         crate::shadow::back_line(frames);

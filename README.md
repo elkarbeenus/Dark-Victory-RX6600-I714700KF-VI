@@ -4,8 +4,8 @@
 
 ## English
 
-Leonuesen Dark runs an Xbox Series title from your own, legally obtained files on Linux and SteamOS through Proton,
-packed as a single AppImage. No game files are included.
+Leonuesen Dark runs an Xbox Series title on Linux and SteamOS through Proton, packed as a single AppImage. No game
+files are included.
 
 ### Status
 
@@ -183,8 +183,8 @@ GPL-3.0, as VIctory and the forks it builds on (see [LICENSE](LICENSE)). The bun
 
 ## Deutsch
 
-Leonuesen Dark startet einen Xbox-Series-Titel aus deinen eigenen, legal erworbenen Dateien unter Linux und SteamOS
-über Proton, verpackt als ein einziges AppImage. Spieldateien sind nicht enthalten.
+Leonuesen Dark startet einen Xbox-Series-Titel unter Linux und SteamOS über Proton, verpackt als ein einziges
+AppImage. Spieldateien sind nicht enthalten.
 
 ### Stand
 

@@ -1015,6 +1015,156 @@ fn thread_times() -> (u64, u64) {
     (micros(user), micros(kernel))
 }
 
+#[link(name = "ntdll")]
+unsafe extern "system" {
+    fn NtQueryInformationThread(
+        thread: *mut std::ffi::c_void,
+        class: i32,
+        out: *mut std::ffi::c_void,
+        len: u32,
+        returned: *mut u32,
+    ) -> i32;
+}
+
+/// A thread of the process at a census: its processor time so far (user and
+/// kernel, microseconds), its name, and the module its start address lies
+/// in (or the address).
+struct Census {
+    spent: u64,
+    name: String,
+    module: String,
+}
+
+/// Every tenth line: every thread of the process by processor time per
+/// frame since the census before, the busiest first, with its name and the
+/// module it started in, and the sums by module. The process ran 432 ms of
+/// processor time a frame on all threads at 60 ms a frame in
+/// v0.9.0-test.15's measuring run, and no line said whose: the title's own
+/// threads, the recording threads, ours (landing, heap records, texture
+/// refreshes) or Wine's.
+fn threads_line(frames: f64) {
+    use windows_sys::Win32::Foundation::{CloseHandle, FILETIME, INVALID_HANDLE_VALUE, LocalFree};
+    use windows_sys::Win32::System::Diagnostics::ToolHelp::{
+        CreateToolhelp32Snapshot, TH32CS_SNAPTHREAD, THREADENTRY32, Thread32First, Thread32Next,
+    };
+    use windows_sys::Win32::System::LibraryLoader::{
+        GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, GetModuleFileNameW,
+        GetModuleHandleExW,
+    };
+    use windows_sys::Win32::System::Threading::{
+        GetCurrentProcessId, GetThreadDescription, GetThreadTimes, OpenThread, THREAD_QUERY_INFORMATION,
+    };
+    /// `ThreadQuerySetWin32StartAddress`.
+    const START: i32 = 9;
+    static LINES: AtomicU64 = AtomicU64::new(0);
+    static FRAMES: Mutex<f64> = Mutex::new(0.0);
+    static BEFORE: Mutex<Option<HashMap<u32, u64>>> = Mutex::new(None);
+    let frames = {
+        let mut sum = FRAMES.lock().unwrap_or_else(|e| e.into_inner());
+        *sum += frames;
+        if !LINES.fetch_add(1, Relaxed).is_multiple_of(10) {
+            return;
+        }
+        std::mem::replace(&mut *sum, 0.0)
+    };
+    let module_of = |address: usize| -> String {
+        if address == 0 {
+            return "?".into();
+        }
+        let mut module = std::ptr::null_mut();
+        let mut path = [0u16; 260];
+        // SAFETY: a lookup by address that takes no reference, and a sized
+        // buffer for the module's path.
+        let len = unsafe {
+            if GetModuleHandleExW(
+                GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                address as *const u16,
+                &mut module,
+            ) == 0
+            {
+                return format!("{address:#x}");
+            }
+            GetModuleFileNameW(module, path.as_mut_ptr(), path.len() as u32) as usize
+        };
+        let path = String::from_utf16_lossy(&path[..len.min(path.len())]);
+        path.rsplit(['\\', '/']).next().unwrap_or("?").to_ascii_lowercase()
+    };
+    let mut now: HashMap<u32, Census> = HashMap::new();
+    // SAFETY: a snapshot of our own, walked with a sized entry; handles
+    // opened here are closed; the name is the system's, freed as asked.
+    unsafe {
+        let own = GetCurrentProcessId();
+        let snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
+        if snapshot == INVALID_HANDLE_VALUE {
+            return;
+        }
+        let mut entry = THREADENTRY32 { dwSize: size_of::<THREADENTRY32>() as u32, ..Default::default() };
+        let mut more = Thread32First(snapshot, &mut entry) != 0;
+        while more {
+            if entry.th32OwnerProcessID == own {
+                let thread = OpenThread(THREAD_QUERY_INFORMATION, 0, entry.th32ThreadID);
+                if !thread.is_null() {
+                    let zero = FILETIME { dwLowDateTime: 0, dwHighDateTime: 0 };
+                    let (mut created, mut exited, mut kernel, mut user) = (zero, zero, zero, zero);
+                    GetThreadTimes(thread, &mut created, &mut exited, &mut kernel, &mut user);
+                    let mut start = 0usize;
+                    NtQueryInformationThread(thread, START, (&raw mut start).cast(), 8, std::ptr::null_mut());
+                    let mut name = std::ptr::null_mut();
+                    let mut text = String::new();
+                    if GetThreadDescription(thread, &mut name) >= 0 && !name.is_null() {
+                        let len = (0..).take_while(|&i| *name.add(i) != 0).count();
+                        text = String::from_utf16_lossy(std::slice::from_raw_parts(name, len));
+                        LocalFree(name.cast());
+                    }
+                    CloseHandle(thread);
+                    now.insert(
+                        entry.th32ThreadID,
+                        Census { spent: micros(user) + micros(kernel), name: text, module: module_of(start) },
+                    );
+                }
+            }
+            more = Thread32Next(snapshot, &mut entry) != 0;
+        }
+        CloseHandle(snapshot);
+    }
+    let mut before = BEFORE.lock().unwrap_or_else(|e| e.into_inner());
+    let first = before.is_none();
+    let old = before.get_or_insert_with(HashMap::new);
+    let mut rows: Vec<(f64, u32, &Census)> = now
+        .iter()
+        .map(|(&id, c)| (c.spent.saturating_sub(old.get(&id).copied().unwrap_or(0)) as f64 / 1e3 / frames.max(1.0), id, c))
+        .filter(|&(ms, ..)| ms >= 0.05)
+        .collect();
+    rows.sort_by(|a, b| b.0.total_cmp(&a.0));
+    let mut by_module: Vec<(String, f64, u32)> = Vec::new();
+    for &(ms, _, c) in &rows {
+        match by_module.iter_mut().find(|m| m.0 == c.module) {
+            Some(m) => (m.1, m.2) = (m.1 + ms, m.2 + 1),
+            None => by_module.push((c.module.clone(), ms, 1)),
+        }
+    }
+    by_module.sort_by(|a, b| b.1.total_cmp(&a.1));
+    let total: f64 = rows.iter().map(|r| r.0).sum();
+    let mut text = String::new();
+    for (ms, id, c) in rows.iter().take(24) {
+        use std::fmt::Write as _;
+        let name = if c.name.is_empty() { "-" } else { c.name.as_str() };
+        let _ = write!(text, "; {id} {name} ({}) {ms:.1}", c.module);
+    }
+    let mut modules = String::new();
+    for (module, ms, n) in by_module.iter().take(12) {
+        use std::fmt::Write as _;
+        let _ = write!(modules, "; {module} {ms:.1} ms in {n}");
+    }
+    tracing::info!(
+        "threads by processor time per frame over {frames:.0} frames{}: {} threads, {total:.1} ms in all{text}",
+        if first { " (since they began: the first census)" } else { "" },
+        now.len()
+    );
+    tracing::info!("threads by the module they started in, processor time per frame{modules}");
+    *old = now.into_iter().map(|(id, c)| (id, c.spent)).collect();
+}
+
 /// The process's processor time so far (user, kernel), in microseconds.
 fn process_times() -> (u64, u64) {
     use windows_sys::Win32::Foundation::FILETIME;
@@ -1334,6 +1484,7 @@ pub(crate) fn log(frames: f64) {
         mb(c[C::ReadOnlyUavBytes as usize]),
     );
     kinds_line(frames);
+    threads_line(frames);
     let [together, written, mapped] =
         [0, 1, 2].map(|n| crate::watch::ALIASES[n].load(std::sync::atomic::Ordering::Relaxed));
     tracing::info!(
