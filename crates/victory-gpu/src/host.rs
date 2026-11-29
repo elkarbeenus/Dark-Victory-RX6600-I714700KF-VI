@@ -9791,6 +9791,9 @@ struct TearingSupport {
 
 struct Presenter {
     framegen: Option<crate::framegen::Presentation>,
+    /// Our own frames in between (`crate::interp`), for the swap chain's
+    /// size and format.
+    interp: Option<crate::interp::Interp>,
     framegen_plane: Option<crate::compose::Composer>,
     framegen_ui: Option<ID3D12Resource>,
     swap_chain: IDXGISwapChain3,
@@ -10346,6 +10349,11 @@ impl Host {
             format
         };
         let (width, height) = (desc.Width as u32, desc.Height);
+        // What our thread still shows of the last present, shown now: it
+        // takes the presenter's lock itself.
+        if crate::interp::on() {
+            crate::interp::finish_pending();
+        }
         let mut presenter = self.presenter.lock().unwrap_or_else(|e| e.into_inner());
         if presenter.is_none() {
             *presenter = match self.presenter(width, height, format) {
@@ -10367,6 +10375,8 @@ impl Host {
             if let Some(fg) = &mut p.framegen {
                 fg.disable(&p.swap_chain);
             }
+            crate::interp::wait_idle();
+            p.interp = None;
             // SAFETY: no back buffer is held; every submission was waited for.
             let resized = unsafe {
                 p.swap_chain
@@ -10598,6 +10608,25 @@ impl Host {
             let generated = p.framegen.as_mut().is_some_and(|fg|
                 fg.prepare(&p.swap_chain, &self.device, copy, [width, height], frame)
             );
+            // Our own frames in between: the first one goes over the back
+            // buffer now, our thread shows the rest and then this picture.
+            let later = if !generated && p.framegen.is_none() && crate::interp::on() {
+                if p.interp.as_ref().is_none_or(|i| !i.fits(width, height, format)) {
+                    p.interp = match crate::interp::Interp::new(&self.device, width, height, format) {
+                        Ok(made) => Some(made),
+                        Err(e) => {
+                            static ONCE: std::sync::Once = std::sync::Once::new();
+                            ONCE.call_once(|| {
+                                tracing::warn!(format = format.0, error = %e, "own frames in between not made for this swap chain (formats: RGBA8, RGB10A2, RGBA16F)");
+                            });
+                            None
+                        }
+                    };
+                }
+                p.interp.as_mut().and_then(|i| i.record(&copy.list, &back))
+            } else {
+                None
+            };
             copy.close();
             let flown = match slot {
                 Some(i) => {
@@ -10630,6 +10659,11 @@ impl Host {
             };
             let begin = generated.then(std::time::Instant::now);
             let presented = p.swap_chain.Present(u32::from(generated), flags);
+            if let Some(later) = later
+                && presented.is_ok()
+            {
+                crate::interp::hand_over(later);
+            }
             if generated && let Some(fg) = &mut p.framegen {
                 if presented.is_ok() {
                     fg.presented(&p.swap_chain, frame, begin.map_or(0, |at| at.elapsed().as_micros() as u64));
@@ -10647,6 +10681,54 @@ impl Host {
             return Some(probe.is_some_and(|b| crate::capture::black(&b)));
             #[cfg(not(feature = "diagnostics"))]
             Some(false)
+        }
+    }
+
+    /// For our own frames in between (`crate::interp`): `source` copied into
+    /// the swap chain's back buffer with `list` and presented; `fence` gets
+    /// `value` once the copy ran. False when there is no swap chain of
+    /// `source`'s size and format or a step failed.
+    pub(crate) fn interp_show(
+        &self,
+        source: &ID3D12Resource,
+        allocator: &ID3D12CommandAllocator,
+        list: &ID3D12GraphicsCommandList,
+        fence: &ID3D12Fence,
+        value: u64,
+    ) -> bool {
+        let mut presenter = self.presenter.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(p) = presenter.as_mut() else { return false };
+        // SAFETY: our swap chain, queue and lists; the list ran when the
+        // fence reached its last value (the caller waited).
+        unsafe {
+            let desc = source.GetDesc();
+            if (desc.Width as u32, desc.Height, desc.Format) != (p.width, p.height, p.format) {
+                return false;
+            }
+            let index = p.swap_chain.GetCurrentBackBufferIndex();
+            let Ok(back) = p.swap_chain.GetBuffer::<ID3D12Resource>(index) else {
+                return false;
+            };
+            if allocator.Reset().is_err() || list.Reset(allocator, None).is_err() {
+                return false;
+            }
+            list.ResourceBarrier(&[transition(&back, D3D12_RESOURCE_STATE_PRESENT, D3D12_RESOURCE_STATE_COPY_DEST)]);
+            list.CopyResource(&back, source);
+            list.ResourceBarrier(&[transition(&back, D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_PRESENT)]);
+            if list.Close().is_err() {
+                return false;
+            }
+            let Ok(run) = list.cast::<ID3D12CommandList>() else {
+                return false;
+            };
+            self.queue.ExecuteCommandLists(&[Some(run)]);
+            let _ = self.queue.Signal(fence, value);
+            let flags = if p.tearing && !p.fullscreen_requested {
+                DXGI_PRESENT_ALLOW_TEARING
+            } else {
+                DXGI_PRESENT(0)
+            };
+            p.swap_chain.Present(0, flags).is_ok()
         }
     }
 
@@ -10706,6 +10788,7 @@ impl Host {
             self.log_video_memory("right after the swap chain is made");
             Ok(Presenter {
                 framegen,
+                interp: None,
                 framegen_plane: None,
                 framegen_ui: None,
                 swap_chain,

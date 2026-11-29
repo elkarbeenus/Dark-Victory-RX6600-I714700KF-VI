@@ -60,16 +60,34 @@ struct Values {
     /// Blocks the title wrote go up whole at every refresh while they rest,
     /// as before, not by what differs (`VICTORY_REST_DIFF=0`).
     whole_uploads: bool,
-    framegen: bool,
+    /// 0 off, 1 FidelityFX (2x), 2 our own 3x, 3 our own 4x.
+    framegen: usize,
     /// The title's own graphics settings (`LEONUESEN_GRAPHICS`): 0 as the
     /// title had them (`game`), 1 low (`performance`), 2 lowest
     /// (`maximal`, the default).
     graphics: usize,
     /// Steam's performance overlay (MangoHud, `LEONUESEN_HUD`; on unless 0).
     mango: bool,
+    /// The title's settings one by one over the step (`LEONUESEN_CUSTOM`):
+    /// detail at a distance, grass, small objects left out, texture levels a
+    /// frame, screen-space reflection samples (1, 2), water reflections (low,
+    /// high), anisotropic filtering (4x, 8x, 16x).
+    custom: bool,
+    lod: f32,
+    grass: f32,
+    cull: f32,
+    texspeed: f32,
+    ssro: usize,
+    water: usize,
+    aniso: usize,
 }
 
 const MEMORY: [&str; 3] = ["card", "copies", "ps1"];
+
+/// A setting's number, `default` when unset or not a number, within `low..=high`.
+fn number(value: &str, default: f32, low: f32, high: f32) -> f32 {
+    value.parse::<f32>().ok().filter(|v| v.is_finite()).unwrap_or(default).clamp(low, high)
+}
 
 fn on(value: &str) -> bool {
     !value.is_empty() && value != "0"
@@ -102,13 +120,30 @@ impl Values {
             },
             fsr: get("LEONUESEN_UPSCALER") == "fsr",
             whole_uploads: get("LEONUESEN_UPLOAD") == "whole",
-            framegen: get("LEONUESEN_FRAMEGEN") != "0",
+            framegen: match get("LEONUESEN_FRAMEGEN") {
+                "0" => 0,
+                "3" => 2,
+                "4" => 3,
+                _ => 1,
+            },
             graphics: match get("LEONUESEN_GRAPHICS") {
                 "game" => 0,
                 "performance" => 1,
                 _ => 2,
             },
             mango: get("LEONUESEN_HUD") != "0",
+            custom: get("LEONUESEN_CUSTOM") == "1",
+            lod: number(get("LEONUESEN_LOD"), 0.5, 0.3, 1.0),
+            grass: number(get("LEONUESEN_GRASS"), 0.2, 0.0, 0.8),
+            cull: number(get("LEONUESEN_CULL"), 2.5, 1.0, 4.0),
+            texspeed: number(get("LEONUESEN_TEXSPEED"), 10.0, 5.0, 20.0),
+            ssro: usize::from(get("LEONUESEN_SSRO") != "1"),
+            water: usize::from(get("LEONUESEN_WATER") == "high"),
+            aniso: match get("LEONUESEN_ANISO") {
+                "4" => 0,
+                "16" => 2,
+                _ => 1,
+            },
         }
     }
 
@@ -125,9 +160,17 @@ impl Values {
             ("LEONUESEN_BUFFERS", MEMORY[self.memory.min(2)].to_owned()),
             ("LEONUESEN_UPSCALER", if self.fsr { "fsr" } else { "game" }.to_owned()),
             ("LEONUESEN_UPLOAD", if self.whole_uploads { "whole" } else { "diff" }.to_owned()),
-            ("LEONUESEN_FRAMEGEN", flag(self.framegen)),
+            ("LEONUESEN_FRAMEGEN", ["0", "1", "3", "4"][self.framegen.min(3)].to_owned()),
             ("LEONUESEN_GRAPHICS", ["game", "performance", "maximal"][self.graphics.min(2)].to_owned()),
             ("LEONUESEN_HUD", flag(self.mango)),
+            ("LEONUESEN_CUSTOM", flag(self.custom)),
+            ("LEONUESEN_LOD", format!("{:.2}", self.lod)),
+            ("LEONUESEN_GRASS", format!("{:.1}", self.grass)),
+            ("LEONUESEN_CULL", format!("{:.1}", self.cull)),
+            ("LEONUESEN_TEXSPEED", format!("{:.0}", self.texspeed)),
+            ("LEONUESEN_SSRO", ["1", "2"][self.ssro.min(1)].to_owned()),
+            ("LEONUESEN_WATER", ["low", "high"][self.water.min(1)].to_owned()),
+            ("LEONUESEN_ANISO", ["4", "8", "16"][self.aniso.min(2)].to_owned()),
         ]
     }
 }
@@ -307,6 +350,22 @@ fn picture_rows(ui: &mut egui::Ui, now: &mut Values) {
         now.graphics = 2 - shown.min(2);
     });
     ui.separator();
+    row(ui, "Eigene Werte", "Die Regler darunter statt der Stufe · nach Neustart", |ui| {
+        switch(ui, &mut now.custom);
+    });
+    if now.custom {
+        let slider = |ui: &mut egui::Ui, value: &mut f32, range: std::ops::RangeInclusive<f32>, step: f64, decimals: usize| {
+            ui.add(egui::Slider::new(value, range).step_by(step).fixed_decimals(decimals).show_value(true));
+        };
+        row(ui, "Sichtweite (Detail)", "Weniger = mehr fps · Spiel 1.0", |ui| slider(ui, &mut now.lod, 0.3..=1.0, 0.05, 2));
+        row(ui, "Gras", "Weniger = mehr fps · Spiel 0.8", |ui| slider(ui, &mut now.grass, 0.0..=0.8, 0.1, 1));
+        row(ui, "Kleinteile ausblenden", "Mehr = mehr fps · Spiel 1.0", |ui| slider(ui, &mut now.cull, 1.0..=4.0, 0.5, 1));
+        row(ui, "Texturen pro Bild", "Mehr = schneller scharf · Spiel 5", |ui| slider(ui, &mut now.texspeed, 5.0..=20.0, 1.0, 0));
+        row(ui, "Bildschirm-Spiegelung", "Samples · 2 = wie das Spiel", |ui| choices(ui, &mut now.ssro, &["1", "2"]));
+        row(ui, "Wasserspiegelung", "Hoch = wie das Spiel", |ui| choices(ui, &mut now.water, &["Niedrig", "Hoch"]));
+        row(ui, "Anisotrop", "Schärfe schräger Flächen", |ui| choices(ui, &mut now.aniso, &["4x", "8x", "16x"]));
+    }
+    ui.separator();
     row(ui, "Schärfe", "Nachschärfen des Bildes, 0 = aus · wirkt sofort", |ui| {
         ui.add(egui::Slider::new(&mut now.sharpen, 0.0..=1.0).step_by(0.1).fixed_decimals(1).show_value(true));
     });
@@ -368,8 +427,8 @@ fn performance_rows(ui: &mut egui::Ui, now: &mut Values) {
         choice(ui, &mut now.whole_uploads, ["Änderungen", "Ganze Blöcke"]);
     });
     ui.separator();
-    row(ui, "Frame-Generierung", "Verdoppelt die angezeigten Bilder · Steuerung wie die echten fps · nach Neustart", |ui| {
-        switch(ui, &mut now.framegen);
+    row(ui, "Frame-Generierung", "3x/4x: eigene · nach Neustart", |ui| {
+        choices(ui, &mut now.framegen, &["Aus", "FSR 2x", "3x", "4x"]);
     });
 }
 

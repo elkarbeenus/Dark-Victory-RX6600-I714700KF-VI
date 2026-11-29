@@ -41,6 +41,8 @@ pub mod frame;
 pub mod ffx;
 #[cfg(windows)]
 mod framegen;
+#[cfg(windows)]
+mod interp;
 #[cfg(all(windows, feature = "diagnostics"))]
 mod book;
 #[cfg(windows)]

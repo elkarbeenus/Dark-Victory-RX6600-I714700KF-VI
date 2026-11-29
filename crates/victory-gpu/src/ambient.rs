@@ -412,6 +412,14 @@ void raise(uint3 at : SV_DispatchThreadID) {
         return;
     }
     float3 was = unpack(light[p]);
+    // Magenta/violet garbage the probes' memory held (green far under red and
+    // blue): dropped (from VIctory-AMD 826ba15, after VIctory-Belobug-AMD's
+    // "Filter magenta garbage probes"; a purple glow on lit surfaces, a pink
+    // one in the house of v0.9.0-test.24). And the bluer kind of it (blue
+    // over 2.5x green and over red). The sky's light keeps green above 0.4x
+    // blue, sunsets keep blue low, so neither is touched.
+    if (was.g < 0.5 * min(was.r, was.b) && max(was.r, was.b) > 0.02) was = 0.0;
+    if (was.b > 2.5 * was.g && was.b > was.r && was.b > 0.02) was = 0.0;
     // What the program left counts as far as it can be true: the sky's light
     // outdoors, not the blocks of other memory.
     float top = max(dot(found, LUMA) * most, 1e-6);

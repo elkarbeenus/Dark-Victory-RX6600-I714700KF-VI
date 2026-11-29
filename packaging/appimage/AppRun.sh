@@ -338,7 +338,7 @@ RUN_PROTON=""
 # The settings the F1 menu changes (menu.conf). One the environment set at
 # the start wins until the menu restarts the game.
 MENU_CONF="$CONFIG_DIR/menu.conf"
-MENU_KEYS=(LEONUESEN_FULLSCREEN LEONUESEN_CONSOLE LEONUESEN_FRAMEGEN VICTORY_AMBIENT LEONUESEN_BUFFERS LEONUESEN_UPSCALER LEONUESEN_UPLOAD VICTORY_SHARPEN VICTORY_AMBIENT_REFLECT VICTORY_FPS LEONUESEN_GRAPHICS LEONUESEN_HUD)
+MENU_KEYS=(LEONUESEN_FULLSCREEN LEONUESEN_CONSOLE LEONUESEN_FRAMEGEN VICTORY_AMBIENT LEONUESEN_BUFFERS LEONUESEN_UPSCALER LEONUESEN_UPLOAD VICTORY_SHARPEN VICTORY_AMBIENT_REFLECT VICTORY_FPS LEONUESEN_GRAPHICS LEONUESEN_HUD LEONUESEN_CUSTOM LEONUESEN_LOD LEONUESEN_GRASS LEONUESEN_CULL LEONUESEN_TEXSPEED LEONUESEN_SSRO LEONUESEN_WATER LEONUESEN_ANISO)
 # Of those, the ones the running game takes from live.conf (the layer looks
 # at VICTORY_LIVE_FILE twice a second): no restart for them.
 LIVE_KEYS=(VICTORY_AMBIENT VICTORY_SHARPEN VICTORY_AMBIENT_REFLECT VICTORY_FPS)
@@ -1054,8 +1054,15 @@ dark_profile() {
 			# Frame generation on by default (test.20): it ran under Proton since
 			# test.11 (11 frames rendered and 11 generated a second in the
 			# measuring runs of test.11 and test.19); LEONUESEN_FRAMEGEN=0: off.
-			if [[ "${LEONUESEN_FRAMEGEN:-1}" != 0 ]]; then export VICTORY_FRAMEGEN="${VICTORY_FRAMEGEN:-1}"; else export VICTORY_FRAMEGEN="${VICTORY_FRAMEGEN:-0}"; fi
-			log "FidelityFX: upscaler $VICTORY_FFX_UPSCALER, frame generation $VICTORY_FRAMEGEN (LEONUESEN_FRAMEGEN=0: off)"
+			# LEONUESEN_FRAMEGEN=3 or 4 (test.26): the layer's own frames in
+			# between instead (interp.rs, after LakuenRecomp's): 3 or 4 frames
+			# shown for each the title makes, evenly, about one frame behind.
+			case "${LEONUESEN_FRAMEGEN:-1}" in
+			0) export VICTORY_FRAMEGEN="${VICTORY_FRAMEGEN:-0}" ;;
+			3 | 4) export VICTORY_FRAMEGEN="${VICTORY_FRAMEGEN:-0}" VICTORY_INTERP="${VICTORY_INTERP:-$LEONUESEN_FRAMEGEN}" ;;
+			*) export VICTORY_FRAMEGEN="${VICTORY_FRAMEGEN:-1}" ;;
+			esac
+			log "FidelityFX: upscaler $VICTORY_FFX_UPSCALER, frame generation $VICTORY_FRAMEGEN (LEONUESEN_FRAMEGEN=0: off); own frames in between: ${VICTORY_INTERP:-0}x (LEONUESEN_FRAMEGEN=3|4)"
 		fi
 		# The title's own upscaler on a Series S (VIctory-NVIDIA ba360f5f2:
 		# 88 against 38 MB a frame copied for the card, 21.6 against 0.8 MB
@@ -1295,7 +1302,7 @@ menu_show() {
 			ambient "Dunkle Bereiche / dark areas (Lichtschätzung): ${amb:-0.8}  [nach Neustart]"
 			console "Konsolenprofil / console: ${con:-series-s}  [nach Neustart]"
 			buffers "Speicher des Spiels / title memory: $(case "${buf:-card}" in copies) echo "Kopien" ;; ps1 | pc) echo "direkt (play.ps1)" ;; *) echo "Kopien auf der Grafikkarte (Standard)" ;; esac)  [nach Neustart]"
-			framegen "Frame-Generierung (FidelityFX, experimentell, erst ab ~30 fps sinnvoll): $(on "$fg" && echo an || echo aus)  [nach Neustart]"
+			framegen "Frame-Generierung / frame generation: $(case "${fg:-1}" in 0) echo aus ;; 3) echo "eigene 3x" ;; 4) echo "eigene 4x" ;; *) echo "FSR 2x" ;; esac)  [nach Neustart]"
 			restart "Spiel neu starten (übernimmt die Änderungen) / restart the game"
 			quit "Spiel beenden / quit the game"
 			back "Zurück zum Spiel / back to the game"
@@ -1312,7 +1319,7 @@ menu_show() {
 		case "${choice:-back}" in
 		display) if on "$fs"; then menu_set LEONUESEN_FULLSCREEN 0; else menu_set LEONUESEN_FULLSCREEN 1; fi ;;
 		hud) if [[ "${hud:-1}" != 0 ]]; then menu_set LEONUESEN_HUD 0; else menu_set LEONUESEN_HUD 1; fi ;;
-		framegen) if on "$fg"; then menu_set LEONUESEN_FRAMEGEN 0; else menu_set LEONUESEN_FRAMEGEN 1; fi ;;
+		framegen) case "${fg:-1}" in 0) menu_set LEONUESEN_FRAMEGEN 1 ;; 3) menu_set LEONUESEN_FRAMEGEN 4 ;; 4) menu_set LEONUESEN_FRAMEGEN 0 ;; *) menu_set LEONUESEN_FRAMEGEN 3 ;; esac ;;
 		console) if [[ "${con:-series-s}" == series-s ]]; then menu_set LEONUESEN_CONSOLE series-x; else menu_set LEONUESEN_CONSOLE series-s; fi ;;
 		buffers)
 			case "${buf:-card}" in
@@ -1557,8 +1564,13 @@ path, want = sys.argv[1], sys.argv[2]
 low = {
     # (damageModelsEnabled stays as the title has it from test.24: faces
     # showed coloured noise from test.19 on, when the preset turned it off.)
-    "lensFlaresScreenResDivExponent": "3", "motionBlur": "false",
-    "rtDynamicShadows": "false", "shadowParticleShadows": "false", "ssroSampleCount": "1",
+    # (Screen-space reflections and occlusion keep the title's 2 samples and
+    # lens flares its quarter size from test.26: with 1 sample and an
+    # eighth, lit floors were speckled white, rain and neon light green,
+    # and flares came out as large blocks. They cost the card only, which
+    # is half idle.)
+    "motionBlur": "false",
+    "rtDynamicShadows": "false", "shadowParticleShadows": "false",
     "waterReflectionResX": "256", "waterReflectionResY": "128", "waterReflectionSSR": "false",
     "grassLod": "0.500000", "lodScale": "0.750000",
     # Small objects culled a little sooner: fewer draws (test.20: 3,600 a
@@ -1589,6 +1601,27 @@ if want == "maximal":
     # shootout of test.23 had 6,000 to 6,700 draws a frame at 9 to 11 frames.
     low.update({"lodScale": "0.500000", "grassLod": "0.200000", "smallCullThreshold": "2.500000",
                 "decorationResolutionShift": "2"})
+# The F1 menu's own values (test.26, LEONUESEN_CUSTOM=1): each over the
+# step chosen (not with "game"). Out of range or unset: the step's value.
+custom = os.environ.get("LEONUESEN_CUSTOM") == "1" and want != "game"
+if custom:
+    for key, name, lo, hi, form in [
+        ("lodScale", "LEONUESEN_LOD", 0.3, 1.2, "%.6f"),
+        ("grassLod", "LEONUESEN_GRASS", 0.0, 1.0, "%.6f"),
+        ("smallCullThreshold", "LEONUESEN_CULL", 0.5, 5.0, "%.6f"),
+        ("maxTexUpgradesPerFrame", "LEONUESEN_TEXSPEED", 1, 40, "%d"),
+        ("ssroSampleCount", "LEONUESEN_SSRO", 1, 4, "%d"),
+        ("anisotropicFiltering", "LEONUESEN_ANISO", 0, 16, "%d"),
+    ]:
+        try:
+            low[key] = form % min(max(float(os.environ.get(name, "")), lo), hi)
+        except ValueError:
+            pass
+    water = os.environ.get("LEONUESEN_WATER", "")
+    if water == "high":
+        low.update({"waterReflectionResX": "512", "waterReflectionResY": "256", "waterReflectionSSR": "true"})
+    elif water == "low":
+        low.update({"waterReflectionResX": "256", "waterReflectionResY": "128", "waterReflectionSSR": "false"})
 # Pure post effects off where the title has them as a switch; they cost the
 # card and change nothing of the scene (film grain made the picture grainy).
 effects = re.compile(r"(bloom|depthOfField|dof|chromaticAberration|filmGrain|lensDirt|lightShafts|godRays|sunShafts)", re.I)

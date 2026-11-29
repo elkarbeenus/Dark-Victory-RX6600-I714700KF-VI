@@ -9,7 +9,7 @@ files are included.
 
 ### Status
 
-Test builds (current: v0.9.0-test.25). Test system: Ryzen 7 5800X3D, Radeon RX 6600 XT (8 GB, Resizable BAR off),
+Test builds (current: v0.9.0-test.26). Test system: Ryzen 7 5800X3D, Radeon RX 6600 XT (8 GB, Resizable BAR off),
 32 GB RAM plus 32 GiB swap, SteamOS, Proton Experimental, Steam Controller.
 
 Measured on that system at 1920×1080, ray tracing off:
@@ -89,6 +89,15 @@ Measured on that system at 1920×1080, ray tracing off:
   world). Spielgrafik Maximal and Leistung put the title's compute work on its graphics queue (fewer submissions for
   the layer to prepare and wait for; the boat drawn half black came and went with the timing between the queues) and
   let the title stream 10 texture levels a frame (was 5, made for 30 frames a second).
+- v0.9.0-test.26 makes frames of its own between the title's (F1 and launcher: Frame-Generierung 3x or 4x; FSR 2x stays
+  the default): the last two pictures, block matching per 16x16 pixels and a frame blended along the vectors, shown
+  evenly by a thread of its own about one frame behind (after LakuenRecomp's built-in frame interpolation). A graphics
+  menu sets the title's settings one by one (detail at a distance, grass, small objects, texture levels a frame,
+  screen-space reflection samples, water reflections, anisotropic filtering; at the next start). Placed views leave out
+  the description words the title does not write: after half an hour their table was full and every view stayed for the
+  run (millions of entries, gigabytes of memory, the frame rate falling), from VIctory-AMD and project-flamingo. Speakers
+  in the world (phone calls, TVs) and reverb are heard, the room light drops violet garbage of its probes, and
+  screen-space reflections and lens flares are back at the title's own quality (speckled floors, green dots in rain).
 
 Known open problems, being worked on:
 
@@ -212,6 +221,9 @@ Commands: `--setup`, `--prebuild`, `--run`, `--capture` (diagnostics build: save
 | `VICTORY_TEXTURE_CHURN=1` | Textures let go from 88 % of the video memory budget down to 85 %, past 95 % after 1.5 s idle, as up to v0.9.0-test.24 |
 | `VICTORY_OWN_READY_ONCE=0` | Every slot of the title's own tables gone through at every draw, as up to v0.9.0-test.24 |
 | `LEONUESEN_FRAMEGEN=0` | Without FidelityFX frame generation (on by default since v0.9.0-test.20 when the FidelityFX files are there; takes FidelityFX as the upscaler) |
+| `LEONUESEN_FRAMEGEN=3\|4`, `VICTORY_INTERP=<2..4>`, `VICTORY_INTERP_RADIUS=<n>` | The layer's own frames in between: 3 or 4 frames shown for each of the title's (from v0.9.0-test.26), searched within n quarter-size texels (12: 48 pixels) |
+| `LEONUESEN_CUSTOM=1` with `LEONUESEN_LOD`, `LEONUESEN_GRASS`, `LEONUESEN_CULL`, `LEONUESEN_TEXSPEED`, `LEONUESEN_SSRO`, `LEONUESEN_WATER=low\|high`, `LEONUESEN_ANISO` | The title's settings one by one over the Spielgrafik step (lodScale, grassLod, smallCullThreshold, maxTexUpgradesPerFrame, ssroSampleCount, water reflections, anisotropicFiltering; F1: Eigene Werte) |
+| `VICTORY_OWNERLESS_VIEWS=<n>` | Table entries of placed views kept at most (1,048,576; 0: all, as up to v0.9.0-test.25) |
 | `LEONUESEN_UPSCALER=game\|fsr` | The title's own upscaler on the Series S profile (`game`, default: less title memory copied and copied back) or FidelityFX (`fsr`, as before) |
 | `VICTORY_SHARPEN=<0..1>`, `VICTORY_AMBIENT_REFLECT=<part>` | Sharpening of the picture (0.5; 0: off) and how much of the light around reflections may hold (0.5; 0: the game's); both also in the menus, and they take effect while the game runs |
 | `LEONUESEN_UPLOAD=diff\|whole` | Blocks the title wrote go up by what changed (`diff`, default since v0.9.0-test.13) or whole at every refresh while they rest open (`whole`, as up to v0.9.0-test.12, if lighting or geometry misbehave) |
@@ -246,7 +258,7 @@ AppImage. Spieldateien sind nicht enthalten.
 
 ### Stand
 
-Testbuilds (aktuell: v0.9.0-test.25). Testsystem: Ryzen 7 5800X3D, Radeon RX 6600 XT (8 GB, Resizable BAR aus),
+Testbuilds (aktuell: v0.9.0-test.26). Testsystem: Ryzen 7 5800X3D, Radeon RX 6600 XT (8 GB, Resizable BAR aus),
 32 GB RAM plus 32 GiB Swap, SteamOS, Proton Experimental, Steam Controller.
 
 Gemessen auf diesem System bei 1920×1080, Raytracing aus:
@@ -336,6 +348,16 @@ Gemessen auf diesem System bei 1920×1080, Raytracing aus:
   Rechenarbeit des Titels auf seine Grafik-Queue (weniger Übergaben, die die Schicht vorbereitet und abwartet; das halb
   schwarze Boot kam und ging mit dem Timing zwischen den Queues) und lassen den Titel 10 Texturstufen pro Bild laden
   (vorher 5, ausgelegt auf 30 Bilder pro Sekunde).
+- v0.9.0-test.26 macht eigene Bilder zwischen denen des Titels (F1 und Launcher: Frame-Generierung 3x oder 4x; FSR 2x
+  bleibt Standard): aus den letzten zwei Bildern, Blockvergleich je 16x16 Pixel und einem Bild entlang der Vektoren
+  gemischt, gleichmäßig gezeigt von einem eigenen Thread, etwa ein Bild hinter dem Titel (nach der eingebauten
+  Bildinterpolation von LakuenRecomp). Ein Grafikmenü stellt die Einstellungen des Titels einzeln ein (Sichtweite,
+  Gras, Kleinteile, Texturstufen pro Bild, Bildschirm-Spiegelung, Wasserspiegelung, anisotrope Filterung; beim nächsten
+  Start). Platzierte Views lassen die Wörter der Beschreibung weg, die der Titel nicht schreibt: Nach einer halben
+  Stunde war ihre Tabelle voll und jede View blieb für den ganzen Lauf (Millionen Einträge, Gigabytes Speicher, sinkende
+  Bildrate), aus VIctory-AMD und project-flamingo. Lautsprecher in der Welt (Telefonate, Fernseher) und Hall sind zu
+  hören, das Raumlicht verwirft violetten Müll seiner Sonden, und Bildschirm-Spiegelungen und Lens Flares haben wieder
+  die Qualität des Titels (gesprenkelte Böden, grüne Punkte im Regen).
 
 Bekannte offene Probleme, an denen gearbeitet wird:
 
@@ -471,6 +493,9 @@ Befehle: `--setup`, `--prebuild`, `--run`, `--capture` (Diagnose-Build: speicher
 | `VICTORY_TEXTURE_CHURN=1` | Texturen ab 88 % des Grafikspeicher-Budgets bis 85 % freigeben, über 95 % nach 1,5 s ohne Nutzung, wie bis v0.9.0-test.24 |
 | `VICTORY_OWN_READY_ONCE=0` | Jeder Platz der eigenen Tabellen des Titels bei jedem Zeichenbefehl durchgegangen, wie bis v0.9.0-test.24 |
 | `LEONUESEN_FRAMEGEN=0` | Ohne FidelityFX-Frame-Generierung (seit v0.9.0-test.20 standardmäßig an, wenn die FidelityFX-Dateien da sind; nimmt FidelityFX als Hochskalierer) |
+| `LEONUESEN_FRAMEGEN=3\|4`, `VICTORY_INTERP=<2..4>`, `VICTORY_INTERP_RADIUS=<n>` | Eigene Zwischenbilder der Schicht: 3 oder 4 gezeigte Bilder je Bild des Titels (ab v0.9.0-test.26), gesucht innerhalb von n Texeln in Viertelgröße (12: 48 Pixel) |
+| `LEONUESEN_CUSTOM=1` mit `LEONUESEN_LOD`, `LEONUESEN_GRASS`, `LEONUESEN_CULL`, `LEONUESEN_TEXSPEED`, `LEONUESEN_SSRO`, `LEONUESEN_WATER=low\|high`, `LEONUESEN_ANISO` | Die Einstellungen des Titels einzeln über der Spielgrafik-Stufe (lodScale, grassLod, smallCullThreshold, maxTexUpgradesPerFrame, ssroSampleCount, Wasserspiegelung, anisotropicFiltering; F1: Eigene Werte) |
+| `VICTORY_OWNERLESS_VIEWS=<n>` | Höchstens so viele Tabelleneinträge platzierter Views (1.048.576; 0: alle, wie bis v0.9.0-test.25) |
 | `LEONUESEN_UPSCALER=game\|fsr` | Der eigene Hochskalierer des Titels im Series-S-Profil (`game`, Standard: weniger Spielspeicher kopiert und zurückkopiert) oder FidelityFX (`fsr`, wie bisher) |
 | `VICTORY_SHARPEN=<0..1>`, `VICTORY_AMBIENT_REFLECT=<Anteil>` | Nachschärfen des Bildes (0,5; 0: aus) und wie viel vom Umgebungslicht Spiegelungen höchstens haben (0,5; 0: wie das Spiel); beides auch in den Menüs, wirkt im laufenden Spiel |
 | `LEONUESEN_UPLOAD=diff\|whole` | Blöcke, die der Titel beschrieben hat, gehen mit dem Geänderten hoch (`diff`, Standard seit v0.9.0-test.13) oder ganz bei jedem Auffrischen, solange sie offen bleiben (`whole`, wie bis v0.9.0-test.12, falls Licht oder Geometrie spinnen) |
