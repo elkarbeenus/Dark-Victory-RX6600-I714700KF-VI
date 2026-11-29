@@ -606,8 +606,9 @@ fn run() {
                 shown[1] += 1;
                 continue;
             }
+            let count = slots.len();
             let slot = &mut slots[next];
-            next = (next + 1) % slots.len();
+            next = (next + 1) % count;
             // SAFETY: our fence and event; the slot's list ran when the fence
             // reached its value.
             unsafe {
