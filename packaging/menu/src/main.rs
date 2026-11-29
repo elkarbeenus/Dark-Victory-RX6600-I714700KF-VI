@@ -84,6 +84,23 @@ struct Values {
 
 const MEMORY: [&str; 3] = ["card", "copies", "ps1"];
 
+/// Steps of a setting as buttons: the one nearest `value` shown chosen, a
+/// click sets `value` to that step's number.
+fn level(ui: &mut egui::Ui, value: &mut f32, values: &[f32], labels: &[&str]) {
+    let mut chosen = values
+        .iter()
+        .enumerate()
+        .min_by(|a, b| (a.1 - *value).abs().total_cmp(&(b.1 - *value).abs()))
+        .map_or(0, |(i, _)| i);
+    let was = chosen;
+    choices(ui, &mut chosen, labels);
+    if chosen != was {
+        if let Some(&v) = values.get(chosen) {
+            *value = v;
+        }
+    }
+}
+
 /// A setting's number, `default` when unset or not a number, within `low..=high`.
 fn number(value: &str, default: f32, low: f32, high: f32) -> f32 {
     value.parse::<f32>().ok().filter(|v| v.is_finite()).unwrap_or(default).clamp(low, high)
@@ -360,20 +377,27 @@ fn picture_rows(ui: &mut egui::Ui, now: &mut Values) {
         now.graphics = 2 - shown.min(2);
     });
     ui.separator();
-    row(ui, "Eigene Werte", "Die Regler darunter statt der Stufe · nach Neustart", |ui| {
+    row(ui, "Eigene Werte", "Einzelne Stufen statt der Spielgrafik · nach Neustart", |ui| {
         switch(ui, &mut now.custom);
     });
     if now.custom {
-        let slider = |ui: &mut egui::Ui, value: &mut f32, range: std::ops::RangeInclusive<f32>, step: f64, decimals: usize| {
-            ui.add(egui::Slider::new(value, range).step_by(step).fixed_decimals(decimals).show_value(true));
-        };
-        row(ui, "Sichtweite (Detail)", "Weniger = mehr fps · Spiel 1.0", |ui| slider(ui, &mut now.lod, 0.3..=1.0, 0.05, 2));
-        row(ui, "Gras", "Weniger = mehr fps · Spiel 0.8", |ui| slider(ui, &mut now.grass, 0.0..=0.8, 0.1, 1));
-        row(ui, "Kleinteile ausblenden", "Mehr = mehr fps · Spiel 1.0", |ui| slider(ui, &mut now.cull, 1.0..=4.0, 0.5, 1));
-        row(ui, "Texturen pro Bild", "Mehr = schneller scharf · Spiel 5", |ui| slider(ui, &mut now.texspeed, 5.0..=20.0, 1.0, 0));
-        row(ui, "Bildschirm-Spiegelung", "Samples · 2 = wie das Spiel", |ui| choices(ui, &mut now.ssro, &["1", "2"]));
-        row(ui, "Wasserspiegelung", "Hoch = wie das Spiel", |ui| choices(ui, &mut now.water, &["Niedrig", "Hoch"]));
-        row(ui, "Anisotrop", "Schärfe schräger Flächen", |ui| choices(ui, &mut now.aniso, &["4x", "8x", "16x"]));
+        // Stufen wie in einem PC-Grafikmenü (test.28); dahinter die Werte des
+        // Titels (in Klammern: wie das Spiel sie hat).
+        row(ui, "Sichtweite", "Weniger = mehr fps · Spiel: Ultra", |ui| {
+            level(ui, &mut now.lod, &[0.3, 0.4, 0.5, 0.75, 1.0], &["Minimal", "Niedrig", "Mittel", "Hoch", "Ultra"]);
+        });
+        row(ui, "Gras", "Weniger = mehr fps · Spiel: Hoch", |ui| {
+            level(ui, &mut now.grass, &[0.0, 0.2, 0.5, 0.8], &["Aus", "Niedrig", "Mittel", "Hoch"]);
+        });
+        row(ui, "Objektdichte", "Kleine Objekte · weniger = mehr fps · Spiel: Ultra", |ui| {
+            level(ui, &mut now.cull, &[4.0, 2.5, 1.5, 1.0], &["Niedrig", "Mittel", "Hoch", "Ultra"]);
+        });
+        row(ui, "Textur-Streaming", "Höher = schneller scharf · Spiel: Niedrig", |ui| {
+            level(ui, &mut now.texspeed, &[5.0, 10.0, 15.0, 20.0], &["Niedrig", "Mittel", "Hoch", "Ultra"]);
+        });
+        row(ui, "Bildschirm-Spiegelung", "Spiel: Hoch", |ui| choices(ui, &mut now.ssro, &["Niedrig", "Hoch"]));
+        row(ui, "Wasserspiegelung", "Spiel: Hoch", |ui| choices(ui, &mut now.water, &["Niedrig", "Hoch"]));
+        row(ui, "Anisotrope Filterung", "Schärfe schräger Flächen", |ui| choices(ui, &mut now.aniso, &["4x", "8x", "16x"]));
     }
     ui.separator();
     row(ui, "Schärfe", "Nachschärfen des Bildes, 0 = aus · wirkt sofort", |ui| {
@@ -487,7 +511,13 @@ impl eframe::App for Menu {
                 tabs(ui, &mut self.tab, &["Grafik", "Leistung"]);
                 let now = &mut self.now;
                 if self.tab == 0 {
-                    card(ui, |ui| picture_rows(ui, now));
+                    // Scrolls when the single settings are open (test.28: the
+                    // buttons below were out of reach).
+                    let room = (ui.available_height() - 80.0).max(200.0);
+                    egui::ScrollArea::vertical()
+                        .max_height(room)
+                        .auto_shrink([false, true])
+                        .show(ui, |ui| card(ui, |ui| picture_rows(ui, now)));
                 } else {
                 card(ui, |ui| {
                     performance_rows(ui, now);
