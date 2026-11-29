@@ -2252,7 +2252,8 @@ pub(crate) fn written_since_taken(at: usize, len: usize) -> bool {
 /// they were last guarded (all of a block's pages), guarding them again
 /// before the caller copies them. `None` if the memory is not a view.
 /// Whether a taking makes the blocks it guards read-only with the guards'
-/// lock let go (`VICTORY_GUARD_OUTSIDE=1`; off by default).
+/// lock let go (`VICTORY_GUARD_OUTSIDE=0`: under the lock, as up to
+/// v0.9.0-test.34).
 ///
 /// Every taking held the lock while it changed the protection of its runs
 /// (a call into Wine's memory manager each, under its own lock), and the
@@ -2282,7 +2283,7 @@ fn guard_outside() -> bool {
     #[cfg(not(test))]
     {
         static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-        *ON.get_or_init(|| crate::switch::on("VICTORY_GUARD_OUTSIDE"))
+        *ON.get_or_init(|| std::env::var_os("VICTORY_GUARD_OUTSIDE").is_none_or(|v| v != "0"))
     }
 }
 
