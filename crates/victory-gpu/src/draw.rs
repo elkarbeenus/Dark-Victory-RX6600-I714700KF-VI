@@ -3515,6 +3515,8 @@ impl State {
         bindings: Option<&[BufferBinding]>,
         compute: bool,
     ) -> Few<(u8, u32), 16> {
+        #[cfg(feature = "diagnostics")]
+        let first_part = crate::copystat::Part::new("tables: which are made afresh, and the title's own slots");
         let tables = |u: &&UsedResource| u.root == RootType::Table;
         let mut fresh: Few<u8, 16> = Few::default();
         for u in used.iter().filter(tables).filter(|u| u.kind == ResourceType::Cbv) {
@@ -3567,6 +3569,8 @@ impl State {
                 part!("tables: the title's own slots", self.table_entry(list, u, bindings, compute));
             }
         }
+        #[cfg(feature = "diagnostics")]
+        drop(first_part);
         let mut made = Few::default();
         for &slot in fresh.iter() {
             let Some(&Root::Table(table)) = self.roots_ref(compute).get(usize::from(slot)) else {
@@ -3620,7 +3624,19 @@ impl State {
                 once!(slot, n, "fresh descriptor table exceeds the available span");
                 continue;
             }
+            // (How big the tables made afresh are, for the measuring run.)
+            #[cfg(feature = "diagnostics")]
+            crate::copystat::part(
+                match n {
+                    0..=8 => "fresh tables: of up to 8 slots",
+                    9..=32 => "fresh tables: of 9 to 32 slots",
+                    _ => "fresh tables: of over 32 slots",
+                },
+                std::time::Instant::now(),
+            );
             // The table and what its entries hold (record words).
+            #[cfg(feature = "diagnostics")]
+            let key_part = crate::copystat::Part::new("fresh tables: the key (their records read and hashed)");
             let key = {
                 let mut h = RecordHash::default();
                 for k in 0..n {
@@ -3635,6 +3651,8 @@ impl State {
                 }
                 (table, n, h.0)
             };
+            #[cfg(feature = "diagnostics")]
+            drop(key_part);
             // Who reads of it, and as what, as far as [`readable`] goes by it.
             let reader = (used.as_ptr() as usize, used.len(), STORES.get(), TESTED_DEPTH.get().0);
             if let Some(known) = self.fresh_tables.get_mut(&key) {
@@ -3652,6 +3670,8 @@ impl State {
                     made.push((slot, first * 32));
                     continue;
                 }
+                #[cfg(feature = "diagnostics")]
+                let _part = crate::copystat::Part::new("fresh tables: known in the list, made ready again");
                 let depth_before = TESTED_DEPTH.get();
                 TESTED_DEPTH.set((depth_before.0, false));
                 for u in entries().filter(|u| u.kind != ResourceType::Cbv) {
@@ -3690,7 +3710,7 @@ impl State {
                 made.push((slot, first * 32));
                 continue;
             }
-            let Some(first) = host.dynamic(n) else {
+            let Some(first) = part!("fresh tables: their dynamic slots taken", host.dynamic(n)) else {
                 // No room: the draw must not run with the title's own
                 // offsets (slots never made for it); `bind` drops it.
                 made.push((slot, u32::MAX));
