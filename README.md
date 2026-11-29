@@ -7,7 +7,7 @@
 Leonuesen Dark runs an Xbox Series title on Linux and SteamOS through Proton, packed as a single AppImage with a
 launcher, an in-game settings menu (F1) and updates from inside the program. No game files are included.
 
-### Current state (v0.9.0-test.29)
+### Current state (v0.9.0-test.31)
 
 Test system: Ryzen 7 5800X3D, Radeon RX 6600 XT (8 GB, Resizable BAR off), 32 GB RAM, SteamOS, Proton Experimental.
 Series S profile, 1920×1080, ray tracing off, FSR frame generation 2x:
@@ -21,6 +21,10 @@ Series S profile, 1920×1080, ray tracing off, FSR frame generation 2x:
 
 The processor is the limit, not the graphics card: each of the title's draws costs the layer processor time (its
 descriptor tables above all), the card works about a quarter of the frame.
+
+New in v0.9.0-test.31: the state of test.29 again. Test.30 drew the overlay plane over our own frames in between,
+which kept the HUD steady but cost frame rate. With our own 2x the minimap and icons still change from frame to frame;
+FSR 2x is the recommended mode.
 
 New in v0.9.0-test.29: the Debug run shows the descriptor table path in finer parts (the next step's measurement).
 
@@ -97,7 +101,7 @@ bundled wineserver is built from Wine (LGPL-2.1-or-later), see [packaging/winese
 Leonuesen Dark startet einen Xbox-Series-Titel unter Linux und SteamOS über Proton, verpackt als ein einziges AppImage
 mit Launcher, Einstellungsmenü im Spiel (F1) und Updates aus dem Programm heraus. Spieldateien sind nicht enthalten.
 
-### Aktueller Stand (v0.9.0-test.29)
+### Aktueller Stand (v0.9.0-test.31)
 
 Testsystem: Ryzen 7 5800X3D, Radeon RX 6600 XT (8 GB, Resizable BAR aus), 32 GB RAM, SteamOS, Proton Experimental.
 Series-S-Profil, 1920×1080, Raytracing aus, FSR-Frame-Generierung 2x:
@@ -111,6 +115,10 @@ Series-S-Profil, 1920×1080, Raytracing aus, FSR-Frame-Generierung 2x:
 
 Die Grenze ist der Prozessor, nicht die Grafikkarte: Jeder Zeichenbefehl des Titels kostet die Schicht Prozessorzeit
 (vor allem seine Deskriptortabellen), die Karte arbeitet etwa ein Viertel des Bildes.
+
+Neu in v0.9.0-test.31: Wieder der Stand von test.29. Test.30 zeichnete die Anzeigen-Ebene über die eigenen
+Zwischenbilder; das hielt das HUD ruhig, kostete aber Bildrate. Mit eigener 2x wechseln Minimap und Icons weiterhin
+von Bild zu Bild; empfohlen ist FSR 2x.
 
 Neu in v0.9.0-test.29: Der Debug-Lauf zeigt den Weg der Deskriptortabellen in feineren Teilen (die Messung für den
 nächsten Schritt).

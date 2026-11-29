@@ -1,4 +1,4 @@
-# Übergabe für neue Sitzungen (Stand 29.11.2026, main = Code von v0.9.0-test.29)
+# Übergabe für neue Sitzungen (Stand 29.11.2026, v0.9.0-test.31 = Code von test.29)
 
 Diese Datei wird bei jedem Build aktualisiert. Eine neue Sitzung liest sie zuerst und setzt hier an: Stand, Messwerte,
 Regeln, Plan. Antworte dem Besitzer immer auf Deutsch. Lies alles, bevor du etwas änderst, und prüfe den Plan selbst
@@ -30,11 +30,13 @@ kritisch – eigene bessere Ideen sind ausdrücklich erwünscht.
 - Die Menü-Crate (packaging/menu) hat Edition 2021: keine let-chains dort.
 - Logs: neben dem AppImage `Leonuesen-master.log` (Link aufs neueste), alle unter `~/.local/share/leonuesen/logs/`. Debug-Knopf im Startfenster = Diagnose-Build (victory-diag.exe) mit Teilzeiten.
 
-## Stand: main = Code von v0.9.0-test.29 (Entscheidung des Besitzers)
+## Stand v0.9.0-test.31 (= Code von test.29, Entscheidung des Besitzers)
 - test.30 (78545c7, HUD-Ebene über jedes eigene Zwischenbild) ist per Revert zurückgenommen: Das HUD flackerte nicht mehr,
   aber die fps fielen beim Besitzer deutlich. Ausgangspunkt für alles Weitere ist test.29. Der Code unter `crates/` ist
   identisch mit 39f9826 („README: test.29“), dem letzten Commit vor test.30.
-- Das Release test.29 ist auf GitHub nicht mehr vorhanden. Der nächste Build wird test.31 (auf test.29 aufgebaut).
+- test.31 ist dieser Stand als Release (7891d58 und README), damit der Updater test.29 wieder anbietet.
+- Ziel des Besitzers: **30 fps stabil**, am Ende nativ 30 oder nahe dran (mit Frame-Gen 2x darüber). 30 werden schon
+  erreicht, aber nicht gehalten.
 - FSR 2x Frame-Gen ist Standard und sieht gut aus.
 - Eigene Frame-Gen 2x/3x/4x (`crates/victory-gpu/src/interp.rs`, nach LakuenRecomps vk_framegen), live umschaltbar im F1-Menü.
   Bekannter Fehler (wie in test.29): Mit eigener 2x wechseln Minimap und Icons von Bild zu Bild (die HUD-Ebene geht an
