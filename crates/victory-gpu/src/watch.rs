@@ -2289,8 +2289,9 @@ fn guard_outside() -> bool {
 
 #[cfg(test)]
 thread_local! {
-    /// [`guard_outside`], for what this thread takes.
-    static OUTSIDE_IN_TEST: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// [`guard_outside`], for what this thread takes: on, as by default,
+    /// so that every test of the guards runs the way the title does.
+    static OUTSIDE_IN_TEST: std::cell::Cell<bool> = const { std::cell::Cell::new(true) };
 }
 
 /// Runs made read-only with the lock let go, since the start.
@@ -4721,7 +4722,7 @@ mod tests {
             }
             drop_views(section, &views, bytes);
         }
-        OUTSIDE_IN_TEST.set(false);
+        OUTSIDE_IN_TEST.set(true);
     }
 
     /// What is put in beside a guard is told at every view, once, and the
