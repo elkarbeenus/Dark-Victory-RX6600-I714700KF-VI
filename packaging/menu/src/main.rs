@@ -65,6 +65,8 @@ struct Values {
     /// frames (`LEONUESEN_GRAPHICS=performance`, the default) or as the
     /// title had them (`game`).
     performance: bool,
+    /// Steam's performance overlay (MangoHud, `LEONUESEN_HUD`; on unless 0).
+    mango: bool,
 }
 
 const MEMORY: [&str; 3] = ["card", "copies", "ps1"];
@@ -100,8 +102,9 @@ impl Values {
             },
             fsr: get("LEONUESEN_UPSCALER") == "fsr",
             whole_uploads: get("LEONUESEN_UPLOAD") == "whole",
-            framegen: on(get("LEONUESEN_FRAMEGEN")),
+            framegen: get("LEONUESEN_FRAMEGEN") != "0",
             performance: get("LEONUESEN_GRAPHICS") != "game",
+            mango: get("LEONUESEN_HUD") != "0",
         }
     }
 
@@ -120,6 +123,7 @@ impl Values {
             ("LEONUESEN_UPLOAD", if self.whole_uploads { "whole" } else { "diff" }.to_owned()),
             ("LEONUESEN_FRAMEGEN", flag(self.framegen)),
             ("LEONUESEN_GRAPHICS", if self.performance { "performance" } else { "game" }.to_owned()),
+            ("LEONUESEN_HUD", flag(self.mango)),
         ]
     }
 }
@@ -310,7 +314,11 @@ fn picture_rows(ui: &mut egui::Ui, now: &mut Values) {
         ui.add(egui::Slider::new(&mut now.reflect, 0.0..=1.5).step_by(0.1).fixed_decimals(1).show_value(true));
     });
     ui.separator();
-    row(ui, "FPS-Anzeige", "Bildrate, GPU, CPU, VRAM und RAM oben links · wirkt sofort", |ui| {
+    row(ui, "FPS-Anzeige", "Steam-Overlay (MangoHud): fps, GPU, CPU, VRAM · nach Neustart", |ui| {
+        switch(ui, &mut now.mango);
+    });
+    ui.separator();
+    row(ui, "Layer-Details", "Messwerte des Layers oben links (ohne Frame-Gen) · wirkt sofort", |ui| {
         switch(ui, &mut now.hud);
     });
 }
@@ -355,7 +363,7 @@ fn performance_rows(ui: &mut egui::Ui, now: &mut Values) {
         choice(ui, &mut now.whole_uploads, ["Änderungen", "Ganze Blöcke"]);
     });
     ui.separator();
-    row(ui, "Frame-Generierung", "FidelityFX, experimentell · erst ab ~30 fps sinnvoll, bremst sonst", |ui| {
+    row(ui, "Frame-Generierung", "Verdoppelt die angezeigten Bilder · Steuerung wie die echten fps · nach Neustart", |ui| {
         switch(ui, &mut now.framegen);
     });
 }

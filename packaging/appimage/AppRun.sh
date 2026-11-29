@@ -338,7 +338,7 @@ RUN_PROTON=""
 # The settings the F1 menu changes (menu.conf). One the environment set at
 # the start wins until the menu restarts the game.
 MENU_CONF="$CONFIG_DIR/menu.conf"
-MENU_KEYS=(LEONUESEN_FULLSCREEN LEONUESEN_CONSOLE LEONUESEN_FRAMEGEN VICTORY_AMBIENT LEONUESEN_BUFFERS LEONUESEN_UPSCALER LEONUESEN_UPLOAD VICTORY_SHARPEN VICTORY_AMBIENT_REFLECT VICTORY_FPS LEONUESEN_GRAPHICS)
+MENU_KEYS=(LEONUESEN_FULLSCREEN LEONUESEN_CONSOLE LEONUESEN_FRAMEGEN VICTORY_AMBIENT LEONUESEN_BUFFERS LEONUESEN_UPSCALER LEONUESEN_UPLOAD VICTORY_SHARPEN VICTORY_AMBIENT_REFLECT VICTORY_FPS LEONUESEN_GRAPHICS LEONUESEN_HUD)
 # Of those, the ones the running game takes from live.conf (the layer looks
 # at VICTORY_LIVE_FILE twice a second): no restart for them.
 LIVE_KEYS=(VICTORY_AMBIENT VICTORY_SHARPEN VICTORY_AMBIENT_REFLECT VICTORY_FPS)
@@ -925,7 +925,7 @@ fidelityfx() {
 # with LEONUESEN_HUD=1, if its Vulkan layer is installed; SteamOS brings one
 # for its own overlay.
 hud() {
-	[[ -n "${LEONUESEN_HUD:-}" ]] || return 0
+	[[ "${LEONUESEN_HUD:-1}" != 0 ]] || { log "overlay: MangoHud off (LEONUESEN_HUD=0)"; return 0; }
 	local layer=""
 	for layer in /usr/share/vulkan/implicit_layer.d/*[Mm]ango[Hh]ud*.json \
 		/etc/vulkan/implicit_layer.d/*[Mm]ango[Hh]ud*.json \
@@ -935,10 +935,13 @@ hud() {
 	done
 	if [[ -n "$layer" ]]; then
 		export MANGOHUD=1
-		export MANGOHUD_CONFIG="${MANGOHUD_CONFIG:-fps,frametime,gpu_stats,vram,cpu_stats,ram,position=top-left}"
+		# Laid out as Steam's performance overlay: frame rate and frame
+		# time with its graph, the card's load, clock, temperature and
+		# power, its memory, the processor's load and temperature, memory.
+		export MANGOHUD_CONFIG="${MANGOHUD_CONFIG:-fps,frametime,frame_timing=1,gpu_stats,gpu_core_clock,gpu_temp,gpu_power,vram,cpu_stats,cpu_temp,ram,position=top-left,background_alpha=0.45,round_corners=8,font_size=22}"
 		log "overlay: MangoHud ($layer)"
 	else
-		log "overlay: LEONUESEN_HUD=1, but no MangoHud layer is installed (the frame rate is in this log once a second)"
+		log "overlay: no MangoHud layer is installed (the frame rate is in this log once a second; F1: Layer-Details shows the layer's own)"
 	fi
 }
 
@@ -1044,8 +1047,11 @@ dark_profile() {
 		fidelityfx
 		if [[ -n "${VICTORY_FFX_DIR:-}" ]]; then
 			export VICTORY_FFX_UPSCALER="${VICTORY_FFX_UPSCALER:-auto}"
-			if [[ -n "${LEONUESEN_FRAMEGEN:-}" ]]; then export VICTORY_FRAMEGEN="${VICTORY_FRAMEGEN:-1}"; else export VICTORY_FRAMEGEN="${VICTORY_FRAMEGEN:-0}"; fi
-			log "FidelityFX: upscaler $VICTORY_FFX_UPSCALER, frame generation $VICTORY_FRAMEGEN (LEONUESEN_FRAMEGEN=1 tries it)"
+			# Frame generation on by default (test.20): it ran under Proton since
+			# test.11 (11 frames rendered and 11 generated a second in the
+			# measuring runs of test.11 and test.19); LEONUESEN_FRAMEGEN=0: off.
+			if [[ "${LEONUESEN_FRAMEGEN:-1}" != 0 ]]; then export VICTORY_FRAMEGEN="${VICTORY_FRAMEGEN:-1}"; else export VICTORY_FRAMEGEN="${VICTORY_FRAMEGEN:-0}"; fi
+			log "FidelityFX: upscaler $VICTORY_FFX_UPSCALER, frame generation $VICTORY_FRAMEGEN (LEONUESEN_FRAMEGEN=0: off)"
 		fi
 		# The title's own upscaler on a Series S (VIctory-NVIDIA ba360f5f2:
 		# 88 against 38 MB a frame copied for the card, 21.6 against 0.8 MB
@@ -1139,9 +1145,6 @@ menu_value() {
 	local key="$1" line value="${!1:-}"
 	if [[ -f "$MENU_CONF" ]]; then
 		line="$(grep -E "^$key=" "$MENU_CONF" 2>/dev/null | tail -n 1)"
-		# Up to test.14 the menu's frame-rate switch was LEONUESEN_HUD
-		# (MangoHud); it is the layer's own overlay now.
-		[[ -z "$line" && "$key" == VICTORY_FPS ]] && line="$(grep -E "^LEONUESEN_HUD=" "$MENU_CONF" 2>/dev/null | tail -n 1)"
 		[[ -n "$line" ]] && value="${line#*=}"
 	fi
 	printf '%s' "$value"
@@ -1204,7 +1207,9 @@ menu_apply() {
 		v="$(menu_value "$k")"
 		if [[ "$MENU_FROM_ENV" == *" $k "* && -z "${LEONUESEN_RESTARTED:-}" ]]; then continue; fi
 		[[ "$v" =~ ^[A-Za-z0-9._-]*$ ]] || continue
-		if [[ -z "$v" || ( "$v" == 0 && "$k" != VICTORY_AMBIENT ) ]]; then
+		# 0 is a level for the ambient light, and an "off" that must outlast
+		# the defaults of frame generation and the overlay (both on).
+		if [[ -z "$v" || ( "$v" == 0 && "$k" != VICTORY_AMBIENT && "$k" != LEONUESEN_FRAMEGEN && "$k" != LEONUESEN_HUD ) ]]; then
 			unset "$k"
 		else
 			export "$k=$v"
@@ -1272,13 +1277,13 @@ menu_show() {
 	while :; do
 		local fs hud con fg amb buf
 		buf="$(menu_value LEONUESEN_BUFFERS)"
-		fs="$(menu_value LEONUESEN_FULLSCREEN)"; hud="$(menu_value VICTORY_FPS)"
+		fs="$(menu_value LEONUESEN_FULLSCREEN)"; hud="$(menu_value LEONUESEN_HUD)"
 		con="$(menu_value LEONUESEN_CONSOLE)"; fg="$(menu_value LEONUESEN_FRAMEGEN)"
 		amb="$(menu_value VICTORY_AMBIENT)"
 		on() { [[ -n "$1" && "$1" != 0 ]]; }
 		local -a items=(
 			display "Anzeige / display: $(on "$fs" && echo "Vollbild / fullscreen" || echo "Fenster / window")  [nach Neustart]"
-			hud "FPS-Anzeige / frame rate: $(on "$hud" && echo an || echo aus)  [sofort]"
+			hud "FPS-Anzeige (Steam-Overlay) / frame rate: $([[ "${hud:-1}" != 0 ]] && echo an || echo aus)  [nach Neustart]"
 			ambient "Dunkle Bereiche / dark areas (Lichtschätzung): ${amb:-0.8}  [nach Neustart]"
 			console "Konsolenprofil / console: ${con:-series-s}  [nach Neustart]"
 			buffers "Speicher des Spiels / title memory: $(case "${buf:-card}" in copies) echo "Kopien" ;; ps1 | pc) echo "direkt (play.ps1)" ;; *) echo "Kopien auf der Grafikkarte (Standard)" ;; esac)  [nach Neustart]"
@@ -1298,7 +1303,7 @@ menu_show() {
 		fi
 		case "${choice:-back}" in
 		display) if on "$fs"; then menu_set LEONUESEN_FULLSCREEN 0; else menu_set LEONUESEN_FULLSCREEN 1; fi ;;
-		hud) if on "$hud"; then menu_set VICTORY_FPS 0; else menu_set VICTORY_FPS 1; fi ;;
+		hud) if [[ "${hud:-1}" != 0 ]]; then menu_set LEONUESEN_HUD 0; else menu_set LEONUESEN_HUD 1; fi ;;
 		framegen) if on "$fg"; then menu_set LEONUESEN_FRAMEGEN 0; else menu_set LEONUESEN_FRAMEGEN 1; fi ;;
 		console) if [[ "${con:-series-s}" == series-s ]]; then menu_set LEONUESEN_CONSOLE series-x; else menu_set LEONUESEN_CONSOLE series-s; fi ;;
 		buffers)
@@ -1545,8 +1550,11 @@ low = {
     "damageModelsEnabled": "false", "lensFlaresScreenResDivExponent": "3", "motionBlur": "false",
     "rtDynamicShadows": "false", "shadowParticleShadows": "false", "ssroSampleCount": "1",
     "waterReflectionResX": "256", "waterReflectionResY": "128", "waterReflectionSSR": "false",
-    "grassLod": "0.600000", "lodScale": "0.850000", "manualMipBias": "-0.500000",
+    "grassLod": "0.500000", "lodScale": "0.750000",
 }
+# Pure post effects off where the title has them as a switch; they cost the
+# card and change nothing of the scene (film grain made the picture grainy).
+effects = re.compile(r"(bloom|depthOfField|dof|chromaticAberration|filmGrain|lensDirt|lightShafts|godRays|sunShafts)", re.I)
 side = path + ".leonuesen"
 text = open(path, encoding="utf-8", errors="surrogateescape").read()
 try:
@@ -1561,6 +1569,18 @@ def put(key, v):
     text = re.sub(r"(<%s\b[^>]*\bvalue=\")([^\"]*)(\")" % key, lambda m: m.group(1) + v + m.group(3), text, count=1)
 changed = []
 if want == "performance":
+    # Keys set by an earlier preset and no longer in it: as the title had them
+    # (manualMipBias -0.5 of test.19 read levels of a texture not streamed in
+    # yet: a face showed noise).
+    for key in [k for k in kept if k not in low and not effects.search(k)]:
+        now = value(key)
+        if now is not None and now != kept[key]:
+            put(key, kept[key])
+            changed.append("%s %s->%s (as before)" % (key, now, kept[key]))
+        del kept[key]
+    for key in sorted(set(re.findall(r"<([A-Za-z_][A-Za-z0-9_]*)\b[^>]*\bvalue=\"true\"", text))):
+        if effects.search(key):
+            low[key] = "false"
     for key, v in low.items():
         now = value(key)
         if now is None:
@@ -1583,6 +1603,8 @@ if changed:
     open(tmp, "w", encoding="utf-8", errors="surrogateescape").write(text)
     os.replace(tmp, path)
 print("%s in %s: %s" % (want, path, ", ".join(changed) if changed else "nothing to change"))
+# Every setting of the file as it is now, for choosing what more to lower.
+print("the title's settings now: " + " ".join("%s=%s" % kv for kv in re.findall(r"<([A-Za-z_][A-Za-z0-9_]*)\b[^>]*\bvalue=\"([^\"]*)\"", text)))
 PY
 }
 

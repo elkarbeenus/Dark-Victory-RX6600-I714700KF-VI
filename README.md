@@ -9,7 +9,7 @@ files are included.
 
 ### Status
 
-Test builds (current: v0.9.0-test.19). Test system: Ryzen 7 5800X3D, Radeon RX 6600 XT (8 GB, Resizable BAR off),
+Test builds (current: v0.9.0-test.20). Test system: Ryzen 7 5800X3D, Radeon RX 6600 XT (8 GB, Resizable BAR off),
 32 GB RAM plus 32 GiB swap, SteamOS, Proton Experimental, Steam Controller.
 
 Measured on that system at 1920×1080, ray tracing off:
@@ -53,6 +53,13 @@ Measured on that system at 1920×1080, ray tracing off:
   grass at a distance, no damage models, motion blur, particle shadows or screen-space water reflections): every draw
   costs the layer processor time, and the frame waits for the processor, not for the card. The start window and F1
   menu switch it under Grafik → Spielgrafik (Leistung or Wie das Spiel; after a restart).
+- v0.9.0-test.20 turns FidelityFX frame generation on by default: it ran under Proton since v0.9.0-test.11, and in the
+  measuring runs of v0.9.0-test.19 it added as many generated frames as were rendered (11 and 11 a second in the
+  slower diagnostics build). The frame rate shown is Steam's performance overlay again (MangoHud, on by default), which
+  also counts generated frames; the layer's own figures are under F1 → Layer-Details. The low settings go a step
+  further (objects and grass at a distance, bloom, depth of field, film grain and light shafts where the title has
+  them as a switch), and the mip bias of v0.9.0-test.19 is put back: with it, a face showed noise where a texture
+  level was read before it had streamed in. The measuring run times the parts of building fresh descriptor tables.
 
 Known open problems, being worked on:
 
@@ -167,12 +174,12 @@ Commands: `--setup`, `--prebuild`, `--run`, `--capture` (diagnostics build: save
 | --- | --- |
 | `LEONUESEN_CONSOLE=series-x\|series-s` | Console profile; default Series S, the fork's validated profile, upscaled with FidelityFX |
 | `LEONUESEN_FULLSCREEN=1` | Borderless fullscreen; default a window of at most 1600×900, the picture stays 1920×1080 |
-| `VICTORY_FPS=1` | Overlay with frame rate and frame time, the card's load, the processor's share (CPU) and the layer's preparing per frame (PREP), the card's memory in use against the budget the system gives the game (VRAM), and the PC's memory (RAM); also in the menus as FPS-Anzeige, it takes effect while the game runs |
-| `LEONUESEN_HUD=1` | MangoHud's frame-rate overlay, if installed |
+| `VICTORY_FPS=1` | F1 → Layer-Details: the layer's own overlay (not drawn with frame generation) with frame rate and frame time, the card's load, the processor's share (CPU) and the layer's preparing per frame (PREP), the card's memory in use against the budget the system gives the game (VRAM), and the PC's memory (RAM); also in the menus as FPS-Anzeige, it takes effect while the game runs |
+| `LEONUESEN_HUD=0` | Without Steam's performance overlay (MangoHud, on by default if installed; F1: FPS-Anzeige) |
 | `VICTORY_TARGETS_GROWTH_MB=<MB>` | Video memory held back for render targets that grow again after a world's have settled (512; 0: the full room, as up to v0.9.0-test.14) |
 | `VICTORY_CARD_ROOM_FOR_TARGETS_MB=<MB>` | Video memory held back for a world's first render targets (1,792 with the Series S profile, else 3,072) |
 | `LEONUESEN_GRAPHICS=performance\|game` | The title's own graphics settings at the low values of the validated Series S profile (`performance`, default) or as the title had them (`game`); takes effect at the next start |
-| `LEONUESEN_FRAMEGEN=1` | FidelityFX frame generation (off by default; takes FidelityFX as the upscaler) |
+| `LEONUESEN_FRAMEGEN=0` | Without FidelityFX frame generation (on by default since v0.9.0-test.20 when the FidelityFX files are there; takes FidelityFX as the upscaler) |
 | `LEONUESEN_UPSCALER=game\|fsr` | The title's own upscaler on the Series S profile (`game`, default: less title memory copied and copied back) or FidelityFX (`fsr`, as before) |
 | `VICTORY_SHARPEN=<0..1>`, `VICTORY_AMBIENT_REFLECT=<part>` | Sharpening of the picture (0.5; 0: off) and how much of the light around reflections may hold (0.5; 0: the game's); both also in the menus, and they take effect while the game runs |
 | `LEONUESEN_UPLOAD=diff\|whole` | Blocks the title wrote go up by what changed (`diff`, default since v0.9.0-test.13) or whole at every refresh while they rest open (`whole`, as up to v0.9.0-test.12, if lighting or geometry misbehave) |
@@ -207,7 +214,7 @@ AppImage. Spieldateien sind nicht enthalten.
 
 ### Stand
 
-Testbuilds (aktuell: v0.9.0-test.19). Testsystem: Ryzen 7 5800X3D, Radeon RX 6600 XT (8 GB, Resizable BAR aus),
+Testbuilds (aktuell: v0.9.0-test.20). Testsystem: Ryzen 7 5800X3D, Radeon RX 6600 XT (8 GB, Resizable BAR aus),
 32 GB RAM plus 32 GiB Swap, SteamOS, Proton Experimental, Steam Controller.
 
 Gemessen auf diesem System bei 1920×1080, Raytracing aus:
@@ -258,6 +265,14 @@ Gemessen auf diesem System bei 1920×1080, Raytracing aus:
   Partikelschatten oder Bildschirm-Wasserspiegelungen): Jeder Zeichenbefehl kostet den Layer Prozessorzeit, und das
   Bild wartet auf den Prozessor, nicht auf die Karte. Startfenster und F1-Menü schalten das unter Grafik → Spielgrafik
   (Leistung oder Wie das Spiel; nach einem Neustart).
+- v0.9.0-test.20 schaltet FidelityFX-Frame-Generierung standardmäßig ein: Sie lief unter Proton seit v0.9.0-test.11,
+  und in den Messläufen von v0.9.0-test.19 kamen so viele erzeugte Bilder dazu wie gerenderte (11 und 11 pro Sekunde
+  im langsameren Diagnose-Build). Die Bildrate zeigt wieder Steams Performance-Overlay (MangoHud, standardmäßig an),
+  das auch erzeugte Bilder zählt; die eigenen Werte des Layers stehen unter F1 → Layer-Details. Die niedrigen
+  Einstellungen gehen einen Schritt weiter (Objekte und Gras in der Ferne, Bloom, Tiefenunschärfe, Filmkorn und
+  Lichtstrahlen, wo der Titel sie als Schalter hat), und die Mip-Verschiebung von v0.9.0-test.19 wird zurückgesetzt:
+  Mit ihr zeigte ein Gesicht Rauschen, wo eine Texturstufe gelesen wurde, bevor sie gestreamt war. Der Messlauf misst
+  die Teile beim Bauen frischer Deskriptor-Tabellen.
 
 Bekannte offene Probleme, an denen gearbeitet wird:
 
@@ -384,12 +399,12 @@ Befehle: `--setup`, `--prebuild`, `--run`, `--capture` (Diagnose-Build: speicher
 | --- | --- |
 | `LEONUESEN_CONSOLE=series-x\|series-s` | Konsolenprofil; Standard Series S, das geprüfte Profil des Forks, hochskaliert mit FidelityFX |
 | `LEONUESEN_FULLSCREEN=1` | Randloses Vollbild; Standard ein Fenster von höchstens 1600×900, das Bild bleibt 1920×1080 |
-| `VICTORY_FPS=1` | Anzeige mit Bildrate und Frametime, Last der Grafikkarte, Prozessor-Anteil (CPU) und Vorbereitungszeit des Layers pro Bild (PREP), belegtem Grafikspeicher gegen das Budget, das das System dem Spiel gibt (VRAM), und Arbeitsspeicher (RAM); auch in den Menüs als FPS-Anzeige, wirkt im laufenden Spiel |
-| `LEONUESEN_HUD=1` | Bildraten-Overlay von MangoHud, falls installiert |
+| `VICTORY_FPS=1` | F1 → Layer-Details: die eigene Anzeige des Layers (mit Frame-Generierung nicht gezeichnet) mit Bildrate und Frametime, Last der Grafikkarte, Prozessor-Anteil (CPU) und Vorbereitungszeit des Layers pro Bild (PREP), belegtem Grafikspeicher gegen das Budget, das das System dem Spiel gibt (VRAM), und Arbeitsspeicher (RAM); auch in den Menüs als FPS-Anzeige, wirkt im laufenden Spiel |
+| `LEONUESEN_HUD=0` | Ohne Steams Performance-Overlay (MangoHud, standardmäßig an, falls installiert; F1: FPS-Anzeige) |
 | `VICTORY_TARGETS_GROWTH_MB=<MB>` | Grafikspeicher, der für Render-Targets freigehalten wird, die nach dem Einschwingen einer Welt erneut wachsen (512; 0: der volle Platz wie bis v0.9.0-test.14) |
 | `VICTORY_CARD_ROOM_FOR_TARGETS_MB=<MB>` | Grafikspeicher, der für die ersten Render-Targets einer Welt freigehalten wird (1.792 mit dem Series-S-Profil, sonst 3.072) |
 | `LEONUESEN_GRAPHICS=performance\|game` | Die eigenen Grafikeinstellungen des Titels auf den niedrigen Werten des geprüften Series-S-Profils (`performance`, Standard) oder wie der Titel sie hatte (`game`); wirkt beim nächsten Start |
-| `LEONUESEN_FRAMEGEN=1` | FidelityFX-Frame-Generierung (standardmäßig aus; nimmt FidelityFX als Hochskalierer) |
+| `LEONUESEN_FRAMEGEN=0` | Ohne FidelityFX-Frame-Generierung (seit v0.9.0-test.20 standardmäßig an, wenn die FidelityFX-Dateien da sind; nimmt FidelityFX als Hochskalierer) |
 | `LEONUESEN_UPSCALER=game\|fsr` | Der eigene Hochskalierer des Titels im Series-S-Profil (`game`, Standard: weniger Spielspeicher kopiert und zurückkopiert) oder FidelityFX (`fsr`, wie bisher) |
 | `VICTORY_SHARPEN=<0..1>`, `VICTORY_AMBIENT_REFLECT=<Anteil>` | Nachschärfen des Bildes (0,5; 0: aus) und wie viel vom Umgebungslicht Spiegelungen höchstens haben (0,5; 0: wie das Spiel); beides auch in den Menüs, wirkt im laufenden Spiel |
 | `LEONUESEN_UPLOAD=diff\|whole` | Blöcke, die der Titel beschrieben hat, gehen mit dem Geänderten hoch (`diff`, Standard seit v0.9.0-test.13) oder ganz bei jedem Auffrischen, solange sie offen bleiben (`whole`, wie bis v0.9.0-test.12, falls Licht oder Geometrie spinnen) |

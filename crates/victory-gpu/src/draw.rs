@@ -3673,11 +3673,16 @@ impl State {
                 let index = first + k;
                 // A view this list has made before: its descriptor copied,
                 // and nothing more if nothing changed in the list since.
-                if list_views
-                    && !half.contains(&(slot, k * 8))
-                    && let Some(words) = crate::descriptor::record_at(table + u64::from(k) * 32)
-                    && let Some(mut listed) = host.make_listed(recording, words, index)
-                {
+                let listed_made = part!(
+                    "fresh tables: a view this list made before, copied",
+                    if list_views && !half.contains(&(slot, k * 8)) {
+                        crate::descriptor::record_at(table + u64::from(k) * 32)
+                            .and_then(|words| host.make_listed(recording, words, index).map(|listed| (words, listed)))
+                    } else {
+                        None
+                    }
+                );
+                if let Some((words, mut listed)) = listed_made {
                     let kind = entries()
                         .find(|u| u.table_offset_dwords / 8 == k)
                         .map(|u| u.kind)
@@ -3718,6 +3723,8 @@ impl State {
                 let used = entries().find(|u| u.table_offset_dwords / 8 == k);
                 match crate::descriptor::view(table + u64::from(k) * 32) {
                     Some(View::Constant(address, size)) => {
+                        #[cfg(feature = "diagnostics")]
+                        let _part = crate::copystat::Part::new("fresh tables: a constant buffer's slot");
                         let Some((buffer, gpu, to)) = list.scratch_held(u64::from(size)) else {
                             host.make_null(index);
                             continue;
@@ -3727,10 +3734,13 @@ impl State {
                         host.constant_at(index, &buffer, gpu, size);
                     }
                     Some(view) => {
-                        match half.contains(&(slot, k * 8)).then(|| crate::descriptor::host::half_view(&view)).flatten() {
-                            Some(shown) => host.make_at(index, &shown),
-                            None => host.make_at(index, &view),
-                        }
+                        part!(
+                            "fresh tables: a view made anew",
+                            match half.contains(&(slot, k * 8)).then(|| crate::descriptor::host::half_view(&view)).flatten() {
+                                Some(shown) => host.make_at(index, &shown),
+                                None => host.make_at(index, &view),
+                            }
+                        );
                         let kind = used.map(|u| u.kind).or_else(|| {
                             selected.binary_search(&k).ok().and_then(|_| view_kind(&view))
                         });
