@@ -7,7 +7,7 @@
 Leonuesen Dark runs an Xbox Series title on Linux and SteamOS through Proton, packed as a single AppImage with a
 launcher, an in-game settings menu (F1) and updates from inside the program. No game files are included.
 
-### Current state (v0.9.0-test.32)
+### Current state (v0.9.0-test.33)
 
 Test system: Ryzen 7 5800X3D, Radeon RX 6600 XT (8 GB, Resizable BAR off), 32 GB RAM, SteamOS, Proton Experimental.
 Series S profile, 1920×1080, ray tracing off, FSR frame generation 2x:
@@ -21,6 +21,18 @@ Series S profile, 1920×1080, ray tracing off, FSR frame generation 2x:
 
 The processor is the limit, not the graphics card: each of the title's draws costs the layer processor time (its
 descriptor tables above all), the card works about a quarter of the frame.
+
+New in v0.9.0-test.33:
+
+- **Guarded memory the game writes every frame rests open across frames**: such a block was made read-only again
+  within its frame and faulted again in the next (test.31's measuring run: 1,000 to 1,330 blocks made read-only, 474
+  write faults and 1,068 pages copied whole again a frame, all under one lock). Its rest now goes by the game's frame
+  time (at least four frames); what rests is compared at every refresh, so nothing is missed
+  (`VICTORY_REST_FRAMES=0`: as before).
+- **Back to test.31's picture**: test.32's held epoch (`VICTORY_FIRST_USE_KEEPS_EPOCH`) is off by default again; with it
+  the open world showed flicker and black textures, and the frame rate was the same.
+- **Own frame generation**: where the motion search finds no match (glittering highlights), the nearer real frame is
+  shown instead of a wrongly moved one (`VICTORY_INTERP_TRUST=0`: as before).
 
 New in v0.9.0-test.32, the first step of the larger rework (each part can be switched off on its own):
 
@@ -115,7 +127,7 @@ bundled wineserver is built from Wine (LGPL-2.1-or-later), see [packaging/winese
 Leonuesen Dark startet einen Xbox-Series-Titel unter Linux und SteamOS über Proton, verpackt als ein einziges AppImage
 mit Launcher, Einstellungsmenü im Spiel (F1) und Updates aus dem Programm heraus. Spieldateien sind nicht enthalten.
 
-### Aktueller Stand (v0.9.0-test.32)
+### Aktueller Stand (v0.9.0-test.33)
 
 Testsystem: Ryzen 7 5800X3D, Radeon RX 6600 XT (8 GB, Resizable BAR aus), 32 GB RAM, SteamOS, Proton Experimental.
 Series-S-Profil, 1920×1080, Raytracing aus, FSR-Frame-Generierung 2x:
@@ -129,6 +141,18 @@ Series-S-Profil, 1920×1080, Raytracing aus, FSR-Frame-Generierung 2x:
 
 Die Grenze ist der Prozessor, nicht die Grafikkarte: Jeder Zeichenbefehl des Titels kostet die Schicht Prozessorzeit
 (vor allem seine Deskriptortabellen), die Karte arbeitet etwa ein Viertel des Bildes.
+
+Neu in v0.9.0-test.33:
+
+- **Bewachter Speicher, den das Spiel jedes Bild beschreibt, bleibt über Bilder hinweg offen**: Ein solcher Block wurde
+  noch im selben Bild wieder schreibgeschützt und löste im nächsten erneut einen Fehler aus (Messlauf von test.31: pro
+  Bild 1.000 bis 1.330 Blöcke geschützt, 474 Schreibfehler und 1.068 Seiten ganz neu kopiert, alles unter einer
+  Sperre). Seine Ruhezeit richtet sich jetzt nach der Bildzeit des Spiels (mindestens vier Bilder); was ruht, wird bei
+  jedem Auffrischen verglichen, es geht nichts verloren (`VICTORY_REST_FRAMES=0`: wie bisher).
+- **Zurück zum Bild von test.31**: Die festgehaltene Epoche aus test.32 (`VICTORY_FIRST_USE_KEEPS_EPOCH`) ist wieder
+  standardmäßig aus; mit ihr zeigte die offene Welt Flackern und schwarze Texturen, bei gleicher Bildrate.
+- **Eigene Frame-Generierung**: Wo die Bewegungssuche nichts Passendes findet (glitzernde Glanzlichter), wird das
+  nähere echte Bild gezeigt statt eines falsch verschobenen (`VICTORY_INTERP_TRUST=0`: wie bisher).
 
 Neu in v0.9.0-test.32, der erste Schritt des größeren Umbaus (jeder Teil einzeln abschaltbar):
 

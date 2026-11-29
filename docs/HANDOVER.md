@@ -1,4 +1,4 @@
-# Übergabe für neue Sitzungen (Stand 29.11.2026, v0.9.0-test.32)
+# Übergabe für neue Sitzungen (Stand 29.11.2026, v0.9.0-test.33)
 
 Diese Datei wird bei jedem Build aktualisiert. Eine neue Sitzung liest sie zuerst und setzt hier an: Stand, Messwerte,
 Regeln, Plan. Antworte dem Besitzer immer auf Deutsch. Lies alles, bevor du etwas änderst, und prüfe den Plan selbst
@@ -30,36 +30,39 @@ kritisch – eigene bessere Ideen sind ausdrücklich erwünscht.
 - Die Menü-Crate (packaging/menu) hat Edition 2021: keine let-chains dort.
 - Logs: neben dem AppImage `Leonuesen-master.log` (Link aufs neueste), alle unter `~/.local/share/leonuesen/logs/`. Debug-Knopf im Startfenster = Diagnose-Build (victory-diag.exe) mit Teilzeiten.
 
-## Stand v0.9.0-test.32 (auf test.29/test.31 aufgebaut)
+## Stand v0.9.0-test.33 (auf test.29/test.31 aufgebaut)
 - Ziel des Besitzers: **30 fps stabil**, am Ende nativ 30 oder nahe dran (mit Frame-Gen 2x darüber). Er will große
-  Sprünge pro Build, keine Builds ohne Fortschritt (test.31 war nur test.29 wieder, das kam schlecht an).
-- test.31 = Code von test.29 (test.30 per Revert raus). test.32 baut darauf auf, Commits:
-  - 8ce837c Epoche: Die erste Nutzung einer Textur in einer Liste bewegt `HostList::epoch` nicht mehr (`transition`,
-    Vacant-Zweig), die Epoche läuft in einem eigenen Zahlenbereich pro Liste statt über einen globalen Zähler.
-    Schalter `VICTORY_FIRST_USE_KEEPS_EPOCH=0`. Begründung im Code: Was ein bereitgemachter Leser liest, steht schon in
-    den States der Liste; dessen Änderung bewegt die Epoche weiter. Zählzeile alle 10 s („descriptor tables a frame“).
-  - 31616a1 Wächter: `watch::guard` schaut nur unter der geteilten Sperre (`inspect_guards`), wenn nichts zu schützen,
-    abzudecken oder zu notieren ist (alles Nicht-Saubere ruht/ist fremd/left_alone, alles Geschützte ist sauber);
-    `publish` ebenso. Schalter `VICTORY_QUICK_GUARD=0`. Zählzeile „guarded view memory asked about a frame“.
-  - 07aed78 Eigene Frame-Gen: test.30-Overlay wieder drin (Anzeigen-Ebene über jedes gezeigte Bild), aber FidelityFX
-    bekommt statt `None` eine durchsichtige Ebene (`Presenter::framegen_blank`, einmal mit dem Pass `blank` in
-    `interp.rs` geleert). Annahme: Der fps-Verlust von test.30 kam daher, dass FidelityFX ohne UI-Ebene einen anderen
-    Präsentationsweg nimmt. Schalter `VICTORY_INTERP_UI=0`. FSR 2x unverändert.
-- FSR 2x Frame-Gen ist Standard. Der Besitzer meldet mit test.31 und FSR 2x keine großen Grafikfehler im Spiel.
-- Eigene Frame-Gen 2x/3x/4x (`crates/victory-gpu/src/interp.rs`), live umschaltbar im F1-Menü.
-- Grafikmenü „Eigene Werte“ mit PC-Stufen (lodScale, Gras, smallCullThreshold, Textur-Streaming, Spiegelungen, Wasser,
-  Anisotropie). Wirkt nach „Spiel neu starten“.
-- Werte des Testers: „Dunkle Bereiche“ (VICTORY_AMBIENT) 0.8, Eigene Werte mit Sichtweite 0.3.
+  Sprünge pro Build und die Bildqualität von test.31 behalten (die fand er „super“).
+- test.31 = Code von test.29 (test.30 per Revert raus).
+- test.32 (8ce837c, 31616a1, 07aed78): Epoche bei erster Nutzung festgehalten, schneller Wächter-Lesepfad, eigene
+  Frame-Gen mit Anzeigen über jedem Bild und durchsichtiger FidelityFX-Ebene. **Ergebnis: kein fps-Gewinn** (8,7 statt
+  9,0 bei mehr Draws), dafür Flackern und schwarze Texturen in der offenen Welt.
+- test.33:
+  - bde8879 `VICTORY_FIRST_USE_KEEPS_EPOCH` standardmäßig **aus** (wahrscheinliche Ursache der schwarzen Texturen: die
+    eigenen Plätze des Titels waren zu 96 % „bereit“ und wurden nicht mehr aktualisiert). Der schnelle Wächter-Lesepfad
+    bleibt an (gleiche Semantik, greift aber nur bei ~10 % der Abfragen).
+  - bde8879 `VICTORY_REST_FRAMES` (an): Ruhe heißer Blöcke nach der Bildzeit des Titels (`watch::presented` aus dem
+    Present-Pfad, gleitendes Mittel `FRAME_US`). Heiß = innerhalb von 2 Bildern nach Ruhe-Ende wieder beschrieben;
+    heiß ruht mindestens 4 Bilder; „ruhig“ (REST_CALM) bei heißen Blöcken erst über 2 Presents hinweg (QUIET-Slot jetzt
+    `block << 32 | presents << 8 | count`). Korrektheit: ruhende Blöcke gelten bei jeder Abfrage als beschrieben.
+  - c414bf8 `VICTORY_INTERP_TRUST` (0,08): synth nimmt bei schlechtem Blockfehler (Fluss-z, Median = Maximum) das
+    nähere echte Bild statt eines falsch verschobenen (funkelnde Glanzlichter).
+- FSR 2x Frame-Gen ist Standard. Eigene 2x macht bei ~8 echten fps sichtbar weichere/körnigere Bilder (Interpolation
+  über 120 ms), das liegt am Verfahren; für Bildqualität FSR 2x empfehlen.
+- Werte des Testers: „Dunkle Bereiche“ (VICTORY_AMBIENT) 0.8, Eigene Werte mit Sichtweite 0.3, Vollbild.
 
-## Offene Punkte (zuerst mit dem test.32-Log klären)
-- Wirken die drei Teile? Im Normal-Log: `summary:` (fps, preparing, copies) gegen test.31 an ähnlicher Stelle
-  (Haus/Straße); Zählzeilen „descriptor tables a frame … % ready“ und „guarded view memory … only looked at / taken“.
-  Im Debug-Log: „waits for the write trackers' locks per frame … guards N ms“ (test.31: 1.000 Wartevorgänge, 145–183 ms).
-- Eigene 2x: Flackert noch etwas (Intro-Video, Ladebildschirm, Icons)? Sind die fps gleich wie mit test.29 eigenem 2x?
-  Funkelnde Lichter (Ofen, Aquarium) mit eigener 2x: Fehler der Bewegungssuche bei glitzernden Glanzlichtern, offen.
-- Auf der Straße mehr Texturfehler mit eigener 2x als mit FSR 2x (aus test.30), offen.
+## Offene Punkte (zuerst mit dem test.33-Log klären)
+- Flackern/schwarze Texturen weg (wie test.31)? Sonst `VICTORY_QUICK_GUARD=0` und `VICTORY_REST_FRAMES=0` prüfen.
+- Wirkt REST_FRAMES? Zeile „guarded view memory … blocks made read-only, … opened by a write fault, … written again
+  soon; the rests go by a frame of N ms“: geschützte Blöcke und Faults sollten deutlich unter test.31 liegen (1.000–1.330
+  bzw. 474), `summary:` preparing unter 84 ms.
+- Der Besitzer fragte, ob sich bewegende Bäume (Wind) abschalten ließen: bringt nichts, die Karte ist nicht die Grenze.
 
 ## Messwerte
+- test.32 Normal-Build, meist eigene 2x (Log 19:06): 184 s Spiel, 8,7 echte fps, 119 ms/Bild, preparing 83,8 ms
+  (copies 47,9, zurück 28,8), Karte 67 %, 8.384 Draws. Zählzeilen: frische Tabellen 15 % bereit, eigene Plätze 96 %,
+  Views 60 %; Epoche ~900–1.000 Bewegungen/Bild trotz 2.200–2.400 ausgelassener Erstnutzungen; Wächter nur 41–53 von
+  ~360–510 Abfragen pro Bild ohne exklusive Sperre.
 - test.31 Normal-Build, FSR 2x, Haus/Straße (Log 18:41): 171 s Spiel, **9,0 echte fps, 121 ms/Bild, preparing 82,7 ms
   (copies 47,4 ms bei 165 MB, copying back 23,8 ms bei 17–20 MB), Karte 63 %**, 7.467 Draws. MangoHud zeigt 15–24.
 - test.29/30 Normal-Log (17:59, 177 s): 13,9 fps, preparing 57,2 ms (copies 31,5, zurück 17,1), Karte 51 %.
