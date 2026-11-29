@@ -2252,8 +2252,12 @@ pub(crate) fn written_since_taken(at: usize, len: usize) -> bool {
 /// they were last guarded (all of a block's pages), guarding them again
 /// before the caller copies them. `None` if the memory is not a view.
 /// Whether a taking makes the blocks it guards read-only with the guards'
-/// lock let go (`VICTORY_GUARD_OUTSIDE=0`: under the lock, as up to
-/// v0.9.0-test.34).
+/// lock let go (`VICTORY_GUARD_OUTSIDE=1`; off: not ready).
+///
+/// Not ready: with it, `many_askers_tests::no_write_to_views_is_lost_between_askers`
+/// and its resting variant fail (a thread that wrote a page and then asked
+/// was not told of its write). The gap is not found yet; until it is, the
+/// guards change protections under their lock.
 ///
 /// Every taking held the lock while it changed the protection of its runs
 /// (a call into Wine's memory manager each, under its own lock), and the
@@ -2283,15 +2287,14 @@ fn guard_outside() -> bool {
     #[cfg(not(test))]
     {
         static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-        *ON.get_or_init(|| std::env::var_os("VICTORY_GUARD_OUTSIDE").is_none_or(|v| v != "0"))
+        *ON.get_or_init(|| crate::switch::on("VICTORY_GUARD_OUTSIDE"))
     }
 }
 
 #[cfg(test)]
 thread_local! {
-    /// [`guard_outside`], for what this thread takes: on, as by default,
-    /// so that every test of the guards runs the way the title does.
-    static OUTSIDE_IN_TEST: std::cell::Cell<bool> = const { std::cell::Cell::new(true) };
+    /// [`guard_outside`], for what this thread takes (off, as by default).
+    static OUTSIDE_IN_TEST: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 /// Runs made read-only with the lock let go, since the start.
@@ -4722,7 +4725,7 @@ mod tests {
             }
             drop_views(section, &views, bytes);
         }
-        OUTSIDE_IN_TEST.set(true);
+        OUTSIDE_IN_TEST.set(false);
     }
 
     /// What is put in beside a guard is told at every view, once, and the
