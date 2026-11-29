@@ -10448,10 +10448,6 @@ impl Host {
             copy.reset();
             copy.keep(texture);
             let list = &copy.list;
-            // Our own frames in between (the F1 menu switches them while the
-            // title runs): FidelityFX's are switched off meanwhile, and the
-            // overlay plane is ours to draw over each frame.
-            let own = crate::interp::on();
             let separate_ui = p.framegen.as_ref().is_some_and(|fg| {
                 if planes.is_some() {
                     if p.framegen_plane.is_none() {
@@ -10467,12 +10463,7 @@ impl Host {
                     }
                 }
                 let ui = p.framegen_ui.as_ref().filter(|_| planes.is_some() && p.framegen_plane.is_some());
-                if own {
-                    let _ = fg.register_ui(None, [width, height]);
-                    ui.is_some()
-                } else {
-                    fg.register_ui(ui, [width, height]) && ui.is_some()
-                }
+                fg.register_ui(ui, [width, height]) && ui.is_some()
             });
             let composed = if let Some((over, over_state, base_fmt, over_fmt)) = planes {
                 copy.keep(over);
@@ -10612,6 +10603,9 @@ impl Host {
                 ));
                 list.ResourceBarrier(&post);
             }
+            // Our own frames in between (the F1 menu switches them while the
+            // title runs): FidelityFX's are switched off meanwhile.
+            let own = crate::interp::on();
             let generated = if own {
                 if let Some(fg) = &mut p.framegen {
                     fg.disable(&p.swap_chain);
@@ -10641,8 +10635,7 @@ impl Host {
                         }
                     };
                 }
-                let ui = if separate_ui { p.framegen_ui.as_ref() } else { None };
-                p.interp.as_mut().and_then(|i| i.record(&self.device, &copy.list, &back, ui))
+                p.interp.as_mut().and_then(|i| i.record(&copy.list, &back))
             } else {
                 None
             };

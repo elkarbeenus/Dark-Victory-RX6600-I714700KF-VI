@@ -1,4 +1,4 @@
-# Übergabe für neue Sitzungen (Stand 29.11.2026, v0.9.0-test.30)
+# Übergabe für neue Sitzungen (Stand 29.11.2026, main = Code von v0.9.0-test.29)
 
 Diese Datei wird bei jedem Build aktualisiert. Eine neue Sitzung liest sie zuerst und setzt hier an: Stand, Messwerte,
 Regeln, Plan. Antworte dem Besitzer immer auf Deutsch. Lies alles, bevor du etwas änderst, und prüfe den Plan selbst
@@ -30,13 +30,17 @@ kritisch – eigene bessere Ideen sind ausdrücklich erwünscht.
 - Die Menü-Crate (packaging/menu) hat Edition 2021: keine let-chains dort.
 - Logs: neben dem AppImage `Leonuesen-master.log` (Link aufs neueste), alle unter `~/.local/share/leonuesen/logs/`. Debug-Knopf im Startfenster = Diagnose-Build (victory-diag.exe) mit Teilzeiten.
 
-## Stand v0.9.0-test.30
+## Stand: main = Code von v0.9.0-test.29 (Entscheidung des Besitzers)
+- test.30 (78545c7, HUD-Ebene über jedes eigene Zwischenbild) ist per Revert zurückgenommen: Das HUD flackerte nicht mehr,
+  aber die fps fielen beim Besitzer deutlich. Ausgangspunkt für alles Weitere ist test.29. Der Code unter `crates/` ist
+  identisch mit 39f9826 („README: test.29“), dem letzten Commit vor test.30.
+- Das Release test.29 ist auf GitHub nicht mehr vorhanden. Der nächste Build wird test.31 (auf test.29 aufgebaut).
 - FSR 2x Frame-Gen ist Standard und sieht gut aus.
-- Eigene Frame-Gen 2x/3x/4x (`crates/victory-gpu/src/interp.rs`, nach LakuenRecomps vk_framegen):
-  - live umschaltbar im F1-Menü
-  - test.30: Die HUD-/Minimap-Ebene wird über jedes Bild gezeichnet, statt mitinterpoliert zu werden (vorher flackerte sie).
+- Eigene Frame-Gen 2x/3x/4x (`crates/victory-gpu/src/interp.rs`, nach LakuenRecomps vk_framegen), live umschaltbar im F1-Menü.
+  Bekannter Fehler (wie in test.29): Mit eigener 2x wechseln Minimap und Icons von Bild zu Bild (die HUD-Ebene geht an
+  den FidelityFX-Swapchain, unsere Zwischenbilder haben sie nicht). Mit FSR 2x tritt das nicht auf.
 - Grafikmenü „Eigene Werte“ mit PC-Stufen: Sichtweite (lodScale), Gras, Objektdichte (smallCullThreshold), Textur-Streaming, Spiegelungen, Wasser, Anisotropie. Wirkt nach „Spiel neu starten“. Bevölkerungsdichte gibt es nicht.
-- Weitere Fixes und Ports heute:
+- Fixes und Ports bis test.29:
   - Placed-View-Fix aus VIctory-AMD (Einbruch nach 30 min weg)
   - DSP-Faltung (Telefon/TV hörbar)
   - Ambient-Violett-Filter
@@ -46,23 +50,15 @@ kritisch – eigene bessere Ideen sind ausdrücklich erwünscht.
   - asyncComputeEnabled=false
 - Werte des Testers: „Dunkle Bereiche“ (VICTORY_AMBIENT) 0.8, Eigene Werte mit Sichtweite 0.3.
 
-## Rückmeldung zu test.30 (offen, zuerst klären)
-- Eigene Frame-Gen 2x: Minimap/HUD flackern nicht mehr, **aber die fps fielen deutlich**. Ursache noch unklar.
-  - Mit dem Normal-Log von test.30 (eigene 2x) vergleichen: `summary: … fps` (echte fps) und
-    `own frames in between, last 10 s: N shown` gegen test.29.
-  - Verdächtig ist, was test.30 im eigenen Modus ändert:
-    - `separate_ui` (Szene und UI getrennt komponiert)
-    - `fg.register_ui(None, …)` in jedem Bild
-    - der Overlay-Pass in `interp.rs` (record: `overlaid`)
-    - die SRV-Erzeugung pro Bild
-  - Möglich ist auch, dass test.29 durch FidelityFX-UI-Komposition zusätzliche Presents hatte, die MangoHud mitzählte.
-    Dann wäre der „Verlust“ nur die Anzeige.
-- Auf der Straße wieder mehr Texturfehler (aufploppen/flackern) als kurz vorher mit FSR 2x. Mögliche Ursachen:
-  - der Modus (eigene 2x gegen FSR 2x)
-  - die Gegend
-  - die Eigenen Werte (Sichtweite 0.3)
-  - Prüfen mit FSR 2x an derselben Stelle.
-- Bis das geklärt ist: FSR 2x als Standard empfehlen (bestes Bild, keine HUD-Fehler).
+## Offene Punkte
+- HUD-Wechsel mit eigener 2x: erst wieder angehen, wenn klar ist, warum der test.30-Weg die fps kostete. Ein neuer
+  Versuch nur abschaltbar (Umgebungsvariable, standardmäßig aus) und mit Vergleich `summary: … fps` gegen test.29.
+  Was test.30 im eigenen Modus anders machte: `fg.register_ui(None, …)` in jedem Bild (die HUD-Ebene ging nicht mehr an
+  FidelityFX), ein Overlay-Pass in voller Auflösung, eine SRV pro Bild. Ob der Verlust echt war oder nur MangoHud anders
+  zählte, ist ungeklärt.
+- Auf der Straße mehr Texturfehler (aufploppen/flackern) mit eigener 2x als mit FSR 2x. Prüfen mit FSR 2x an derselben
+  Stelle und mit Sichtweite 0.3 gegen Standard.
+- Empfehlung an Tester: FSR 2x (bestes Bild, keine HUD-Fehler).
 
 ## Messwerte
 - Normal gespielt (test.29, Eigene Werte): im Schnitt 17 echte fps, Median 13. Im Stand 20–26, beim Fahren 14–20 (mit FSR 2x angezeigt etwa 20–35).
