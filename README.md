@@ -9,7 +9,7 @@ files are included.
 
 ### Status
 
-Test builds (current: v0.9.0-test.15). Test system: Ryzen 7 5800X3D, Radeon RX 6600 XT (8 GB, Resizable BAR off),
+Test builds (current: v0.9.0-test.16). Test system: Ryzen 7 5800X3D, Radeon RX 6600 XT (8 GB, Resizable BAR off),
 32 GB RAM plus 32 GiB swap, SteamOS, Proton Experimental, Steam Controller.
 
 Measured on that system at 1920×1080, ray tracing off:
@@ -35,7 +35,14 @@ Measured on that system at 1920×1080, ray tracing off:
   (a new place, a cutscene): 1.7 to 1.9 GB of the card were then held back for targets that never came, and textures
   idle for 1.5 s were let go (5.2 GB let go in a play, 1.7 GB of it made again: faces and trees late). Targets that
   grow again now hold back at most 512 MB, and copies of the title's buffers may take 1.25 GB of the card instead of
-  1 GB. The measuring run also times the parts inside the recording of draws.
+  1 GB. The measuring run also times the parts inside the recording of draws. Faces now turn sharp sooner.
+- v0.9.0-test.16 widens the overlay to the card's load, the processor's share and the layer's preparing per frame, the
+  card's memory against its budget and the PC's memory. Textures no longer wait in the first world's first 40 seconds
+  (the cutscene before the boat mission showed flat, untextured people where the scenes cut): with the Series S
+  profile 1.8 GB instead of 3 GB are held back for the first render targets (measured 1.2 to 1.4 GB). An update now
+  restarts cleanly. The measuring run lists every thread's processor time and times the binding of descriptor tables
+  in parts: in v0.9.0-test.15 the process ran about 430 ms of processor time a frame on all threads at 60 ms a frame,
+  two thirds of the recording threads' time in binding descriptor tables (13 to 15 µs each, 7,000 to 12,000 a frame).
 
 Known open problems, being worked on:
 
@@ -150,9 +157,10 @@ Commands: `--setup`, `--prebuild`, `--run`, `--capture` (diagnostics build: save
 | --- | --- |
 | `LEONUESEN_CONSOLE=series-x\|series-s` | Console profile; default Series S, the fork's validated profile, upscaled with FidelityFX |
 | `LEONUESEN_FULLSCREEN=1` | Borderless fullscreen; default a window of at most 1600×900, the picture stays 1920×1080 |
-| `VICTORY_FPS=1` | Frame rate and frame time over the picture (also in the menus as FPS-Anzeige; takes effect while the game runs) |
+| `VICTORY_FPS=1` | Overlay with frame rate and frame time, the card's load, the processor's share (CPU) and the layer's preparing per frame (PREP), the card's memory in use against the budget the system gives the game (VRAM), and the PC's memory (RAM); also in the menus as FPS-Anzeige, it takes effect while the game runs |
 | `LEONUESEN_HUD=1` | MangoHud's frame-rate overlay, if installed |
 | `VICTORY_TARGETS_GROWTH_MB=<MB>` | Video memory held back for render targets that grow again after a world's have settled (512; 0: the full room, as up to v0.9.0-test.14) |
+| `VICTORY_CARD_ROOM_FOR_TARGETS_MB=<MB>` | Video memory held back for a world's first render targets (1,792 with the Series S profile, else 3,072) |
 | `LEONUESEN_FRAMEGEN=1` | FidelityFX frame generation (off by default; takes FidelityFX as the upscaler) |
 | `LEONUESEN_UPSCALER=game\|fsr` | The title's own upscaler on the Series S profile (`game`, default: less title memory copied and copied back) or FidelityFX (`fsr`, as before) |
 | `VICTORY_SHARPEN=<0..1>`, `VICTORY_AMBIENT_REFLECT=<part>` | Sharpening of the picture (0.5; 0: off) and how much of the light around reflections may hold (0.5; 0: the game's); both also in the menus, and they take effect while the game runs |
@@ -188,7 +196,7 @@ AppImage. Spieldateien sind nicht enthalten.
 
 ### Stand
 
-Testbuilds (aktuell: v0.9.0-test.15). Testsystem: Ryzen 7 5800X3D, Radeon RX 6600 XT (8 GB, Resizable BAR aus),
+Testbuilds (aktuell: v0.9.0-test.16). Testsystem: Ryzen 7 5800X3D, Radeon RX 6600 XT (8 GB, Resizable BAR aus),
 32 GB RAM plus 32 GiB Swap, SteamOS, Proton Experimental, Steam Controller.
 
 Gemessen auf diesem System bei 1920×1080, Raytracing aus:
@@ -218,7 +226,15 @@ Gemessen auf diesem System bei 1920×1080, Raytracing aus:
   nie kamen, und Texturen, die 1,5 s unbenutzt waren, wurden freigegeben (5,2 GB in einer Sitzung, 1,7 GB davon neu
   gemacht: Gesichter und Bäume kamen spät). Wachsen die Targets erneut, werden jetzt höchstens 512 MB freigehalten,
   und Kopien der Puffer des Titels dürfen 1,25 GB der Karte belegen statt 1 GB. Der Messlauf misst zudem die Teile
-  innerhalb der Aufnahme von Zeichenbefehlen.
+  innerhalb der Aufnahme von Zeichenbefehlen. Gesichter werden jetzt schneller scharf.
+- v0.9.0-test.16 erweitert die Anzeige um Grafikkarten-Last, Prozessor-Anteil und die Vorbereitungszeit des Layers pro
+  Bild, Grafikspeicher gegen sein Budget und Arbeitsspeicher. Texturen warten nicht mehr in den ersten 40 Sekunden der
+  ersten Welt (die Zwischensequenz vor der Bootsmission zeigte flache, untexturierte Figuren, wo die Szenen schnell
+  wechseln): Mit dem Series-S-Profil werden 1,8 statt 3 GB für die ersten Render-Targets freigehalten (gemessen 1,2 bis
+  1,4 GB). Ein Update startet jetzt sauber neu. Der Messlauf listet die Prozessorzeit jedes Threads und misst das
+  Binden der Deskriptor-Tabellen in Teilen: In v0.9.0-test.15 lief der Prozess auf allen Threads etwa 430 ms
+  Prozessorzeit pro Bild bei 60 ms pro Bild, zwei Drittel der Zeit der Aufnahme-Threads im Binden von
+  Deskriptor-Tabellen (13 bis 15 µs je Tabelle, 7.000 bis 12.000 pro Bild).
 
 Bekannte offene Probleme, an denen gearbeitet wird:
 
@@ -345,9 +361,10 @@ Befehle: `--setup`, `--prebuild`, `--run`, `--capture` (Diagnose-Build: speicher
 | --- | --- |
 | `LEONUESEN_CONSOLE=series-x\|series-s` | Konsolenprofil; Standard Series S, das geprüfte Profil des Forks, hochskaliert mit FidelityFX |
 | `LEONUESEN_FULLSCREEN=1` | Randloses Vollbild; Standard ein Fenster von höchstens 1600×900, das Bild bleibt 1920×1080 |
-| `VICTORY_FPS=1` | Bildrate und Frametime im Bild (auch in den Menüs als FPS-Anzeige; wirkt im laufenden Spiel) |
+| `VICTORY_FPS=1` | Anzeige mit Bildrate und Frametime, Last der Grafikkarte, Prozessor-Anteil (CPU) und Vorbereitungszeit des Layers pro Bild (PREP), belegtem Grafikspeicher gegen das Budget, das das System dem Spiel gibt (VRAM), und Arbeitsspeicher (RAM); auch in den Menüs als FPS-Anzeige, wirkt im laufenden Spiel |
 | `LEONUESEN_HUD=1` | Bildraten-Overlay von MangoHud, falls installiert |
 | `VICTORY_TARGETS_GROWTH_MB=<MB>` | Grafikspeicher, der für Render-Targets freigehalten wird, die nach dem Einschwingen einer Welt erneut wachsen (512; 0: der volle Platz wie bis v0.9.0-test.14) |
+| `VICTORY_CARD_ROOM_FOR_TARGETS_MB=<MB>` | Grafikspeicher, der für die ersten Render-Targets einer Welt freigehalten wird (1.792 mit dem Series-S-Profil, sonst 3.072) |
 | `LEONUESEN_FRAMEGEN=1` | FidelityFX-Frame-Generierung (standardmäßig aus; nimmt FidelityFX als Hochskalierer) |
 | `LEONUESEN_UPSCALER=game\|fsr` | Der eigene Hochskalierer des Titels im Series-S-Profil (`game`, Standard: weniger Spielspeicher kopiert und zurückkopiert) oder FidelityFX (`fsr`, wie bisher) |
 | `VICTORY_SHARPEN=<0..1>`, `VICTORY_AMBIENT_REFLECT=<Anteil>` | Nachschärfen des Bildes (0,5; 0: aus) und wie viel vom Umgebungslicht Spiegelungen höchstens haben (0,5; 0: wie das Spiel); beides auch in den Menüs, wirkt im laufenden Spiel |
