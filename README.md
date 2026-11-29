@@ -9,7 +9,7 @@ files are included.
 
 ### Status
 
-Test builds (current: v0.9.0-test.24). Test system: Ryzen 7 5800X3D, Radeon RX 6600 XT (8 GB, Resizable BAR off),
+Test builds (current: v0.9.0-test.25). Test system: Ryzen 7 5800X3D, Radeon RX 6600 XT (8 GB, Resizable BAR off),
 32 GB RAM plus 32 GiB swap, SteamOS, Proton Experimental, Steam Controller.
 
 Measured on that system at 1920×1080, ray tracing off:
@@ -81,6 +81,14 @@ Measured on that system at 1920×1080, ray tracing off:
   to copy nothing are sorted out after the write watch is asked again, as up to v0.9.0-test.17, and the title's damage
   models stay as the title has them. Anisotropic filtering goes from 4 to 8. Spielgrafik Maximal goes a step lower
   (objects' simpler forms and grass sooner still): the shootout after the boat had 6,000 to 6,700 draws a frame.
+- v0.9.0-test.25 keeps textures on the card longer: the measuring run of v0.9.0-test.24 stood at the card's budget from
+  its second minute on and let go of 20.6 GB of textures, 9.0 GB of which it had to make and upload again (blocks of
+  texture popping in and out while driving). The sweep begins at 90 % of the budget (was 88 %), takes down to 88 % (was
+  85 %) and, past 95 %, only what was idle 3 s (was 1.5 s). A slot of the title's own tables that a list's draws read
+  again, unchanged and with nothing changed in the list since, is not gone through again (30,000 a frame in the open
+  world). Spielgrafik Maximal and Leistung put the title's compute work on its graphics queue (fewer submissions for
+  the layer to prepare and wait for; the boat drawn half black came and went with the timing between the queues) and
+  let the title stream 10 texture levels a frame (was 5, made for 30 frames a second).
 
 Known open problems, being worked on:
 
@@ -200,6 +208,9 @@ Commands: `--setup`, `--prebuild`, `--run`, `--capture` (diagnostics build: save
 | `VICTORY_TARGETS_GROWTH_MB=<MB>` | Video memory held back for render targets that grow again after a world's have settled (512; 0: the full room, as up to v0.9.0-test.14) |
 | `VICTORY_CARD_ROOM_FOR_TARGETS_MB=<MB>` | Video memory held back for a world's first render targets (1,792 with the Series S profile, else 3,072) |
 | `LEONUESEN_GRAPHICS=maximal\|performance\|game` | The title's own graphics settings at their lowest values (`maximal`, default), at the low values of the validated Series S profile (`performance`) or as the title had them (`game`); takes effect at the next start |
+| `LEONUESEN_ASYNC_COMPUTE=1` | With `maximal` and `performance`: the title's compute work on a queue of its own, as the title has it (from v0.9.0-test.25 on its graphics queue) |
+| `VICTORY_TEXTURE_CHURN=1` | Textures let go from 88 % of the video memory budget down to 85 %, past 95 % after 1.5 s idle, as up to v0.9.0-test.24 |
+| `VICTORY_OWN_READY_ONCE=0` | Every slot of the title's own tables gone through at every draw, as up to v0.9.0-test.24 |
 | `LEONUESEN_FRAMEGEN=0` | Without FidelityFX frame generation (on by default since v0.9.0-test.20 when the FidelityFX files are there; takes FidelityFX as the upscaler) |
 | `LEONUESEN_UPSCALER=game\|fsr` | The title's own upscaler on the Series S profile (`game`, default: less title memory copied and copied back) or FidelityFX (`fsr`, as before) |
 | `VICTORY_SHARPEN=<0..1>`, `VICTORY_AMBIENT_REFLECT=<part>` | Sharpening of the picture (0.5; 0: off) and how much of the light around reflections may hold (0.5; 0: the game's); both also in the menus, and they take effect while the game runs |
@@ -235,7 +246,7 @@ AppImage. Spieldateien sind nicht enthalten.
 
 ### Stand
 
-Testbuilds (aktuell: v0.9.0-test.24). Testsystem: Ryzen 7 5800X3D, Radeon RX 6600 XT (8 GB, Resizable BAR aus),
+Testbuilds (aktuell: v0.9.0-test.25). Testsystem: Ryzen 7 5800X3D, Radeon RX 6600 XT (8 GB, Resizable BAR aus),
 32 GB RAM plus 32 GiB Swap, SteamOS, Proton Experimental, Steam Controller.
 
 Gemessen auf diesem System bei 1920×1080, Raytracing aus:
@@ -316,6 +327,15 @@ Gemessen auf diesem System bei 1920×1080, Raytracing aus:
   v0.9.0-test.17, und die Schadensmodelle des Titels bleiben, wie der Titel sie hat. Die anisotrope Filterung geht von
   4 auf 8. Spielgrafik Maximal geht noch eine Stufe tiefer (einfachere Formen der Objekte und Gras noch früher): Die
   Schießerei nach dem Boot hatte 6.000 bis 6.700 Zeichenbefehle pro Bild.
+- v0.9.0-test.25 behält Texturen länger auf der Karte: Der Messlauf von v0.9.0-test.24 stand ab seiner zweiten Minute
+  am Budget der Karte und gab 20,6 GB Texturen frei, von denen er 9,0 GB erneut anlegen und hochladen musste
+  (Texturblöcke, die beim Fahren auf- und wieder abtauchten). Das Aufräumen beginnt bei 90 % des Budgets (vorher 88 %),
+  geht bis 88 % (vorher 85 %) und nimmt über 95 % nur, was 3 s ungenutzt war (vorher 1,5 s). Ein Platz der eigenen
+  Tabellen des Titels, den die Zeichenbefehle einer Liste erneut lesen, unverändert und ohne Änderung in der Liste seitdem,
+  wird nicht noch einmal durchgegangen (30.000 pro Bild in der offenen Welt). Spielgrafik Maximal und Leistung legen die
+  Rechenarbeit des Titels auf seine Grafik-Queue (weniger Übergaben, die die Schicht vorbereitet und abwartet; das halb
+  schwarze Boot kam und ging mit dem Timing zwischen den Queues) und lassen den Titel 10 Texturstufen pro Bild laden
+  (vorher 5, ausgelegt auf 30 Bilder pro Sekunde).
 
 Bekannte offene Probleme, an denen gearbeitet wird:
 
@@ -447,6 +467,9 @@ Befehle: `--setup`, `--prebuild`, `--run`, `--capture` (Diagnose-Build: speicher
 | `VICTORY_TARGETS_GROWTH_MB=<MB>` | Grafikspeicher, der für Render-Targets freigehalten wird, die nach dem Einschwingen einer Welt erneut wachsen (512; 0: der volle Platz wie bis v0.9.0-test.14) |
 | `VICTORY_CARD_ROOM_FOR_TARGETS_MB=<MB>` | Grafikspeicher, der für die ersten Render-Targets einer Welt freigehalten wird (1.792 mit dem Series-S-Profil, sonst 3.072) |
 | `LEONUESEN_GRAPHICS=maximal\|performance\|game` | Die eigenen Grafikeinstellungen des Titels auf den niedrigsten Werten (`maximal`, Standard), auf den niedrigen Werten des geprüften Series-S-Profils (`performance`) oder wie der Titel sie hatte (`game`); wirkt beim nächsten Start |
+| `LEONUESEN_ASYNC_COMPUTE=1` | Mit `maximal` und `performance`: die Rechenarbeit des Titels auf einer eigenen Queue, wie der Titel sie hat (ab v0.9.0-test.25 auf seiner Grafik-Queue) |
+| `VICTORY_TEXTURE_CHURN=1` | Texturen ab 88 % des Grafikspeicher-Budgets bis 85 % freigeben, über 95 % nach 1,5 s ohne Nutzung, wie bis v0.9.0-test.24 |
+| `VICTORY_OWN_READY_ONCE=0` | Jeder Platz der eigenen Tabellen des Titels bei jedem Zeichenbefehl durchgegangen, wie bis v0.9.0-test.24 |
 | `LEONUESEN_FRAMEGEN=0` | Ohne FidelityFX-Frame-Generierung (seit v0.9.0-test.20 standardmäßig an, wenn die FidelityFX-Dateien da sind; nimmt FidelityFX als Hochskalierer) |
 | `LEONUESEN_UPSCALER=game\|fsr` | Der eigene Hochskalierer des Titels im Series-S-Profil (`game`, Standard: weniger Spielspeicher kopiert und zurückkopiert) oder FidelityFX (`fsr`, wie bisher) |
 | `VICTORY_SHARPEN=<0..1>`, `VICTORY_AMBIENT_REFLECT=<Anteil>` | Nachschärfen des Bildes (0,5; 0: aus) und wie viel vom Umgebungslicht Spiegelungen höchstens haben (0,5; 0: wie das Spiel); beides auch in den Menüs, wirkt im laufenden Spiel |

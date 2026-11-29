@@ -189,20 +189,36 @@ pub(crate) fn ram_headroom() -> Option<u64> {
 /// (By those times everything idle for 2.5 s went from 75 % of the budget
 /// on: 61,000 of them in the first 300 s of session play-1125-0203, at 78 to
 /// 80 %, of which 13,000 were made and uploaded again.)
+///
+/// From test.25 the sweep begins later and takes less at a time, and only
+/// what was idle a little longer: from 90 % (was 88 %), down to 88 % (90 %
+/// past 95 %, after 3 s idle) instead of 85 % (after 1.5 s past 95 %). New
+/// textures are made up to 97 % (`crate::resource::room`): the sweep's
+/// line stays below it. v0.9.0-test.24's measuring run stood at its budget from
+/// its second minute on, and let go of 20.6 GB of textures in 26 minutes,
+/// 9.0 GB of which it had to make again: blocks of texture popping in and
+/// out while driving, and uploads the frames waited for.
+/// `VICTORY_TEXTURE_CHURN=1`: as before.
 pub(crate) fn vram_keep(budget: u64, used: u64) -> (u64, u64) {
+    static CHURN: OnceLock<bool> = OnceLock::new();
+    let churn = *CHURN.get_or_init(|| std::env::var_os("VICTORY_TEXTURE_CHURN").is_some_and(|v| v == "1"));
+    vram_keep_for(budget, used, churn)
+}
+
+fn vram_keep_for(budget: u64, used: u64, churn: bool) -> (u64, u64) {
     const KEPT_MS: u64 = 600_000;
     const IDLE_MS: u64 = 5_000;
-    const SHORT_MS: u64 = 1_500;
+    let (from, short_ms, down_to, past_95_down_to) = if churn { (88, 1_500, 85, 85) } else { (90, 3_000, 88, 90) };
     if budget == 0 {
         return (IDLE_MS, u64::MAX);
     }
     let share = |percent: u64| budget / 100 * percent;
-    if used < share(88) {
+    if used < share(from) {
         (KEPT_MS, u64::MAX)
     } else if used < share(95) {
-        (IDLE_MS, used - share(85))
+        (IDLE_MS, used.saturating_sub(share(down_to)))
     } else {
-        (SHORT_MS, used - share(85))
+        (short_ms, used.saturating_sub(share(past_95_down_to)))
     }
 }
 
@@ -12142,14 +12158,19 @@ mod batch {   // Batch::texture_due lives here; `mod tests` is already taken at 
 
     #[test]
     fn textures_are_kept_while_the_card_has_room() {
-        use super::vram_keep;
+        use super::vram_keep_for;
         let gib = 1 << 30;
-        assert_eq!(vram_keep(100 * gib, 87 * gib).0, 600_000);
-        // Past it: the longest idle ones, enough to come down to 85 %.
-        let (ms, bytes) = vram_keep(100 * gib, 90 * gib);
-        assert_eq!((ms, bytes), (5_000, 5 * gib));
-        assert_eq!(vram_keep(100 * gib, 120 * gib), (1_500, 35 * gib));
-        assert_eq!(vram_keep(0, 7).0, 5_000);
+        for churn in [false, true] {
+            assert_eq!(vram_keep_for(100 * gib, 87 * gib, churn).0, 600_000);
+            assert_eq!(vram_keep_for(0, 7, churn).0, 5_000);
+        }
+        // As up to test.24: the longest idle ones, enough to come down to 85 %.
+        assert_eq!(vram_keep_for(100 * gib, 90 * gib, true), (5_000, 5 * gib));
+        assert_eq!(vram_keep_for(100 * gib, 120 * gib, true), (1_500, 35 * gib));
+        // From test.25: from 90 % down to 88 %, past 95 % to 90 % after 3 s idle.
+        assert_eq!(vram_keep_for(100 * gib, 89 * gib, false).0, 600_000);
+        assert_eq!(vram_keep_for(100 * gib, 94 * gib, false), (5_000, 6 * gib));
+        assert_eq!(vram_keep_for(100 * gib, 120 * gib, false), (3_000, 30 * gib));
     }
 
     #[test]

@@ -478,6 +478,12 @@ pub(crate) struct State {
     /// Tables made afresh in this list: (table, slot count, contents) → first
     /// dynamic slot.
     fresh_tables: std::collections::HashMap<(u64, u32, u64), FreshTable, std::hash::BuildHasherDefault<crate::host::AddressHash>>,
+    /// Slots of the title's own tables a draw of this list read as shader
+    /// resources: (slot, its record and the tested depth target) → the
+    /// list's epoch at which what they show was brought up to date, whether
+    /// that read the tested depth target, and whether they show a texture
+    /// ([`State::table_entry`]).
+    own_ready: std::collections::HashMap<(u64, u64), (u64, bool, bool), std::hash::BuildHasherDefault<crate::host::AddressHash>>,
     /// The dynamic slots the list holds: title heap, first, count; given
     /// back when the list has run, is reset or released.
     dynamic: Vec<(usize, u32, u32)>,
@@ -523,6 +529,7 @@ impl State {
             crate::descriptor::release_dynamic(heap, first, n);
         }
         self.fresh_tables.clear();
+        self.own_ready.clear();
         self.recording = 0;
         self.root_srv_slots.clear();
         self.root_uav_slots.clear();
@@ -3411,8 +3418,17 @@ impl State {
         }
     }
 
-    fn table_entry(&self, list: &HostList, u: &UsedResource, bindings: Option<&[BufferBinding]>, compute: bool) {
-        let Some(Root::Table(table)) = self.roots_ref(compute).get(usize::from(u.slot)) else {
+    /// A slot of one of the title's own tables that a draw reads: mirrored
+    /// into the host heap, and what it shows brought up to date.
+    ///
+    /// A slot read as a shader resource again in the same list, with the
+    /// same record and nothing changed in the list since, is left as it is
+    /// (`VICTORY_OWN_READY_ONCE=0`: gone through at every draw, as up to
+    /// v0.9.0-test.24), as tables made afresh are ([`ready_once`]). The
+    /// measuring run of test.24 went through 30,000 such slots a frame in
+    /// the open world, 50 ms of the recording threads' time.
+    fn table_entry(&mut self, list: &HostList, u: &UsedResource, bindings: Option<&[BufferBinding]>, compute: bool) {
+        let Some(&Root::Table(table)) = self.roots_ref(compute).get(usize::from(u.slot)) else {
             return;
         };
         let handle = table + u64::from(u.table_offset_dwords) * 4;
@@ -3422,15 +3438,48 @@ impl State {
         let (Some(host), Some(index)) = (heap.host(), heap.index(handle)) else {
             return;
         };
+        let tested = TESTED_DEPTH.get();
+        let key = (u.kind == ResourceType::Srv && ready_once() && own_ready_once()).then(|| {
+            let mut h = RecordHash::default();
+            // SAFETY: a descriptor slot in title memory (as `tables` reads it).
+            h.add(unsafe { (handle as *const [u32; 3]).read_unaligned() });
+            h.add([tested.0 as u32, (tested.0 as u64 >> 32) as u32, 0x0e5d]);
+            (handle, h.0)
+        });
+        if let Some(key) = key
+            && let Some(&(epoch, depth, texture)) = self.own_ready.get(&key)
+            && epoch == list.epoch()
+        {
+            part!("tables: a slot of the title's, ready in the list already", {
+                if depth {
+                    TESTED_DEPTH.set((tested.0, true));
+                }
+                if texture {
+                    host.texture_slot_tabled(index, true);
+                } else {
+                    host.slot_tabled(index);
+                }
+            });
+            return;
+        }
         let mirrored = part!("tables: a slot of the title's mirrored", host.mirror(index, handle, true));
         if let Some(view) = mirrored {
             let access = table_access(u.kind, bindings, u.slot, u.table_offset_dwords);
+            TESTED_DEPTH.set((tested.0, false));
             part!("tables: what a slot of the title's shows made ready", readable(list, u.kind, &view, access));
+            let depth = TESTED_DEPTH.get().1;
+            TESTED_DEPTH.set((tested.0, tested.1 || depth));
             // Up to date by this draw: not the texture pass's to make.
-            if crate::descriptor::host::is_texture_view(&view) {
+            let texture = crate::descriptor::host::is_texture_view(&view);
+            if texture {
                 host.texture_slot_tabled(index, true);
             } else {
                 host.slot_tabled(index);
+            }
+            if let Some(key) = key {
+                // (The epoch as it is now: what this changed itself it need
+                // not do again.)
+                self.own_ready.insert(key, (list.epoch(), depth, texture));
             }
         }
     }
@@ -4495,6 +4544,12 @@ struct FreshTable {
 /// through again at every draw).
 fn ready_once() -> bool {
     crate::toggled!("VICTORY_READY_ONCE")
+}
+
+/// Whether the title's own table slots are left as they are likewise
+/// ([`State::table_entry`]; `VICTORY_OWN_READY_ONCE=0`: not).
+fn own_ready_once() -> bool {
+    crate::toggled!("VICTORY_OWN_READY_ONCE")
 }
 
 /// A hash of records' words: 64 bits, two multiplications a record. (The

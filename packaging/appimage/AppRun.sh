@@ -1567,7 +1567,20 @@ low = {
     # Sharper textures at an angle (roads, floors) for almost nothing: the
     # card was half idle (test.20), the title had 0; 8 from test.24.
     "anisotropicFiltering": "8",
+    # The title's compute work on its graphics queue (test.25): each
+    # submission of a queue of its own is a flight the layer prepares,
+    # lands and waits for (38 a frame in test.24), and the boat that normal
+    # play drew half black came and went with the timing between them.
+    # LEONUESEN_ASYNC_COMPUTE=1: as the title has it.
+    "asyncComputeEnabled": "false",
+    # Texture levels the title streams in a frame (test.25; the title had
+    # 5, made for 30 frames a second): at 8 to 15 frames the open world
+    # stayed blurry and blocky for seconds. 10 is the console's rate a
+    # second at 15 frames.
+    "maxTexUpgradesPerFrame": "10",
 }
+if os.environ.get("LEONUESEN_ASYNC_COMPUTE") == "1":
+    del low["asyncComputeEnabled"]
 # LEONUESEN_GRAPHICS=maximal (the default from test.22): fewer objects
 # still. Each draw costs the layer processor time (about 30 ms a frame for
 # 1,000 draws in test.20 and test.21), and the open world had 3,000 to 6,000.
