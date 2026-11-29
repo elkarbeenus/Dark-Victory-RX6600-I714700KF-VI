@@ -9819,6 +9819,10 @@ struct Presenter {
     interp: Option<crate::interp::Interp>,
     framegen_plane: Option<crate::compose::Composer>,
     framegen_ui: Option<ID3D12Resource>,
+    /// With our own frames: the plane with nothing in it that FidelityFX's
+    /// swap chain is given in place of the title's overlay, and whether it
+    /// is made so yet ([`crate::interp::takes_ui`]).
+    framegen_blank: Option<(ID3D12Resource, bool)>,
     swap_chain: IDXGISwapChain3,
     width: u32,
     height: u32,
@@ -10408,6 +10412,7 @@ impl Host {
                 Ok(()) => {
                     p.framegen_plane = None;
                     p.framegen_ui = None;
+                    p.framegen_blank = None;
                     if p.format != format {
                         p.composer = None;
                     }
@@ -10472,6 +10477,23 @@ impl Host {
             copy.reset();
             copy.keep(texture);
             let list = &copy.list;
+            // Our own frames in between (the F1 menu switches them while the
+            // title runs): FidelityFX's are switched off meanwhile, and the
+            // overlay plane is ours to draw over each frame
+            // ([`crate::interp::takes_ui`]).
+            let own = crate::interp::on();
+            let own_ui = own && crate::interp::takes_ui();
+            if own_ui && p.framegen.is_some() && planes.is_some() && p.framegen_blank.is_none() {
+                let mut desc = back.GetDesc();
+                desc.Flags = D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
+                let heap = D3D12_HEAP_PROPERTIES { Type: D3D12_HEAP_TYPE_DEFAULT, ..Default::default() };
+                let mut made: Option<ID3D12Resource> = None;
+                let _ = self.device.CreateCommittedResource(
+                    &heap, D3D12_HEAP_FLAG_NONE, &desc, D3D12_RESOURCE_STATE_COMMON, None, &mut made,
+                );
+                p.framegen_blank = made.map(|b| (b, false));
+            }
+            let blank_ready = p.framegen_blank.as_ref().filter(|(_, ready)| *ready).map(|(b, _)| b.clone());
             let separate_ui = p.framegen.as_ref().is_some_and(|fg| {
                 if planes.is_some() {
                     if p.framegen_plane.is_none() {
@@ -10487,7 +10509,16 @@ impl Host {
                     }
                 }
                 let ui = p.framegen_ui.as_ref().filter(|_| planes.is_some() && p.framegen_plane.is_some());
-                fg.register_ui(ui, [width, height]) && ui.is_some()
+                if own_ui {
+                    // FidelityFX's swap chain goes on as with the plane, and
+                    // draws nothing (the first frame: the plane as before,
+                    // while the blank one is made).
+                    let given = blank_ready.as_ref().or(ui);
+                    let _ = fg.register_ui(given, [width, height]);
+                    ui.is_some()
+                } else {
+                    fg.register_ui(ui, [width, height]) && ui.is_some()
+                }
             });
             let composed = if let Some((over, over_state, base_fmt, over_fmt)) = planes {
                 copy.keep(over);
@@ -10627,9 +10658,6 @@ impl Host {
                 ));
                 list.ResourceBarrier(&post);
             }
-            // Our own frames in between (the F1 menu switches them while the
-            // title runs): FidelityFX's are switched off meanwhile.
-            let own = crate::interp::on();
             let generated = if own {
                 if let Some(fg) = &mut p.framegen {
                     fg.disable(&p.swap_chain);
@@ -10659,7 +10687,16 @@ impl Host {
                         }
                     };
                 }
-                p.interp.as_mut().and_then(|i| i.record(&copy.list, &back))
+                let ui = if separate_ui && own_ui { p.framegen_ui.as_ref() } else { None };
+                let blank = p.framegen_blank.as_ref().filter(|(_, ready)| !*ready && ui.is_some()).map(|(b, _)| b.clone());
+                if let Some(b) = &blank {
+                    copy.keep(b);
+                }
+                let later = p.interp.as_mut().and_then(|i| i.record(&self.device, &copy.list, &back, ui, blank.as_ref()));
+                if blank.is_some() && p.interp.is_some() && let Some((_, ready)) = &mut p.framegen_blank {
+                    *ready = true;
+                }
+                later
             } else {
                 None
             };
@@ -10827,6 +10864,7 @@ impl Host {
                 interp: None,
                 framegen_plane: None,
                 framegen_ui: None,
+                framegen_blank: None,
                 swap_chain,
                 width,
                 height,
