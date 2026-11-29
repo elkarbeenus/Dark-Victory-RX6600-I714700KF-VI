@@ -953,7 +953,11 @@ dark_profile() {
 	# frame their refreshes took 22 to 66 ms of it while the processor as a
 	# whole was 60 % busy (test.8). Half less two (6 of 16, 4 to 8).
 	local wide
-	wide=$(($(nproc 2>/dev/null || echo 8) / 2 - 2))
+	# test.23: half (8 of 16). In normal play the seconds under 10 frames
+	# were those of scene cuts, with copies of 46 ms a frame (120 to 135 MB)
+	# against 22 ms (80 MB) in the fast ones, while the processor as a whole
+	# was 61 to 68 % busy (MangoHud, test.21 and test.22).
+	wide=$(($(nproc 2>/dev/null || echo 8) / 2))
 	((wide < 4)) && wide=4
 	((wide > 8)) && wide=8
 	local -a common=(VICTORY_WIDE_THREADS="$wide" VICTORY_DISPLAY_MODE=1920x1080 VICTORY_AMBIENT_HISTORY_LIMIT=0 VICTORY_TEXTURE_NO_WAIT=1
@@ -966,7 +970,7 @@ dark_profile() {
 		VICTORY_PORT_CONSTANTS=1 VICTORY_LATE_WAIT=3 VICTORY_ASYNC_PRESENT_COPY=1 VICTORY_INPLACE=2
 		VICTORY_RECORDED_BUFFERS=1 VICTORY_UAV_WRITE_PROOF=1 VICTORY_CARD_BUFFERS_MB=768
 		VICTORY_CARD_BUFFERS_MIN_KB=4096 VICTORY_CARD_SMALL_MB=256 VICTORY_UNDER_WIDE=0 VICTORY_LAND_ECHO=0
-		VICTORY_LAND_THREADS=6)
+		VICTORY_LAND_THREADS=8)
 	# Room the texture queue keeps for the render targets a world makes in
 	# its first frames: the layer's 3,072 MB were measured on a larger card
 	# with the Series X profile. With Series S at 1920x1080 on an RX 6600 XT
@@ -1069,8 +1073,12 @@ run_title() {
 	if [[ "${1:-}" == diag ]]; then
 		[[ -f "$DIAG_EXE" ]] || die "Diese Version enthält keinen Diagnose-Build / no diagnostics build in this AppImage"
 		EXE="$DIAG_EXE"
-		export VICTORY_PASS_TIMING="${VICTORY_PASS_TIMING:-1}"
-		log "diagnostics build: the card's time per kind of pass once a second (VICTORY_PASS_TIMING=1); slower than the release build"
+		# Without the card's timestamps between passes from test.23: with them
+		# the measuring run drew the boat whole that normal play drew half
+		# black and without its floor (test.22); the run is to see what the
+		# release build does. VICTORY_PASS_TIMING=1: the card's time per pass.
+		export VICTORY_PASS_TIMING="${VICTORY_PASS_TIMING:-0}"
+		log "diagnostics build (VICTORY_PASS_TIMING=$VICTORY_PASS_TIMING: 1 times the card's passes); slower than the release build"
 		# This build's open questions, measured in the same run: every 30 s the
 		# next combination of the switches named, each phase's frame times in
 		# the log ("A/B phase"); VICTORY_AB=0 measures without.

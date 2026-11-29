@@ -9,7 +9,7 @@ files are included.
 
 ### Status
 
-Test builds (current: v0.9.0-test.22). Test system: Ryzen 7 5800X3D, Radeon RX 6600 XT (8 GB, Resizable BAR off),
+Test builds (current: v0.9.0-test.23). Test system: Ryzen 7 5800X3D, Radeon RX 6600 XT (8 GB, Resizable BAR off),
 32 GB RAM plus 32 GiB swap, SteamOS, Proton Experimental, Steam Controller.
 
 Measured on that system at 1920×1080, ray tracing off:
@@ -69,7 +69,13 @@ Measured on that system at 1920×1080, ray tracing off:
 - v0.9.0-test.22 adds a lowest level for the title's graphics and makes it the default: objects switch to their
   simpler forms sooner, less grass, small objects left out sooner, decorations at a lower resolution. Its measuring
   runs had shown the frame time growing by about 30 ms a frame for every 1,000 draws, and the open world has 3,000 to
-  6,000. F1 → Grafik → Spielgrafik: Maximal, Leistung (v0.9.0-test.21's values) or Spiel.
+  6,000. F1 → Grafik → Spielgrafik: Maximal, Leistung (v0.9.0-test.21's values) or Spiel. In normal play with frame
+  generation v0.9.0-test.21 and test.22 ran at 14.4 to 14.5 rendered frames a second on average (about 29 shown), 30 to
+  38 shown in quieter scenes.
+- v0.9.0-test.23 gives the copies of the title's memory and what comes back from the card more threads (8 each): the
+  seconds under 10 frames were scene cuts with 46 ms of copies a frame against 22 ms in the fast ones, while the
+  processor was 61 to 68 % busy. The measuring run no longer times the card's passes, which made it draw a boat whole
+  that normal play drew half black.
 
 Known open problems, being worked on:
 
@@ -224,7 +230,7 @@ AppImage. Spieldateien sind nicht enthalten.
 
 ### Stand
 
-Testbuilds (aktuell: v0.9.0-test.22). Testsystem: Ryzen 7 5800X3D, Radeon RX 6600 XT (8 GB, Resizable BAR aus),
+Testbuilds (aktuell: v0.9.0-test.23). Testsystem: Ryzen 7 5800X3D, Radeon RX 6600 XT (8 GB, Resizable BAR aus),
 32 GB RAM plus 32 GiB Swap, SteamOS, Proton Experimental, Steam Controller.
 
 Gemessen auf diesem System bei 1920×1080, Raytracing aus:
@@ -292,7 +298,13 @@ Gemessen auf diesem System bei 1920×1080, Raytracing aus:
 - v0.9.0-test.22 bringt eine niedrigste Stufe für die Spielgrafik und macht sie zum Standard: Objekte wechseln früher
   in ihre einfacheren Formen, weniger Gras, kleine Objekte fallen früher weg, Dekorationen in geringerer Auflösung.
   Die Messläufe hatten gezeigt, dass die Bildzeit pro 1.000 Zeichenbefehle um etwa 30 ms wächst, und die offene Welt
-  hat 3.000 bis 6.000. F1 → Grafik → Spielgrafik: Maximal, Leistung (die Werte von v0.9.0-test.21) oder Spiel.
+  hat 3.000 bis 6.000. F1 → Grafik → Spielgrafik: Maximal, Leistung (die Werte von v0.9.0-test.21) oder Spiel. Im
+  normalen Spiel mit Frame-Generierung liefen v0.9.0-test.21 und test.22 im Schnitt mit 14,4 bis 14,5 gerenderten
+  Bildern pro Sekunde (etwa 29 angezeigt), in ruhigeren Szenen mit 30 bis 38 angezeigten.
+- v0.9.0-test.23 gibt den Kopien des Titelspeichers und dem, was von der Karte zurückkommt, mehr Threads (je 8): Die
+  Sekunden unter 10 Bildern waren Szenenwechsel mit 46 ms Kopien pro Bild gegenüber 22 ms in den schnellen, während der
+  Prozessor zu 61 bis 68 % ausgelastet war. Der Messlauf misst die Pässe der Karte nicht mehr, wodurch er ein Boot
+  ganz zeichnete, das im normalen Spiel halb schwarz war.
 
 Bekannte offene Probleme, an denen gearbeitet wird:
 
