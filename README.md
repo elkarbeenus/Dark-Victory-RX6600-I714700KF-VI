@@ -7,7 +7,7 @@
 Leonuesen Dark runs an Xbox Series title on Linux and SteamOS through Proton, packed as a single AppImage with a
 launcher, an in-game settings menu (F1) and updates from inside the program. No game files are included.
 
-### Current state (v0.9.0-test.34)
+### Current state (v0.9.0-test.35)
 
 Test system: Ryzen 7 5800X3D, Radeon RX 6600 XT (8 GB, Resizable BAR off), 32 GB RAM, SteamOS, Proton Experimental.
 Series S profile, 1920×1080, ray tracing off, FSR frame generation 2x:
@@ -21,6 +21,15 @@ Series S profile, 1920×1080, ray tracing off, FSR frame generation 2x:
 
 The processor is the limit, not the graphics card: each of the title's draws costs the layer processor time (its
 descriptor tables above all), the card works about a quarter of the frame.
+
+New in v0.9.0-test.35:
+
+- **The guards' protection changes no longer hold their lock**: refreshing the game's memory makes the blocks it took
+  read-only again, a call into Wine's memory manager each, and every other thread waited meanwhile, the game's own
+  recording threads too (test.31's measuring run: 145 to 183 ms a frame of waiting on all threads). The blocks are now
+  noted under the lock and made read-only with it let go; a write that comes meanwhile is told and taken again, and a
+  test that writes all the while checks that nothing is lost (`VICTORY_GUARD_OUTSIDE=0`: as before). The Debug run
+  switches it on and off every 30 seconds, so that one run measures both.
 
 New in v0.9.0-test.34:
 
@@ -137,7 +146,7 @@ bundled wineserver is built from Wine (LGPL-2.1-or-later), see [packaging/winese
 Leonuesen Dark startet einen Xbox-Series-Titel unter Linux und SteamOS über Proton, verpackt als ein einziges AppImage
 mit Launcher, Einstellungsmenü im Spiel (F1) und Updates aus dem Programm heraus. Spieldateien sind nicht enthalten.
 
-### Aktueller Stand (v0.9.0-test.34)
+### Aktueller Stand (v0.9.0-test.35)
 
 Testsystem: Ryzen 7 5800X3D, Radeon RX 6600 XT (8 GB, Resizable BAR aus), 32 GB RAM, SteamOS, Proton Experimental.
 Series-S-Profil, 1920×1080, Raytracing aus, FSR-Frame-Generierung 2x:
@@ -151,6 +160,16 @@ Series-S-Profil, 1920×1080, Raytracing aus, FSR-Frame-Generierung 2x:
 
 Die Grenze ist der Prozessor, nicht die Grafikkarte: Jeder Zeichenbefehl des Titels kostet die Schicht Prozessorzeit
 (vor allem seine Deskriptortabellen), die Karte arbeitet etwa ein Viertel des Bildes.
+
+Neu in v0.9.0-test.35:
+
+- **Die Schutzwechsel der Wächter halten ihre Sperre nicht mehr**: Beim Auffrischen des Spielspeichers werden die
+  genommenen Blöcke wieder schreibgeschützt, jedes Mal ein Aufruf in Wines Speicherverwaltung, und alle anderen
+  Threads warteten so lange, auch die Aufnahme-Threads des Spiels (Messlauf von test.31: 145 bis 183 ms Warten pro
+  Bild auf allen Threads). Die Blöcke werden jetzt unter der Sperre notiert und ohne sie schreibgeschützt; ein
+  Schreibzugriff in der Zwischenzeit wird erkannt und neu genommen, ein Test mit ständigen Schreibzugriffen prüft,
+  dass nichts verloren geht (`VICTORY_GUARD_OUTSIDE=0`: wie bisher). Der Debug-Lauf schaltet es alle 30 Sekunden an
+  und aus, sodass ein Lauf beides misst.
 
 Neu in v0.9.0-test.34:
 

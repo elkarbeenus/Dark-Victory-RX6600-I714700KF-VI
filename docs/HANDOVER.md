@@ -1,4 +1,4 @@
-# Übergabe für neue Sitzungen (Stand 29.11.2026, v0.9.0-test.34)
+# Übergabe für neue Sitzungen (Stand 29.11.2026, v0.9.0-test.35)
 
 Diese Datei wird bei jedem Build aktualisiert. Eine neue Sitzung liest sie zuerst und setzt hier an: Stand, Messwerte,
 Regeln, Plan. Antworte dem Besitzer immer auf Deutsch. Lies alles, bevor du etwas änderst, und prüfe den Plan selbst
@@ -30,35 +30,55 @@ kritisch – eigene bessere Ideen sind ausdrücklich erwünscht.
 - Die Menü-Crate (packaging/menu) hat Edition 2021: keine let-chains dort.
 - Logs: neben dem AppImage `Leonuesen-master.log` (Link aufs neueste), alle unter `~/.local/share/leonuesen/logs/`. Debug-Knopf im Startfenster = Diagnose-Build (victory-diag.exe) mit Teilzeiten.
 
-## Stand v0.9.0-test.34 (auf test.29/test.31 aufgebaut)
-- Ziel des Besitzers: **30 fps stabil**, am Ende nativ 30 oder nahe dran (mit Frame-Gen 2x darüber). Er will große
-  Sprünge pro Build und die Bildqualität von test.31 behalten.
-- Verlauf heute: test.31 = test.29 (test.30 raus). test.32 (Epoche, schneller Wächter-Lesepfad, Overlay für eigene
-  Frame-Gen): kein Gewinn, Flackern/schwarze Texturen. test.33 (Ruhe nach Bildzeit, Vektor-Vertrauen): **schlechter**,
-  6,9 fps, 590–730 MB Kopien pro Bild statt 165 (ruhende Blöcke werden von CPU-Kopien bei jeder Abfrage ganz kopiert),
-  Artefakte um die Figur. **Lehre: Am Wächter-/Ruhe-Gleichgewicht nicht blind drehen, nur mit A/B im Debug-Lauf.**
-- test.34:
-  - e5c27e3 `VICTORY_REST_FRAMES` und `VICTORY_INTERP_TRUST` standardmäßig aus. Epoche (`VICTORY_FIRST_USE_KEEPS_EPOCH`)
-    aus seit test.33. Aktiv aus test.32 bleiben: schneller Wächter-Lesepfad (gleiche Semantik) und das Overlay für
-    eigene Frame-Gen (nur eigene Modi).
-  - 43dfa93 **Eigene Frame-Gen auf dem Hochskalierer des Spiels**: AppRun startet LEONUESEN_FRAMEGEN=2|3|4 mit
-    VICTORY_FRAMEGEN=0 (kein FidelityFX-Swapchain, `LEONUESEN_OWN_WITH_FSR=1` wie vorher). Dann greift der Titel-Patch
-    für den eigenen Hochskalierer (`apps/victory/src/run.rs`, `own_upscaler`), sofern Hochskalierung „Spiel“
-    (LEONUESEN_UPSCALER=game) gewählt ist. Laut VIctory-NVIDIA ba360f5f2: 38 statt 88 MB pro Bild zur Karte, 0,8 statt
-    21,6 MB zurück. host.rs: Die Anzeigen-Ebene wird auch ohne FidelityFX getrennt komponiert, wenn eigene Frames
-    laufen (`framegen_plane`/`framegen_ui`), und von `interp` über jedes Bild gezeichnet.
-  - Der Tester hatte „Hochskalierung: FSR“ gewählt (für Frame-Gen nötig) – damit lief immer FidelityFX-Hochskalierung.
-- Werte des Testers: „Dunkle Bereiche“ (VICTORY_AMBIENT) 0.8, Eigene Werte (LOD 0.30, Gras 0, Cull 2.5, TexSpeed 14,
-  SSRO 1), Vollbild.
+## Stand v0.9.0-test.35
+- Ziel des Besitzers: **native fps** (Frame-Gen ist für ihn abgehakt, Texturen laden passt). 30 fps nativ als Ziel.
+  Er testet morgens; nachts arbeitet die Sitzung allein und baut am Ende ein großes Paket.
+- **Basis in der Test-Szene (Haus → Auto → Fahren): 8–9 echte fps, 115–123 ms/Bild, Vorbereitung 82–86 ms,
+  8.200–9.000 Draws.** test.29, test.31, test.32 und test.34 liegen gleichauf; test.33 war schlechter (6,9). Was sich
+  „flüssiger“ anfühlt, war FSR-Frame-Gen gegen eigene 2x, nicht die echten fps.
+- Verlauf heute: test.31 = test.29 (test.30 raus). test.32 Epoche/Quick-Guard/Overlay: kein Gewinn. test.33 Ruhe nach
+  Bildzeit: Kopien ×4, schlechter. test.34: eigene Frame-Gen ohne FidelityFX (dann eigener Hochskalierer des Spiels
+  möglich): Zurückkopieren 17–20 → 9–10 MB, aber **keine fps** – die Kosten hängen nicht an MB, sondern an Verwaltung
+  (Sperren, Faults, ~6.000 Refresh-Bereiche, 41 Submissions/Bild).
+- test.35 (Commits 9f13e89, 46cc657, 0775caf, 307dda2): **`VICTORY_GUARD_OUTSIDE` (an)**: `watch::guard` schützt Läufe
+  mit losgelassener Wächter-Sperre (`protect_outside`, `arm_blocks`): unter der Sperre `Guards::arming` notieren,
+  VirtualProtect ohne Sperre, danach `protected`/`clean` notieren. Geöffnetes dazwischen (`disturb` aus `open`,
+  `title_memory_changed`, views-mapped) → `disturbed` → wieder schreibbar, `opened`, nicht sauber. Andere Nehmer lassen
+  arming-Blöcke aus und warten am Ende (`wait_armed`, Condvar `ARMED`), der Fault-Handler wartet ebenso. Läufe mit
+  Alias-Ansichten (`elsewhere`) bleiben unter der Sperre. Test `takings_outside_the_lock_lose_no_write` (echte Faults,
+  eine Ansicht und zwei). Debug-Lauf: `VICTORY_AB=30,VICTORY_GUARD_OUTSIDE` (AppRun), Zeilen „A/B phase … bits 1/0“.
+- Aus früheren Builds weiter aktiv: schneller Wächter-Lesepfad (`VICTORY_QUICK_GUARD`), Overlay für eigene Frame-Gen,
+  eigene Frame-Gen ohne FidelityFX bei LEONUESEN_FRAMEGEN=2|3|4. Aus: Epoche (`VICTORY_FIRST_USE_KEEPS_EPOCH`),
+  `VICTORY_REST_FRAMES`, `VICTORY_INTERP_TRUST`.
+- Werte des Testers: „Dunkle Bereiche“ 0.8, Eigene Werte (LOD 0.30, Gras 0, Cull 2.5–4.0, TexSpeed 14, SSRO 1),
+  Vollbild, Hochskalierung zuletzt „Spiel“.
 
-## Offene Punkte (zuerst mit dem test.34-Log klären)
-- Mit Frame-Gen 2x und Hochskalierung „Spiel“ gestartet: Steht im Log „title patch … upscaler“ (nicht „none“)? Wie
-  viel MB kopiert/zurück (`ms/frame (… copies … MB …; … copying back … MB)`) und wie viele echte fps gegen test.31
-  (9,0 fps, 165 MB, 17–20 MB zurück)?
-- Ohne FidelityFX: HUD/Minimap ruhig? Bild schärfer/unschärfer (Schärfung läuft dann über unseren Compositor)?
-- Flackern/schwarze Texturen weg (Stand test.31)?
+## Offene Punkte (zuerst mit dem test.35-Log klären)
+- Debug-Lauf: „A/B phase … bits 1 on [VICTORY_GUARD_OUTSIDE]“ gegen „bits 0“ (mean/median ms). Normal-Log: `summary:`
+  gegen 8–9 fps / 82–86 ms Vorbereitung. Im Debug-Log außerdem „waits for the write trackers' locks … guards N ms“
+  (test.31: 145–183 ms).
+- Grafikfehler/Flackern neu? Dann `VICTORY_GUARD_OUTSIDE=0` gegenprüfen.
+- Der Tester findet FSR-Frame-Gen flüssiger als eigene 2x; HUD-Flackern gab es nur mit eigener 2x (in test.29).
+- Unschärfe in der Ferne mit Hochskalierung „Spiel“ (nah scharf): Schärfe-Regler hilft nur nah; offen.
+
+## Nützliche Upstream-PRs (Marvisak/VIctory, `git ls-remote … refs/pull/*/head`, Titel in einer Sitzung gesammelt)
+Unser `watch.rs` ist ein anderer Entwurf (5.200 Zeilen gegen 1.450): nur Ideen übernehmen, nicht Code.
+- Wächter: #3516 (Schutz außerhalb der Sperre, umgesetzt als test.35), #3035 (Faults lesen ohne Sperre), #3585 (ein
+  Sperr-Durchgang pro Refresh-Batch), #3615, #3341/#3343 (Öffnen pro Seite).
+- Aufnahme-Seite: #3831/#3832 (RwLock-Maps, `HostHeap::kept` geteilt, Freigabe dynamischer Slots gebündelt), #3218
+  (dynamische Slots als 64-Bit-Bitmap), #3107 (doppelte RT-Bindungen cachen), #2911, #3654.
+- Übergabe: #3096 (CPU-Arbeit beim Vorbereiten), #3144/#3145 (Freigaben vom Übergabe-Thread weg), #3449/#3431
+  (asynchrone Übergabe, opt-in), #3305.
 
 ## Messwerte
+- test.34 Normal (Log 19:54, eigene 2x ohne FidelityFX, Hochskalierer Spiel): 8,3 fps, 123 ms/Bild, Vorbereitung 82,5
+  (Kopien 47,5 bei 145–185 MB, zurück 22,3 bei 9–10 MB), Karte 45 %, 8.224 Draws; Wächter 445–454 Blöcke geschützt,
+  659–677 Faults pro Bild.
+- test.29 erneut (Log 20:02, FSR-Frame-Gen): 8,4 fps, 122 ms/Bild, Vorbereitung 86,2 (Kopien 49,9, zurück 25,6),
+  Karte 65 %, 8.985 Draws.
+- Debug test.31, Aufnahme-Teile pro Bild (alle Threads): Tabellen 287 ms (15.201×), indirect prepare 276, draw bind 228;
+  in Tabellen: bekannte Views kopiert 77 ms (109.000×0,7 µs), bekannte Tabellen neu bereit 51 ms (7.312×7 µs),
+  eigene Plätze 34 ms (64.869×, 94 % schon bereit), Konstantenplätze 23 ms.
 - test.33 Normal-Build (Log 19:33): 122 s Spiel, **6,9 echte fps**, 162 ms/Bild, preparing 130 ms (copies 84,6 ms bei
   590–730 MB, zurück 27,4), Karte 56 %. Wächter: 268–350 Blöcke geschützt, 306–382 Faults, ~260 davon „heiß“; Bildzeit
   130–173 ms. Upscaler: FSR (LEONUESEN_UPSCALER=fsr), Frame-Gen 1.
