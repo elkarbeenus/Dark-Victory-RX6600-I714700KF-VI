@@ -338,7 +338,7 @@ RUN_PROTON=""
 # The settings the F1 menu changes (menu.conf). One the environment set at
 # the start wins until the menu restarts the game.
 MENU_CONF="$CONFIG_DIR/menu.conf"
-MENU_KEYS=(LEONUESEN_FULLSCREEN LEONUESEN_CONSOLE LEONUESEN_FRAMEGEN VICTORY_AMBIENT LEONUESEN_BUFFERS LEONUESEN_UPSCALER LEONUESEN_UPLOAD VICTORY_SHARPEN VICTORY_AMBIENT_REFLECT VICTORY_FPS)
+MENU_KEYS=(LEONUESEN_FULLSCREEN LEONUESEN_CONSOLE LEONUESEN_FRAMEGEN VICTORY_AMBIENT LEONUESEN_BUFFERS LEONUESEN_UPSCALER LEONUESEN_UPLOAD VICTORY_SHARPEN VICTORY_AMBIENT_REFLECT VICTORY_FPS LEONUESEN_GRAPHICS)
 # Of those, the ones the running game takes from live.conf (the layer looks
 # at VICTORY_LIVE_FILE twice a second): no restart for them.
 LIVE_KEYS=(VICTORY_AMBIENT VICTORY_SHARPEN VICTORY_AMBIENT_REFLECT VICTORY_FPS)
@@ -1068,7 +1068,9 @@ run_title() {
 		# This build's open questions, measured in the same run: every 30 s the
 		# next combination of the switches named, each phase's frame times in
 		# the log ("A/B phase"); VICTORY_AB=0 measures without.
-		local ab="${VICTORY_AB:-30,VICTORY_REST_CALM,VICTORY_REST_HOT}"
+		# (test.14 and test.15 measured VICTORY_REST_CALM and VICTORY_REST_HOT:
+		# both stay on; from test.19 the run measures steady by default.)
+		local ab="${VICTORY_AB:-0}"
 		if [[ "$ab" != 0 ]]; then
 			export VICTORY_AB="$ab"
 			log "measuring run with A/B phases: VICTORY_AB=$VICTORY_AB"
@@ -1515,12 +1517,81 @@ launcher() {
 	done
 }
 
+# The title's own graphics settings (its settings.xml in the data folder,
+# written by the title itself): LEONUESEN_GRAPHICS=performance (the
+# default) sets the low values of Dark VIctory's validated Series S profile
+# (scripts/set-low-graphics.ps1 -ReduceSceneDetail: fewer objects and less
+# grass at a distance, no damage models, motion blur, particle shadows or
+# screen-space water reflections, smaller water reflections, one ambient
+# occlusion sample); =game puts back the values the title had before.
+# Every draw costs the layer processor time (the frame waits for the
+# preparing and for the recording threads, not for the card), so fewer
+# objects are more frames. The values first found are kept beside the file
+# (settings.xml.leonuesen) and only those keys are touched. Takes effect at
+# the next start of the title; before the title has written its settings
+# once there is nothing to change.
+graphics_preset() {
+	local want="${LEONUESEN_GRAPHICS:-performance}" file
+	have python3 || { log "graphics preset: python3 is not installed; the title's settings stay as they are"; return 0; }
+	file="$(find "$SAVES" -maxdepth 10 -type f -iname settings.xml 2>/dev/null | while read -r f; do grep -q 'lodScale' "$f" 2>/dev/null && echo "$f"; done | head -n 1)"
+	if [[ -z "$file" ]]; then
+		log "graphics preset: the title has not written its settings yet (settings.xml under $SAVES); $want applies from the next start"
+		return 0
+	fi
+	python3 - "$file" "$want" <<'PY' 2>&1 | while IFS= read -r line; do log "graphics preset: $line"; done
+import json, os, re, sys
+path, want = sys.argv[1], sys.argv[2]
+low = {
+    "damageModelsEnabled": "false", "lensFlaresScreenResDivExponent": "3", "motionBlur": "false",
+    "rtDynamicShadows": "false", "shadowParticleShadows": "false", "ssroSampleCount": "1",
+    "waterReflectionResX": "256", "waterReflectionResY": "128", "waterReflectionSSR": "false",
+    "grassLod": "0.600000", "lodScale": "0.850000", "manualMipBias": "-0.500000",
+}
+side = path + ".leonuesen"
+text = open(path, encoding="utf-8", errors="surrogateescape").read()
+try:
+    kept = json.load(open(side))
+except Exception:
+    kept = {}
+def value(key):
+    m = re.search(r"<%s\b[^>]*\bvalue=\"([^\"]*)\"" % key, text)
+    return m.group(1) if m else None
+def put(key, v):
+    global text
+    text = re.sub(r"(<%s\b[^>]*\bvalue=\")([^\"]*)(\")" % key, lambda m: m.group(1) + v + m.group(3), text, count=1)
+changed = []
+if want == "performance":
+    for key, v in low.items():
+        now = value(key)
+        if now is None:
+            continue
+        if key not in kept:
+            kept[key] = now
+        if now != v:
+            put(key, v)
+            changed.append("%s %s->%s" % (key, now, v))
+    json.dump(kept, open(side, "w"))
+elif kept:
+    for key, v in kept.items():
+        now = value(key)
+        if now is not None and now != v:
+            put(key, v)
+            changed.append("%s %s->%s" % (key, now, v))
+    os.remove(side)
+if changed:
+    tmp = path + ".part"
+    open(tmp, "w", encoding="utf-8", errors="surrogateescape").write(text)
+    os.replace(tmp, path)
+print("%s in %s: %s" % (want, path, ", ".join(changed) if changed else "nothing to change"))
+PY
+}
+
 play() {
 	local rc mode="${1:-}"
 	while :; do
 		mkdir -p "$DATA_ROOT/run"
 		rm -f "$MENU_RESTART"
-		( menu_apply; run_title ${mode:+"$mode"} )
+		( menu_apply; graphics_preset; run_title ${mode:+"$mode"} )
 		rc=$?
 		[[ -f "$MENU_RESTART" ]] || break
 		# A restart asked for as a measuring run says "diag" in the file.

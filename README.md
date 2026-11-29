@@ -9,7 +9,7 @@ files are included.
 
 ### Status
 
-Test builds (current: v0.9.0-test.18). Test system: Ryzen 7 5800X3D, Radeon RX 6600 XT (8 GB, Resizable BAR off),
+Test builds (current: v0.9.0-test.19). Test system: Ryzen 7 5800X3D, Radeon RX 6600 XT (8 GB, Resizable BAR off),
 32 GB RAM plus 32 GiB swap, SteamOS, Proton Experimental, Steam Controller.
 
 Measured on that system at 1920×1080, ray tracing off:
@@ -46,7 +46,13 @@ Measured on that system at 1920×1080, ray tracing off:
 - v0.9.0-test.17 is v0.9.0-test.16 that also starts cleanly after an update made by an older build.
 - v0.9.0-test.18 drops the refreshes of copies already known to copy nothing before the kernel is asked about them
   or a thread is woken, also when there are many (after Dark VIctory 4ecf4d95). In v0.9.0-test.15's measuring run
-  6,757 of 7,775 refreshes a frame copied nothing, and refreshes took 18.4 ms of the preparing thread's frame.
+  6,757 of 7,775 refreshes a frame copied nothing, and refreshes took 18.4 ms of the preparing thread's frame. It also
+  took in Dark VIctory's texture and memory work of 28 November, with which faces looked waxy and shiny again.
+- v0.9.0-test.19 takes that merge back out (the picture of v0.9.0-test.17) and keeps the dropped refreshes. It sets the
+  title's own graphics settings to the low values of Dark VIctory's validated Series S profile (fewer objects and less
+  grass at a distance, no damage models, motion blur, particle shadows or screen-space water reflections): every draw
+  costs the layer processor time, and the frame waits for the processor, not for the card. The start window and F1
+  menu switch it under Grafik → Spielgrafik (Leistung or Wie das Spiel; after a restart).
 
 Known open problems, being worked on:
 
@@ -165,6 +171,7 @@ Commands: `--setup`, `--prebuild`, `--run`, `--capture` (diagnostics build: save
 | `LEONUESEN_HUD=1` | MangoHud's frame-rate overlay, if installed |
 | `VICTORY_TARGETS_GROWTH_MB=<MB>` | Video memory held back for render targets that grow again after a world's have settled (512; 0: the full room, as up to v0.9.0-test.14) |
 | `VICTORY_CARD_ROOM_FOR_TARGETS_MB=<MB>` | Video memory held back for a world's first render targets (1,792 with the Series S profile, else 3,072) |
+| `LEONUESEN_GRAPHICS=performance\|game` | The title's own graphics settings at the low values of the validated Series S profile (`performance`, default) or as the title had them (`game`); takes effect at the next start |
 | `LEONUESEN_FRAMEGEN=1` | FidelityFX frame generation (off by default; takes FidelityFX as the upscaler) |
 | `LEONUESEN_UPSCALER=game\|fsr` | The title's own upscaler on the Series S profile (`game`, default: less title memory copied and copied back) or FidelityFX (`fsr`, as before) |
 | `VICTORY_SHARPEN=<0..1>`, `VICTORY_AMBIENT_REFLECT=<part>` | Sharpening of the picture (0.5; 0: off) and how much of the light around reflections may hold (0.5; 0: the game's); both also in the menus, and they take effect while the game runs |
@@ -200,7 +207,7 @@ AppImage. Spieldateien sind nicht enthalten.
 
 ### Stand
 
-Testbuilds (aktuell: v0.9.0-test.18). Testsystem: Ryzen 7 5800X3D, Radeon RX 6600 XT (8 GB, Resizable BAR aus),
+Testbuilds (aktuell: v0.9.0-test.19). Testsystem: Ryzen 7 5800X3D, Radeon RX 6600 XT (8 GB, Resizable BAR aus),
 32 GB RAM plus 32 GiB Swap, SteamOS, Proton Experimental, Steam Controller.
 
 Gemessen auf diesem System bei 1920×1080, Raytracing aus:
@@ -243,7 +250,14 @@ Gemessen auf diesem System bei 1920×1080, Raytracing aus:
 - v0.9.0-test.18 verwirft Auffrischungen von Kopien, die bekanntermaßen nichts kopieren, bevor der Kernel dazu
   gefragt oder ein Thread geweckt wird, auch wenn es viele sind (nach Dark VIctory 4ecf4d95). Im Messlauf von
   v0.9.0-test.15 kopierten 6.757 von 7.775 Auffrischungen pro Bild nichts, und die Auffrischungen kosteten den
-  vorbereitenden Thread 18,4 ms pro Bild.
+  vorbereitenden Thread 18,4 ms pro Bild. Dazu kam die Textur- und Speicherarbeit von Dark VIctory vom 28. November,
+  mit der Gesichter wieder wächsern und glänzend aussahen.
+- v0.9.0-test.19 nimmt diesen Merge wieder heraus (das Bild von v0.9.0-test.17) und behält die verworfenen
+  Auffrischungen. Er stellt die eigenen Grafikeinstellungen des Titels auf die niedrigen Werte aus Dark VIctorys
+  geprüftem Series-S-Profil (weniger Objekte und Gras in der Ferne, keine Schadensmodelle, Bewegungsunschärfe,
+  Partikelschatten oder Bildschirm-Wasserspiegelungen): Jeder Zeichenbefehl kostet den Layer Prozessorzeit, und das
+  Bild wartet auf den Prozessor, nicht auf die Karte. Startfenster und F1-Menü schalten das unter Grafik → Spielgrafik
+  (Leistung oder Wie das Spiel; nach einem Neustart).
 
 Bekannte offene Probleme, an denen gearbeitet wird:
 
@@ -374,6 +388,7 @@ Befehle: `--setup`, `--prebuild`, `--run`, `--capture` (Diagnose-Build: speicher
 | `LEONUESEN_HUD=1` | Bildraten-Overlay von MangoHud, falls installiert |
 | `VICTORY_TARGETS_GROWTH_MB=<MB>` | Grafikspeicher, der für Render-Targets freigehalten wird, die nach dem Einschwingen einer Welt erneut wachsen (512; 0: der volle Platz wie bis v0.9.0-test.14) |
 | `VICTORY_CARD_ROOM_FOR_TARGETS_MB=<MB>` | Grafikspeicher, der für die ersten Render-Targets einer Welt freigehalten wird (1.792 mit dem Series-S-Profil, sonst 3.072) |
+| `LEONUESEN_GRAPHICS=performance\|game` | Die eigenen Grafikeinstellungen des Titels auf den niedrigen Werten des geprüften Series-S-Profils (`performance`, Standard) oder wie der Titel sie hatte (`game`); wirkt beim nächsten Start |
 | `LEONUESEN_FRAMEGEN=1` | FidelityFX-Frame-Generierung (standardmäßig aus; nimmt FidelityFX als Hochskalierer) |
 | `LEONUESEN_UPSCALER=game\|fsr` | Der eigene Hochskalierer des Titels im Series-S-Profil (`game`, Standard: weniger Spielspeicher kopiert und zurückkopiert) oder FidelityFX (`fsr`, wie bisher) |
 | `VICTORY_SHARPEN=<0..1>`, `VICTORY_AMBIENT_REFLECT=<Anteil>` | Nachschärfen des Bildes (0,5; 0: aus) und wie viel vom Umgebungslicht Spiegelungen höchstens haben (0,5; 0: wie das Spiel); beides auch in den Menüs, wirkt im laufenden Spiel |

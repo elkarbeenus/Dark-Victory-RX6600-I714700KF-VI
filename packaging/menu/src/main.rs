@@ -61,6 +61,10 @@ struct Values {
     /// as before, not by what differs (`VICTORY_REST_DIFF=0`).
     whole_uploads: bool,
     framegen: bool,
+    /// The title's own graphics settings at their low values for more
+    /// frames (`LEONUESEN_GRAPHICS=performance`, the default) or as the
+    /// title had them (`game`).
+    performance: bool,
 }
 
 const MEMORY: [&str; 3] = ["card", "copies", "ps1"];
@@ -97,6 +101,7 @@ impl Values {
             fsr: get("LEONUESEN_UPSCALER") == "fsr",
             whole_uploads: get("LEONUESEN_UPLOAD") == "whole",
             framegen: on(get("LEONUESEN_FRAMEGEN")),
+            performance: get("LEONUESEN_GRAPHICS") != "game",
         }
     }
 
@@ -114,6 +119,7 @@ impl Values {
             ("LEONUESEN_UPSCALER", if self.fsr { "fsr" } else { "game" }.to_owned()),
             ("LEONUESEN_UPLOAD", if self.whole_uploads { "whole" } else { "diff" }.to_owned()),
             ("LEONUESEN_FRAMEGEN", flag(self.framegen)),
+            ("LEONUESEN_GRAPHICS", if self.performance { "performance" } else { "game" }.to_owned()),
         ]
     }
 }
@@ -284,6 +290,12 @@ fn picture_rows(ui: &mut egui::Ui, now: &mut Values) {
     ui.label(RichText::new("GRAFIK").size(11.5).strong().color(INK_FAINT));
     row(ui, "Anzeige", "Fenster bis 1600×900 (verkleinert, weicher) · Vollbild = 1:1, am schärfsten", |ui| {
         choice(ui, &mut now.fullscreen, ["Fenster", "Vollbild"]);
+    });
+    ui.separator();
+    row(ui, "Spielgrafik", "Leistung: weniger Objekte, Gras, Schatten und Effekte = mehr fps · nach Neustart", |ui| {
+        let mut game = !now.performance;
+        choice(ui, &mut game, ["Leistung", "Wie das Spiel"]);
+        now.performance = !game;
     });
     ui.separator();
     row(ui, "Schärfe", "Nachschärfen des Bildes, 0 = aus · wirkt sofort", |ui| {
