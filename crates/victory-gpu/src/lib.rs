@@ -56,6 +56,8 @@ mod inplace;
 #[cfg(windows)]
 mod land;
 pub mod list;
+#[cfg(windows)]
+mod memory_budget;
 pub mod object;
 pub mod pipeline;
 #[cfg(windows)]
@@ -119,6 +121,8 @@ pub fn switched(switch: &str) -> Option<bool> {
 pub fn frame_phase() -> u32 {
     copystat::phase()
 }
+#[cfg(windows)]
+pub use memory_budget::{StreamingScratch, streaming_scratch, streaming_scratch_limit};
 #[cfg(windows)]
 pub use inplace::{title_memory_freeing, title_memory_section, title_memory_section_gone, title_memory_view};
 #[cfg(windows)]

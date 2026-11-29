@@ -16,6 +16,7 @@
 //! (every mip and array slice), depth and stencil planes are not.
 
 pub(crate) mod ahead;
+pub(crate) mod incremental;
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -47,6 +48,7 @@ pub(crate) struct Staging {
     data: *mut u8,
     footprints: Vec<D3D12_PLACED_SUBRESOURCE_FOOTPRINT>,
     rows: Vec<u32>,
+    source_spans: Vec<Option<std::ops::Range<usize>>>,
     layout: victory_formats::texture::Layout,
     /// Mips per array slice, of the title's texture.
     mips: u32,
@@ -103,8 +105,12 @@ pub(crate) struct Staging {
 #[derive(Default)]
 struct Last {
     hash: Option<Digest>,
+    staged_versions: Vec<Option<blake3::Hash>>,
+    /// Versions queued on the direct queue by the incremental prelude.
+    scheduled_versions: Vec<Option<blake3::Hash>>,
     /// Fingerprint of the bytes recorded for an indexed upload.
     indexed_fingerprint: Option<u64>,
+    indexed_coverage: u64,
     asked: u64,
     /// Last partial read and its mapped byte count in the runtime.
     partial: Option<(u64, Option<u64>)>,
@@ -845,6 +851,10 @@ pub(crate) fn upload_from(list: &HostList, resource: This, first: u32) {
             }
         }
     }
+    if picking.is_none() && incremental::eligible(&staging, &copy) {
+        incremental::queue(list, staging, copy);
+        return;
+    }
     // The host texture has the staging buffer's contents: only the check
     // at submission is left, and what it finds changed the next list that
     // samples the texture uploads (a frame late where every list of the
@@ -862,7 +872,7 @@ pub(crate) fn upload_from(list: &HostList, resource: This, first: u32) {
         list.defer_texture(staging);
         return;
     }
-    if picking.is_some() && !BAKING.get() && staging.once.load(Relaxed) && !staging.prepare_indexed() {
+    if picking.is_some() && !BAKING.get() && staging.once.load(Relaxed) && !staging.prepare_indexed(picking.unwrap_or(u64::MAX)) {
         list.retry_texture(level_key, first_texture.then_some(resource as usize));
         SOURCE_DEFERRED.set(true);
         let mut map = STAGING.lock().unwrap_or_else(|e| e.into_inner());
@@ -961,6 +971,7 @@ pub(crate) fn upload_from(list: &HostList, resource: This, first: u32) {
         list.defer_host(move || {
             staging.uploaded.store(true, Relaxed);
             staging.dirty.store(false, Relaxed);
+            staging.last.lock().unwrap_or_else(|e| e.into_inner()).scheduled_versions.clear();
         });
     }
     // A host copy that took the place of one with fewer levels: the slots
@@ -1150,32 +1161,53 @@ pub(crate) fn card_writes(list: &HostList, resource: This, texture: &ID3D12Resou
     });
 }
 
+/// Indexed failures from both descriptor preparation and the copy queue:
+/// Mapping locked, unreadable source, failed detile, and coverage below the
+/// selection (a subset of unreadable source).
+#[cfg(feature = "diagnostics")]
+pub(crate) static INDEXED_PREPARATION: [std::sync::atomic::AtomicU64; 4] =
+    [const { std::sync::atomic::AtomicU64::new(0) }; 4];
+
 impl Staging {
     /// Read an indexed upload before recording it. The buffer can come
     /// from the staging pool and is not valid until detiling succeeds.
     /// The smallest mip (or the whole packed tail) must be readable; higher
     /// mips can arrive later. A remap during the pass is retried in the queue.
-    fn prepare_indexed(&self) -> bool {
+    fn prepare_indexed(&self, observed: u64) -> bool {
+        self.prepare_indexed_using(observed, crate::watch::title_memory_reading_now)
+    }
+
+    fn prepare_indexed_using(&self, observed: u64, reading: impl FnOnce() -> Option<crate::watch::Reading>) -> bool {
         let mut last = self.last.lock().unwrap_or_else(|e| e.into_inner());
-        if last.hash.is_some() {
+        let observed = if observed == u64::MAX { 0 } else { observed.min(self.read as u64) };
+        if last.hash.is_some() && last.indexed_coverage >= observed {
             return true;
         }
-        let Some(mapping) = crate::watch::title_memory_reading_now() else {
+        let Some(mapping) = reading() else {
+            #[cfg(feature = "diagnostics")]
+            INDEXED_PREPARATION[0].fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             return false;
         };
         let minimum = self.layout.bytes_from(self.mips - 1).min(self.read as u64) as usize;
-        with_indexed_snapshot(self.memory, self.read, minimum, mapping, |read| {
-            if !self.detile(read) {
+        let result = with_indexed_snapshot(self.memory, self.read, minimum, observed, mapping, |read, coverage| {
+            if !self.detile(read, &mut last) {
                 return false;
             }
             let hash = digest(read);
             last.hash = Some(hash);
+            last.indexed_coverage = coverage;
             last.indexed_fingerprint = Some(fingerprint_with(read.len(), |from, bytes| {
                 if bytes == read.len() { hash } else { digest(&read[from..from + bytes]) }
             }));
             true
-        })
-        .unwrap_or(false)
+        });
+        #[cfg(feature = "diagnostics")]
+        match result {
+            None => { INDEXED_PREPARATION[1].fetch_add(1, std::sync::atomic::Ordering::Relaxed); }
+            Some(false) => { INDEXED_PREPARATION[2].fetch_add(1, std::sync::atomic::Ordering::Relaxed); }
+            Some(true) => {}
+        }
+        result.unwrap_or(false)
     }
 
     /// Levels on demand: what says, beside the mapping, which levels of
@@ -1265,7 +1297,21 @@ impl Staging {
         use std::sync::atomic::Ordering::Relaxed;
         let started = std::time::Instant::now();
         let _texture = crate::timeline::span("a texture's refresh");
+        let snapshot = if incremental::track_refresh(self) {
+            let Some(snapshot) = crate::watch::stream_snapshot(self.memory as usize, self.read) else {
+                return;
+            };
+            Some(snapshot)
+        } else {
+            None
+        };
         let read = self.refresh_now();
+        if snapshot.is_some_and(|snapshot| !snapshot.finish()) {
+            let mut last = self.last.lock().unwrap_or_else(|e| e.into_inner());
+            last.hash = None;
+            last.asked = 0;
+            last.staged_versions.clear();
+        }
         let preparing = &crate::host::PREPARING;
         preparing[2].fetch_add(started.elapsed().as_micros() as u64, Relaxed);
         preparing[3].fetch_add(read as u64, Relaxed);
@@ -1297,7 +1343,7 @@ impl Staging {
             // big pools is too slow to ask page by page.
             with_read(size, |read| {
                 crate::host::copy_mapped(read.as_mut_ptr(), self.memory, size, false);
-                self.detile(read);
+                self.detile(read, last);
             });
             #[cfg(feature = "diagnostics")]
             crate::copystat::add(crate::copystat::C::TexWatched, size as u64);
@@ -1391,7 +1437,7 @@ impl Staging {
                 }
                 // A readable mip filled with zeros is valid texture data.
                 last.hash = Some(hash);
-                self.detile(read);
+                self.detile(read, last);
                 true
             });
             #[cfg(feature = "diagnostics")]
@@ -1415,7 +1461,7 @@ impl Staging {
                 }
                 last.hash = Some(hash);
                 found_blind(last);
-                self.detile(tiled);
+                self.detile(tiled, last);
                 #[cfg(feature = "diagnostics")]
                 crate::copystat::add(crate::copystat::C::TexChanged, size as u64);
                 size
@@ -1438,10 +1484,10 @@ impl Staging {
             with_read(size, |snapshot| {
                 snapshot.copy_from_slice(tiled);
                 drop(mapped_guard);
-                self.detile(snapshot);
+                self.detile(snapshot, last);
             });
         } else {
-            self.detile(tiled);
+            self.detile(tiled, last);
         }
         #[cfg(feature = "diagnostics")]
         crate::copystat::add(crate::copystat::C::TexChanged, size as u64);
@@ -1464,7 +1510,7 @@ impl Staging {
             let hash = digest(read);
             if last.hash != Some(hash) {
                 last.hash = Some(hash);
-                self.detile(read);
+                self.detile(read, last);
             }
             true
         });
@@ -1505,7 +1551,7 @@ impl Staging {
             }
             if got != 0 {
                 last.hash = Some(digest(read));
-                self.detile(read);
+                self.detile(read, last);
             }
             got
         });
@@ -1522,8 +1568,11 @@ impl Staging {
     }
 
     /// Detiles `tiled` (the texture's memory) into the staging buffer.
-    fn detile(&self, tiled: &[u8]) -> bool {
-        self.dirty.store(true, std::sync::atomic::Ordering::Relaxed);
+    fn detile(&self, tiled: &[u8], last: &mut Last) -> bool {
+        let incremental = !self.source_spans.is_empty();
+        if incremental && last.staged_versions.is_empty() {
+            last.staged_versions.resize(self.source_spans.len(), None);
+        }
         // Levels on demand: which levels are the title's is judged here,
         // once, for what the staging buffer holds from now on. The step
         // that gives levels their memory goes by this answer.
@@ -1546,7 +1595,23 @@ impl Staging {
                 "a sampled texture's memory is all zero (not streamed yet, or a failed BCPack read)"
             );
         }
+        let mut changed = false;
+        // The packed tail can serve several adjacent subresources. Hash
+        // its shared bytes once. A change refreshes the entire group.
+        let mut previous: Option<(&std::ops::Range<usize>, blake3::Hash)> = None;
         for (i, (footprint, &rows)) in self.footprints.iter().zip(&self.rows).enumerate() {
+            let version = self.source_spans.get(i).and_then(Option::as_ref).and_then(|span| {
+                if let Some((old, hash)) = previous && old == span {
+                    return Some(hash);
+                }
+                let hash = blake3::hash(tiled.get(span.clone())?);
+                previous = Some((span, hash));
+                Some(hash)
+            });
+            if version.is_some_and(|hash| last.staged_versions[i] == Some(hash)) {
+                continue;
+            }
+            changed = true;
             let (mip, slice) = self.part(i);
             let f = footprint.Footprint;
             let pitch = f.RowPitch as usize;
@@ -1569,8 +1634,17 @@ impl Staging {
                     .detile(tiled, mip, slice, linear, pitch, pitch * rows as usize)
             {
                 tracing::warn!(?e, mip, slice, "texture not detiled");
+                last.hash = None;
+                last.staged_versions.clear();
+                self.dirty.store(true, std::sync::atomic::Ordering::Relaxed);
                 return false;
             }
+            if incremental {
+                last.staged_versions[i] = version;
+            }
+        }
+        if changed {
+            self.dirty.store(true, std::sync::atomic::Ordering::Relaxed);
         }
         true
     }
@@ -1608,10 +1682,18 @@ fn with_indexed_snapshot<T>(
     memory: *const u8,
     size: usize,
     minimum: usize,
+    observed: u64,
     mapping: crate::watch::Reading,
-    use_snapshot: impl FnOnce(&[u8]) -> T,
+    use_snapshot: impl FnOnce(&[u8], u64) -> T,
 ) -> Option<T> {
     let available = mapped_bytes(memory, size);
+    // A mip selection may precede the copy. Missing pages at that point
+    // must not be replaced with zeros in a view of the selected mip range.
+    if available < observed {
+        #[cfg(feature = "diagnostics")]
+        INDEXED_PREPARATION[3].fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        return None;
+    }
     if minimum == 0 || available < minimum as u64 || !committed(memory, minimum) {
         return None;
     }
@@ -1620,7 +1702,7 @@ fn with_indexed_snapshot<T>(
         let got = crate::host::read_there(memory, read);
         let current = snapshot.finish();
         drop(mapping);
-        (current && got as u64 >= available).then(|| use_snapshot(read))
+        (current && got as u64 >= available).then(|| use_snapshot(read, got as u64))
     })
 }
 
@@ -2004,6 +2086,14 @@ fn staging(resource: This, copy: &crate::resource::HostTexture, first: u32) -> O
     tracing::debug!(?desc, total, "texture contents uploaded from title memory");
     STAGED[0].fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     STAGED[1].fetch_add(total, std::sync::atomic::Ordering::Relaxed);
+    let source_spans = if !on_demand && read >= 256 << 10 && footprints.len() > 1 {
+        let levels = mips - first;
+        (0..footprints.len() as u32)
+            .map(|index| layout.subresource_span(first + index % levels, index / levels))
+            .collect()
+    } else {
+        Vec::new()
+    };
     let s = Arc::new(Staging {
         buffer,
         base,
@@ -2013,6 +2103,7 @@ fn staging(resource: This, copy: &crate::resource::HostTexture, first: u32) -> O
         data,
         footprints,
         rows,
+        source_spans,
         layout,
         mips,
         first,
@@ -2054,11 +2145,18 @@ mod title_memory_tests {
             assert_eq!(VirtualAlloc(base.cast(), BLOCK, MEM_COMMIT, PAGE_READWRITE), base.cast());
             base.write_bytes(0x5a, BLOCK);
             let absent = super::with_indexed_snapshot(
-                base, 2 * BLOCK, 2 * BLOCK, crate::watch::title_memory_reading(), |_| (),
+                base, 2 * BLOCK, 2 * BLOCK, 0, crate::watch::title_memory_reading(), |_, _| (),
             );
             assert!(absent.is_none());
+            // The smallest mip remains valid, but the selection had seen both.
+            let shrank = super::with_indexed_snapshot(
+                base, 2 * BLOCK, BLOCK, (2 * BLOCK) as u64, crate::watch::title_memory_reading(),
+                |_, _| panic!("coverage declined before the copy"),
+            );
+            assert!(shrank.is_none());
             let partial = super::with_indexed_snapshot(
-                base, 2 * BLOCK, BLOCK, crate::watch::title_memory_reading(), |bytes| {
+                base, 2 * BLOCK, BLOCK, BLOCK as u64, crate::watch::title_memory_reading(), |bytes, coverage| {
+                    assert_eq!(coverage, BLOCK as u64);
                     assert!(bytes[..BLOCK].iter().all(|&b| b == 0x5a));
                     assert!(bytes[BLOCK..].iter().all(|&b| b == 0));
                 },

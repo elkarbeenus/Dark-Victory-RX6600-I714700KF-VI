@@ -921,7 +921,7 @@ fn drop_why(why: usize, pipeline: usize) {
 /// Marks the last traced draw as not run on the host.
 #[cfg(feature = "diagnostics")]
 fn dropped(pipeline: usize) {
-    crate::pipeline::note_drop(pipeline as This);
+    crate::pipeline::note_drop(pipeline as This, crate::pipeline::Dropped::Draw);
     if let Some(last) = FRAME.lock().unwrap_or_else(|e| e.into_inner()).last_mut() {
         last.push_str(" DROPPED");
     }
@@ -2726,7 +2726,7 @@ impl State {
             crate::texture::STAGING_DEFERRED.set(false);
             crate::texture::SOURCE_DEFERRED.set(false);
             let ahead = if late && !tabled && texture.is_some_and(crate::pool::fresh) {
-                crate::texture::ahead::take(resource, first, there.filter(|_| partly.is_none()).unwrap_or(u64::MAX))
+                crate::texture::ahead::take(resource, first, there.unwrap_or(u64::MAX))
             } else {
                 None
             };
@@ -2754,7 +2754,7 @@ impl State {
             {
                 // (What was found mapped of it a moment ago is not asked
                 // again, unless the host copy may need more.)
-                crate::texture::PICKING.set(Some(there.filter(|_| partly.is_none()).unwrap_or(u64::MAX)));
+                crate::texture::PICKING.set(Some(there.unwrap_or(u64::MAX)));
                 readable(list, sampled.kind, view, BufferAccess::Write);
                 crate::texture::PICKING.set(None);
             }
@@ -2770,6 +2770,18 @@ impl State {
                     break;
                 }
                 continue;
+            }
+            #[cfg(feature = "diagnostics")]
+            if crate::texback::trace() {
+                tracing::info!(
+                    resource = resource as usize,
+                    index,
+                    first,
+                    backing_valid = crate::texback::valid(resource as usize),
+                    submission = crate::host::submissions().0,
+                    frame,
+                    "texture publication: slot, first mip, backing still the one detiled, upload submission"
+                );
             }
             if shows_other && let Some(handle) = heap.handle(index) {
                 host.texture_slot_flip(list, index, handle);
@@ -2903,7 +2915,7 @@ impl State {
         #[cfg(feature = "diagnostics")]
         if crate::pipeline::is_skipped(self.pipeline as This) {
             DROPPED.fetch_add(1, Ordering::Relaxed);
-            crate::pipeline::note_drop(self.pipeline as This);
+            crate::pipeline::note_drop(self.pipeline as This, crate::pipeline::Dropped::Dispatch);
             return;
         }
         // The ray-tracing structure builder's stages run all or none.
@@ -2912,6 +2924,7 @@ impl State {
             drop_why(BUILDER, self.pipeline);
             #[cfg(feature = "diagnostics")]
             {
+                crate::pipeline::count_dropped(crate::pipeline::Dropped::Dispatch);
                 crate::pipeline::note_why("a stage of the ray-tracing structure builder, which is off".to_owned());
                 self.list_dropped_roots([x, y, z]);
             }
@@ -2926,7 +2939,7 @@ impl State {
             drop_why(NO_PIPELINE, self.pipeline);
             #[cfg(feature = "diagnostics")]
             {
-                crate::pipeline::note_drop(self.pipeline as This);
+                crate::pipeline::note_drop(self.pipeline as This, crate::pipeline::Dropped::Dispatch);
                 self.list_dropped_roots([x, y, z]);
             }
             return;
@@ -4059,7 +4072,7 @@ impl State {
         // Skip before the argument clamp can mutate the indirect buffer.
         #[cfg(feature = "diagnostics")]
         if crate::pipeline::is_skipped(self.pipeline as This) {
-            crate::pipeline::note_drop(self.pipeline as This);
+            crate::pipeline::note_drop(self.pipeline as This, crate::pipeline::Dropped::Indirect);
             return false;
         }
         if crate::pipeline::is_builder(self.pipeline as This) && !crate::pipeline::builder_runs() {
@@ -4075,7 +4088,7 @@ impl State {
         let why = |_: &str| {};
         let Some(p) = crate::pipeline::host_pipeline(self.pipeline as This) else {
             #[cfg(feature = "diagnostics")]
-            crate::pipeline::note_drop(self.pipeline as This);
+            crate::pipeline::note_drop(self.pipeline as This, crate::pipeline::Dropped::Indirect);
             return false;
         };
         // Indirect rectangles (the title's tiled lighting, 256

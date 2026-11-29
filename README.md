@@ -46,7 +46,11 @@ Measured on that system at 1920×1080, ray tracing off:
 - v0.9.0-test.17 is v0.9.0-test.16 that also starts cleanly after an update made by an older build.
 - v0.9.0-test.18 drops the refreshes of copies already known to copy nothing before the kernel is asked about them
   or a thread is woken, also when there are many (after Dark VIctory 4ecf4d95). In v0.9.0-test.15's measuring run
-  6,757 of 7,775 refreshes a frame copied nothing, and refreshes took 18.4 ms of the preparing thread's frame.
+  6,757 of 7,775 refreshes a frame copied nothing, and refreshes took 18.4 ms of the preparing thread's frame. It also
+  takes in Dark VIctory's work of 28 November on textures and memory: textures made again soon after they were let go
+  are kept longer, uploads and staging wait for room together, staging contents are reused across a texture's parts,
+  streamed levels stay covered, and with the Series S profile first uploads run on a copy queue of their own ahead of
+  the frame that needs them and textures the title changes go up by the parts that changed.
 
 Known open problems, being worked on:
 
@@ -243,7 +247,11 @@ Gemessen auf diesem System bei 1920×1080, Raytracing aus:
 - v0.9.0-test.18 verwirft Auffrischungen von Kopien, die bekanntermaßen nichts kopieren, bevor der Kernel dazu
   gefragt oder ein Thread geweckt wird, auch wenn es viele sind (nach Dark VIctory 4ecf4d95). Im Messlauf von
   v0.9.0-test.15 kopierten 6.757 von 7.775 Auffrischungen pro Bild nichts, und die Auffrischungen kosteten den
-  vorbereitenden Thread 18,4 ms pro Bild.
+  vorbereitenden Thread 18,4 ms pro Bild. Dazu kommt die Arbeit von Dark VIctory vom 28. November an Texturen und
+  Speicher: Texturen, die kurz nach dem Freigeben wieder gebraucht werden, bleiben länger, Uploads und Staging warten
+  gemeinsam auf Platz, Staging-Inhalte werden über die Teile einer Textur wiederverwendet, gestreamte Stufen bleiben
+  abgedeckt, und mit dem Series-S-Profil laufen erste Uploads auf einer eigenen Kopier-Queue vor dem Bild, das sie
+  braucht, und Texturen, die der Titel ändert, gehen mit den geänderten Teilen hoch.
 
 Bekannte offene Probleme, an denen gearbeitet wird:
 
