@@ -36,13 +36,33 @@ use windows::core::s;
 use crate::host::transition;
 
 const SOURCE: &str = r#"
-#define RS "DescriptorTable(SRV(t0)), DescriptorTable(SRV(t1)), DescriptorTable(SRV(t2)), DescriptorTable(UAV(u0)), RootConstants(num32BitConstants=4, b0), StaticSampler(s0, filter=FILTER_MIN_MAG_MIP_LINEAR, addressU=TEXTURE_ADDRESS_CLAMP, addressV=TEXTURE_ADDRESS_CLAMP)"
+#define RS "DescriptorTable(SRV(t0)), DescriptorTable(SRV(t1)), DescriptorTable(SRV(t2)), DescriptorTable(SRV(t3)), DescriptorTable(UAV(u0)), RootConstants(num32BitConstants=4, b0), StaticSampler(s0, filter=FILTER_MIN_MAG_MIP_LINEAR, addressU=TEXTURE_ADDRESS_CLAMP, addressV=TEXTURE_ADDRESS_CLAMP)"
 Texture2D<float4> ta : register(t0);
 Texture2D<float4> tb : register(t1);
 Texture2D<float4> tc : register(t2);
+// The title's overlay plane (HUD, minimap) with its alpha, drawn over every
+// frame shown instead of moved with the picture (has_ui 1).
+Texture2D<float4> tu : register(t3);
 RWTexture2D<float4> dst : register(u0);
 SamplerState lin : register(s0);
-cbuffer K : register(b0) { float t; int radius; uint unused0; uint unused1; };
+cbuffer K : register(b0) { float t; int radius; uint has_ui; uint unused1; };
+
+// The overlay over a picture, as the compositor draws it (premultiplied).
+float3 hud(int2 g, float3 c) {
+    if (has_ui == 0) return c;
+    float4 o = tu.Load(int3(g, 0));
+    return saturate(o.rgb + c * (1.0 - saturate(o.a)));
+}
+
+// The title's picture with the overlay over it.
+[RootSignature(RS)]
+[numthreads(8, 8, 1)]
+void overlay(uint3 id : SV_DispatchThreadID) {
+    uint dw, dh;
+    dst.GetDimensions(dw, dh);
+    if (id.x >= dw || id.y >= dh) return;
+    dst[id.xy] = float4(hud(int2(id.xy), ta.Load(int3(id.xy, 0)).rgb), 1.0);
+}
 
 // A quarter-size luma of a picture (each texel the mean of 4x4 pixels).
 [RootSignature(RS)]
@@ -146,7 +166,7 @@ void synth(uint3 id : SV_DispatchThreadID) {
     float3 still = lerp(a0, b0, t);
     float moved = smoothstep(0.03, 0.09, gap(a0, b0));
     if (moved <= 0.0) {
-        dst[id.xy] = float4(still, 1.0);
+        dst[id.xy] = float4(hud(g, still), 1.0);
         return;
     }
     uint fw, fh;
@@ -162,12 +182,12 @@ void synth(uint3 id : SV_DispatchThreadID) {
     float3 b = tb.SampleLevel(lin, (p + (1.0 - t) * v) / size, 0.0).rgb;
     float agree = 1.0 - smoothstep(0.05, 0.16, gap(a, b));
     float3 near = t <= 0.5 ? a0 : b0;
-    dst[id.xy] = float4(lerp(lerp(still, near, moved), lerp(a, b, t), moved * agree), 1.0);
+    dst[id.xy] = float4(hud(g, lerp(lerp(still, near, moved), lerp(a, b, t), moved * agree)), 1.0);
 }
 "#;
 
 /// The four programs' entry points, in [`Interp::pipelines`]' order.
-const ENTRIES: [&str; 4] = ["luma", "flow", "median", "synth"];
+const ENTRIES: [&str; 5] = ["luma", "flow", "median", "synth", "overlay"];
 
 /// Frames shown for each of the title's: 2 to 4 (`VICTORY_INTERP`), 0 when
 /// off. From test.27 the F1 menu changes it while the title runs (the live
@@ -222,6 +242,8 @@ mod slot {
     pub(super) const LUMA_UAV: u32 = 6; // and 7
     pub(super) const FLOW_UAV: u32 = 8; // and 9
     pub(super) const OUT_UAV: u32 = 10; // up to 12
+    pub(super) const SHOWN_UAV: u32 = 13;
+    pub(super) const UI_SRV: u32 = 14;
     pub(super) const ALL: u32 = 16;
 }
 
@@ -240,6 +262,8 @@ pub(crate) struct Interp {
     flow: [ID3D12Resource; 2],
     /// The made frames (one fewer than [`multiplier`]).
     out: Vec<ID3D12Resource>,
+    /// The title's picture with the overlay over it, when there is one.
+    shown: ID3D12Resource,
     new_one: usize,
     /// Whether the other picture is one to bridge from.
     have_last: bool,
@@ -312,6 +336,7 @@ impl Interp {
                 texture(fw, fh, DXGI_FORMAT_R16G16B16A16_FLOAT, true)?,
                 texture(fw, fh, DXGI_FORMAT_R16G16B16A16_FLOAT, true)?,
             ];
+            let shown = texture(width, height, format, true)?;
             let mut out = Vec::new();
             for _ in 1..n {
                 out.push(texture(width, height, format, true)?);
@@ -356,6 +381,7 @@ impl Interp {
             for (k, made) in out.iter().enumerate() {
                 uav(made, format, slot::OUT_UAV + k as u32);
             }
+            uav(&shown, format, slot::SHOWN_UAV);
             tracing::info!(
                 width,
                 height,
@@ -374,6 +400,7 @@ impl Interp {
                 luma,
                 flow,
                 out,
+                shown,
                 new_one: 0,
                 have_last: false,
                 last_at: None,
@@ -387,7 +414,20 @@ impl Interp {
     /// to bridge from the vectors and the made frames, the first of them
     /// copied over `back` (in the present state again). Returns what our
     /// thread is to show after it, a step apart ([`hand_over`]).
-    pub(crate) fn record(&mut self, list: &ID3D12GraphicsCommandList, back: &ID3D12Resource) -> Option<Later> {
+    ///
+    /// `ui`: the title's overlay plane drawn apart from the picture (in the
+    /// common state; `back` then holds the picture without it): made frames
+    /// are made from the picture alone and every frame shown gets the
+    /// overlay as it is now. Moved with the picture, the minimap and the HUD
+    /// broke up; left to FidelityFX's swap chain, they came and went with
+    /// every frame of ours (test.29).
+    pub(crate) fn record(
+        &mut self,
+        device: &ID3D12Device,
+        list: &ID3D12GraphicsCommandList,
+        back: &ID3D12Resource,
+        ui: Option<&ID3D12Resource>,
+    ) -> Option<Later> {
         let now = Instant::now();
         let apart = self.last_at.map(|at| now.duration_since(at));
         self.last_at = Some(now);
@@ -404,9 +444,26 @@ impl Interp {
             let start = unsafe { self.heap.GetGPUDescriptorHandleForHeapStart() };
             D3D12_GPU_DESCRIPTOR_HANDLE { ptr: start.ptr + u64::from(i * self.step) }
         };
-        // SAFETY: an open list of the presenter's; our live objects and the
-        // swap chain's back buffer, in the states named.
+        // SAFETY: an open list of the presenter's; our live objects, the
+        // overlay plane and the swap chain's back buffer, in the states named.
         unsafe {
+            let ui = ui.filter(|u| u.GetDesc().Format == self.size.2);
+            if let Some(u) = ui {
+                let desc = D3D12_SHADER_RESOURCE_VIEW_DESC {
+                    Format: self.size.2,
+                    ViewDimension: D3D12_SRV_DIMENSION_TEXTURE2D,
+                    Shader4ComponentMapping: D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING,
+                    Anonymous: D3D12_SHADER_RESOURCE_VIEW_DESC_0 {
+                        Texture2D: D3D12_TEX2D_SRV { MipLevels: 1, ..Default::default() },
+                    },
+                };
+                let start = self.heap.GetCPUDescriptorHandleForHeapStart();
+                let at = D3D12_CPU_DESCRIPTOR_HANDLE { ptr: start.ptr + (slot::UI_SRV * self.step) as usize };
+                device.CreateShaderResourceView(Some(u), Some(&desc), at);
+                list.ResourceBarrier(&[transition(u, D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE)]);
+            }
+            let has_ui = u32::from(ui.is_some());
+            let ui_slot = if ui.is_some() { slot::UI_SRV } else { slot::HIST_SRV + new as u32 };
             list.ResourceBarrier(&[
                 transition(back, D3D12_RESOURCE_STATE_PRESENT, D3D12_RESOURCE_STATE_COPY_SOURCE),
                 transition(&self.hist[new], read, D3D12_RESOURCE_STATE_COPY_DEST),
@@ -423,10 +480,22 @@ impl Interp {
                 for (i, &v) in t.iter().enumerate() {
                     list.SetComputeRootDescriptorTable(i as u32, gpu(v));
                 }
-                list.SetComputeRootDescriptorTable(3, gpu(u));
-                let words = [k.to_bits(), radius() as u32, 0, 0];
-                list.SetComputeRoot32BitConstants(4, 4, words.as_ptr().cast(), 0);
+                list.SetComputeRootDescriptorTable(3, gpu(ui_slot));
+                list.SetComputeRootDescriptorTable(4, gpu(u));
+                let words = [k.to_bits(), radius() as u32, has_ui, 0];
+                list.SetComputeRoot32BitConstants(5, 4, words.as_ptr().cast(), 0);
                 list.Dispatch(groups.0.div_ceil(8).max(1), groups.1.div_ceil(8).max(1), 1);
+            };
+            // The title's picture with the overlay over it into `shown`.
+            let overlaid = |k: usize| {
+                list.ResourceBarrier(&[transition(&self.shown, read, D3D12_RESOURCE_STATE_UNORDERED_ACCESS)]);
+                pass(4, [slot::HIST_SRV + k as u32; 3], slot::SHOWN_UAV, 0.0, (width, height));
+                list.ResourceBarrier(&[transition(&self.shown, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, read)]);
+            };
+            let ui_done = || {
+                if let Some(u) = ui {
+                    list.ResourceBarrier(&[transition(u, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_COMMON)]);
+                }
             };
             let hist = |k: usize| slot::HIST_SRV + k as u32;
             let (lw, lh) = (width.div_ceil(4), height.div_ceil(4));
@@ -435,7 +504,15 @@ impl Interp {
             self.have_last = true;
             self.new_one = last;
             if !bridge {
-                list.ResourceBarrier(&[transition(back, D3D12_RESOURCE_STATE_COPY_SOURCE, D3D12_RESOURCE_STATE_PRESENT)]);
+                if ui.is_some() {
+                    overlaid(new);
+                    list.ResourceBarrier(&[transition(back, D3D12_RESOURCE_STATE_COPY_SOURCE, D3D12_RESOURCE_STATE_COPY_DEST)]);
+                    list.CopyResource(back, &self.shown);
+                    list.ResourceBarrier(&[transition(back, D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_PRESENT)]);
+                } else {
+                    list.ResourceBarrier(&[transition(back, D3D12_RESOURCE_STATE_COPY_SOURCE, D3D12_RESOURCE_STATE_PRESENT)]);
+                }
+                ui_done();
                 return None;
             }
             let (fw, fh) = (lw.div_ceil(4), lh.div_ceil(4));
@@ -461,9 +538,13 @@ impl Interp {
             list.ResourceBarrier(&written);
             list.CopyResource(back, &self.out[0]);
             list.ResourceBarrier(&[transition(back, D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_PRESENT)]);
+            if ui.is_some() {
+                overlaid(new);
+            }
+            ui_done();
         }
         let mut sources: Vec<Shared<ID3D12Resource>> = self.out[1..].iter().map(|o| Shared(o.clone())).collect();
-        sources.push(Shared(self.hist[new].clone()));
+        sources.push(Shared(if ui.is_some() { self.shown.clone() } else { self.hist[new].clone() }));
         Some(Later {
             sources,
             step: Duration::from_secs_f64(self.frame_time / n as f64),
