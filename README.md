@@ -9,7 +9,7 @@ files are included.
 
 ### Status
 
-Test builds (current: v0.9.0-test.23). Test system: Ryzen 7 5800X3D, Radeon RX 6600 XT (8 GB, Resizable BAR off),
+Test builds (current: v0.9.0-test.24). Test system: Ryzen 7 5800X3D, Radeon RX 6600 XT (8 GB, Resizable BAR off),
 32 GB RAM plus 32 GiB swap, SteamOS, Proton Experimental, Steam Controller.
 
 Measured on that system at 1920×1080, ray tracing off:
@@ -76,6 +76,10 @@ Measured on that system at 1920×1080, ray tracing off:
   seconds under 10 frames were scene cuts with 46 ms of copies a frame against 22 ms in the fast ones, while the
   processor was 61 to 68 % busy. The measuring run no longer times the card's passes, which made it draw a boat whole
   that normal play drew half black.
+- v0.9.0-test.24 takes back the two changes that came with the faults in the picture since v0.9.0-test.18 and
+  v0.9.0-test.19 (coloured noise on faces, a boat half black and without its floor in normal play): the refreshes known
+  to copy nothing are sorted out after the write watch is asked again, as up to v0.9.0-test.17, and the title's damage
+  models stay as the title has them. Anisotropic filtering goes from 4 to 8.
 
 Known open problems, being worked on:
 
@@ -230,7 +234,7 @@ AppImage. Spieldateien sind nicht enthalten.
 
 ### Stand
 
-Testbuilds (aktuell: v0.9.0-test.23). Testsystem: Ryzen 7 5800X3D, Radeon RX 6600 XT (8 GB, Resizable BAR aus),
+Testbuilds (aktuell: v0.9.0-test.24). Testsystem: Ryzen 7 5800X3D, Radeon RX 6600 XT (8 GB, Resizable BAR aus),
 32 GB RAM plus 32 GiB Swap, SteamOS, Proton Experimental, Steam Controller.
 
 Gemessen auf diesem System bei 1920×1080, Raytracing aus:
@@ -305,6 +309,11 @@ Gemessen auf diesem System bei 1920×1080, Raytracing aus:
   Sekunden unter 10 Bildern waren Szenenwechsel mit 46 ms Kopien pro Bild gegenüber 22 ms in den schnellen, während der
   Prozessor zu 61 bis 68 % ausgelastet war. Der Messlauf misst die Pässe der Karte nicht mehr, wodurch er ein Boot
   ganz zeichnete, das im normalen Spiel halb schwarz war.
+- v0.9.0-test.24 nimmt die beiden Änderungen zurück, mit denen seit v0.9.0-test.18 und v0.9.0-test.19 die Bildfehler
+  kamen (farbiges Rauschen auf Gesichtern, ein Boot im normalen Spiel halb schwarz und ohne Boden): Auffrischungen, die
+  bekanntermaßen nichts kopieren, werden wieder erst nach der Abfrage des Schreibschutzes aussortiert, wie bis
+  v0.9.0-test.17, und die Schadensmodelle des Titels bleiben, wie der Titel sie hat. Die anisotrope Filterung geht von
+  4 auf 8.
 
 Bekannte offene Probleme, an denen gearbeitet wird:
 

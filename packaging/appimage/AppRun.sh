@@ -1555,7 +1555,9 @@ graphics_preset() {
 import json, os, re, sys
 path, want = sys.argv[1], sys.argv[2]
 low = {
-    "damageModelsEnabled": "false", "lensFlaresScreenResDivExponent": "3", "motionBlur": "false",
+    # (damageModelsEnabled stays as the title has it from test.24: faces
+    # showed coloured noise from test.19 on, when the preset turned it off.)
+    "lensFlaresScreenResDivExponent": "3", "motionBlur": "false",
     "rtDynamicShadows": "false", "shadowParticleShadows": "false", "ssroSampleCount": "1",
     "waterReflectionResX": "256", "waterReflectionResY": "128", "waterReflectionSSR": "false",
     "grassLod": "0.500000", "lodScale": "0.750000",
@@ -1563,8 +1565,8 @@ low = {
     # frame, each costing the layer processor time).
     "smallCullThreshold": "1.500000",
     # Sharper textures at an angle (roads, floors) for almost nothing: the
-    # card was half idle (test.20), the title had 0.
-    "anisotropicFiltering": "4",
+    # card was half idle (test.20), the title had 0; 8 from test.24.
+    "anisotropicFiltering": "8",
 }
 # LEONUESEN_GRAPHICS=maximal (the default from test.22): fewer objects
 # still. Each draw costs the layer processor time (about 30 ms a frame for
