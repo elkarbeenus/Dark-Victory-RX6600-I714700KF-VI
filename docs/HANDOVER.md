@@ -1,4 +1,4 @@
-# Übergabe für neue Sitzungen (Stand 29.11.2026, v0.9.0-test.35)
+# Übergabe für neue Sitzungen (Stand 29.11.2026, Release v0.9.0-test.34; main danach)
 
 Diese Datei wird bei jedem Build aktualisiert. Eine neue Sitzung liest sie zuerst und setzt hier an: Stand, Messwerte,
 Regeln, Plan. Antworte dem Besitzer immer auf Deutsch. Lies alles, bevor du etwas änderst, und prüfe den Plan selbst
@@ -30,36 +30,35 @@ kritisch – eigene bessere Ideen sind ausdrücklich erwünscht.
 - Die Menü-Crate (packaging/menu) hat Edition 2021: keine let-chains dort.
 - Logs: neben dem AppImage `Leonuesen-master.log` (Link aufs neueste), alle unter `~/.local/share/leonuesen/logs/`. Debug-Knopf im Startfenster = Diagnose-Build (victory-diag.exe) mit Teilzeiten.
 
-## Stand v0.9.0-test.35
-- Ziel des Besitzers: **native fps** (Frame-Gen ist für ihn abgehakt, Texturen laden passt). 30 fps nativ als Ziel.
-  Er testet morgens; nachts arbeitet die Sitzung allein und baut am Ende ein großes Paket.
+## Stand: Release v0.9.0-test.34, main mit nicht freigeschalteter Wächter-Arbeit
+- Ziel des Besitzers: **native fps** (Frame-Gen für ihn abgehakt, Texturen laden passt), 30 fps nativ als Ziel.
 - **Basis in der Test-Szene (Haus → Auto → Fahren): 8–9 echte fps, 115–123 ms/Bild, Vorbereitung 82–86 ms,
-  8.200–9.000 Draws.** test.29, test.31, test.32 und test.34 liegen gleichauf; test.33 war schlechter (6,9). Was sich
-  „flüssiger“ anfühlt, war FSR-Frame-Gen gegen eigene 2x, nicht die echten fps.
-- Verlauf heute: test.31 = test.29 (test.30 raus). test.32 Epoche/Quick-Guard/Overlay: kein Gewinn. test.33 Ruhe nach
-  Bildzeit: Kopien ×4, schlechter. test.34: eigene Frame-Gen ohne FidelityFX (dann eigener Hochskalierer des Spiels
-  möglich): Zurückkopieren 17–20 → 9–10 MB, aber **keine fps** – die Kosten hängen nicht an MB, sondern an Verwaltung
-  (Sperren, Faults, ~6.000 Refresh-Bereiche, 41 Submissions/Bild).
-- test.35 (Commits 9f13e89, 46cc657, 0775caf, 307dda2): **`VICTORY_GUARD_OUTSIDE` (an)**: `watch::guard` schützt Läufe
-  mit losgelassener Wächter-Sperre (`protect_outside`, `arm_blocks`): unter der Sperre `Guards::arming` notieren,
-  VirtualProtect ohne Sperre, danach `protected`/`clean` notieren. Geöffnetes dazwischen (`disturb` aus `open`,
-  `title_memory_changed`, views-mapped) → `disturbed` → wieder schreibbar, `opened`, nicht sauber. Andere Nehmer lassen
-  arming-Blöcke aus und warten am Ende (`wait_armed`, Condvar `ARMED`), der Fault-Handler wartet ebenso. Läufe mit
-  Alias-Ansichten (`elsewhere`) bleiben unter der Sperre. Test `takings_outside_the_lock_lose_no_write` (echte Faults,
-  eine Ansicht und zwei). Debug-Lauf: `VICTORY_AB=30,VICTORY_GUARD_OUTSIDE` (AppRun), Zeilen „A/B phase … bits 1/0“.
-- Aus früheren Builds weiter aktiv: schneller Wächter-Lesepfad (`VICTORY_QUICK_GUARD`), Overlay für eigene Frame-Gen,
-  eigene Frame-Gen ohne FidelityFX bei LEONUESEN_FRAMEGEN=2|3|4. Aus: Epoche (`VICTORY_FIRST_USE_KEEPS_EPOCH`),
-  `VICTORY_REST_FRAMES`, `VICTORY_INTERP_TRUST`.
+  8.200–9.000 Draws.** test.29/31/32/34 liegen gleichauf, test.33 war schlechter (6,9). „Flüssiger“ fühlte sich
+  FSR-Frame-Gen gegenüber eigener 2x an, nicht mehr echte fps.
+- Lehren des Tages: Blinde Eingriffe ins Wächter-/Ruhe-Gleichgewicht schaden (test.33). Weniger MB (eigener
+  Hochskalierer, test.34) bringt keine fps: Die Kosten liegen im Verwaltungsaufwand (Sperren, Faults, ~6.000
+  Refresh-Bereiche, 41 Submissions/Bild), nicht in der Datenmenge.
+- Nach test.34 auf main (nicht veröffentlicht): `VICTORY_GUARD_OUTSIDE` (9f13e89 ff., **aus**): `watch::guard`
+  schützt Läufe mit losgelassener Sperre (`protect_outside`, `arm_blocks`, `Guards::arming`/`disturbed`, `disturb`,
+  `wait_armed`), Test `takings_outside_the_lock_lose_no_write` besteht. **Aber**: Alle Wächter-Tests damit laufen
+  lassen (OUTSIDE_IN_TEST=true) → `many_askers_tests::no_write_to_views_is_lost_between_askers` und
+  `…resting_views…` schlagen fehl (Zusage: wer eine Seite schreibt und dann fragt, erfährt davon). Lücke noch nicht
+  gefunden: Asking-Nummer wird nach `guard()` vergeben (writes_after), `Asking::hold` serialisiert überlappende
+  Fragen; Verdacht: Schreiben über eine zweite Ansicht/`writing()`/`landed_beside` während des Armierens. Nächster
+  Schritt: Test mit OUTSIDE_IN_TEST=true lokal nachvollziehen (CI-Log: watch.rs:5309), dann erst wieder einschalten.
 - Werte des Testers: „Dunkle Bereiche“ 0.8, Eigene Werte (LOD 0.30, Gras 0, Cull 2.5–4.0, TexSpeed 14, SSRO 1),
-  Vollbild, Hochskalierung zuletzt „Spiel“.
+  Vollbild, Hochskalierung zuletzt „Spiel“, Resizable BAR im BIOS aus.
 
-## Offene Punkte (zuerst mit dem test.35-Log klären)
-- Debug-Lauf: „A/B phase … bits 1 on [VICTORY_GUARD_OUTSIDE]“ gegen „bits 0“ (mean/median ms). Normal-Log: `summary:`
-  gegen 8–9 fps / 82–86 ms Vorbereitung. Im Debug-Log außerdem „waits for the write trackers' locks … guards N ms“
-  (test.31: 145–183 ms).
-- Grafikfehler/Flackern neu? Dann `VICTORY_GUARD_OUTSIDE=0` gegenprüfen.
-- Der Tester findet FSR-Frame-Gen flüssiger als eigene 2x; HUD-Flackern gab es nur mit eigener 2x (in test.29).
-- Unschärfe in der Ferne mit Hochskalierung „Spiel“ (nah scharf): Schärfe-Regler hilft nur nah; offen.
+## Offene Punkte
+- Wächter-Sperre: siehe oben (größter Hebel laut Daten; 145–183 ms Wartezeit/Bild auf allen Threads im Debug-Lauf).
+- Reddit-Analyse eines Nutzers (5800X3D + RTX 4080, 14–16 fps nativ) deckt sich mit unseren Daten: Engpass ist der
+  Übergabe-Thread (UMA→getrennter Speicher, 40–55 Submissions, Write-Watch/Guards). Hebel dort: Übergabe-Thread
+  pipelinen (Vorbereiten der nächsten Submission überlappt mit dem Senden), mehr Zero-Copy (direkt lesbare Puffer),
+  Settles vermeiden. Bei uns: `late`/Relay (VICTORY_LATE_WAIT=3, VICTORY_RELAY=2) gibt es schon; Upstream #3449/#3431
+  (asynchrone Übergabe-Spur, opt-in) ansehen.
+- Resizable BAR beim Tester aus (256 MB sichtbar): Mit ReBAR könnten Uploads direkt in den Kartenspeicher
+  (`VICTORY_SEND_BAR`, gemessen auf anderem System als Verlust); ein Versuch wert, nur mit A/B.
+- Eigene 2x ohne FidelityFX: Ferne unscharf mit Hochskalierer „Spiel“.
 
 ## Nützliche Upstream-PRs (Marvisak/VIctory, `git ls-remote … refs/pull/*/head`, Titel in einer Sitzung gesammelt)
 Unser `watch.rs` ist ein anderer Entwurf (5.200 Zeilen gegen 1.450): nur Ideen übernehmen, nicht Code.
