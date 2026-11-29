@@ -3195,7 +3195,7 @@ pub(crate) fn views_mapped(section: usize, offset: u64, len: usize) {
     // together: none may be writable while another is clean (who asks about
     // that one by its bits takes no lock).
     let mut g = guards();
-    for &(at, n) in ranges {
+    for &(at, n) in &ranges {
         disturb(&mut g, at / BLOCK, (at + n).div_ceil(BLOCK));
     }
     let blocks: Vec<usize> =
