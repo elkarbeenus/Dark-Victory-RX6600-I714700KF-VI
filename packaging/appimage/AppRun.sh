@@ -1523,8 +1523,8 @@ launcher() {
 }
 
 # The title's own graphics settings (its settings.xml in the data folder,
-# written by the title itself): LEONUESEN_GRAPHICS=performance (the
-# default) sets the low values of Dark VIctory's validated Series S profile
+# written by the title itself): LEONUESEN_GRAPHICS=maximal (the default
+# from test.22) the lowest values below, =performance sets the low values of Dark VIctory's validated Series S profile
 # (scripts/set-low-graphics.ps1 -ReduceSceneDetail: fewer objects and less
 # grass at a distance, no damage models, motion blur, particle shadows or
 # screen-space water reflections, smaller water reflections, one ambient
@@ -1536,7 +1536,7 @@ launcher() {
 # the next start of the title; before the title has written its settings
 # once there is nothing to change.
 graphics_preset() {
-	local want="${LEONUESEN_GRAPHICS:-performance}" file
+	local want="${LEONUESEN_GRAPHICS:-maximal}" file
 	have python3 || { log "graphics preset: python3 is not installed; the title's settings stay as they are"; return 0; }
 	file="$(find "$SAVES" -maxdepth 10 -type f -iname settings.xml 2>/dev/null | while read -r f; do grep -q 'lodScale' "$f" 2>/dev/null && echo "$f"; done | head -n 1)"
 	if [[ -z "$file" ]]; then
@@ -1558,6 +1558,12 @@ low = {
     # card was half idle (test.20), the title had 0.
     "anisotropicFiltering": "4",
 }
+# LEONUESEN_GRAPHICS=maximal (the default from test.22): fewer objects
+# still. Each draw costs the layer processor time (about 30 ms a frame for
+# 1,000 draws in test.20 and test.21), and the open world had 3,000 to 6,000.
+if want == "maximal":
+    low.update({"lodScale": "0.600000", "grassLod": "0.300000", "smallCullThreshold": "2.500000",
+                "decorationResolutionShift": "2"})
 # Pure post effects off where the title has them as a switch; they cost the
 # card and change nothing of the scene (film grain made the picture grainy).
 effects = re.compile(r"(bloom|depthOfField|dof|chromaticAberration|filmGrain|lensDirt|lightShafts|godRays|sunShafts)", re.I)
@@ -1574,7 +1580,7 @@ def put(key, v):
     global text
     text = re.sub(r"(<%s\b[^>]*\bvalue=\")([^\"]*)(\")" % key, lambda m: m.group(1) + v + m.group(3), text, count=1)
 changed = []
-if want == "performance":
+if want in ("performance", "maximal"):
     # Keys set by an earlier preset and no longer in it: as the title had them
     # (manualMipBias -0.5 of test.19 read levels of a texture not streamed in
     # yet: a face showed noise).

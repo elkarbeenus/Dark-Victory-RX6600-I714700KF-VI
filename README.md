@@ -9,7 +9,7 @@ files are included.
 
 ### Status
 
-Test builds (current: v0.9.0-test.21). Test system: Ryzen 7 5800X3D, Radeon RX 6600 XT (8 GB, Resizable BAR off),
+Test builds (current: v0.9.0-test.22). Test system: Ryzen 7 5800X3D, Radeon RX 6600 XT (8 GB, Resizable BAR off),
 32 GB RAM plus 32 GiB swap, SteamOS, Proton Experimental, Steam Controller.
 
 Measured on that system at 1920×1080, ray tracing off:
@@ -66,6 +66,10 @@ Measured on that system at 1920×1080, ray tracing off:
   recording threads hand the resources they let go over together instead of one by one under a shared lock (tens of
   thousands a frame on five threads). FSR 3.1 already upscales the title's 1280×720 to 1920×1080 (the title picks
   that size; the RX 6600 XT has no FSR 4).
+- v0.9.0-test.22 adds a lowest level for the title's graphics and makes it the default: objects switch to their
+  simpler forms sooner, less grass, small objects left out sooner, decorations at a lower resolution. Its measuring
+  runs had shown the frame time growing by about 30 ms a frame for every 1,000 draws, and the open world has 3,000 to
+  6,000. F1 → Grafik → Spielgrafik: Maximal, Leistung (v0.9.0-test.21's values) or Spiel.
 
 Known open problems, being worked on:
 
@@ -184,7 +188,7 @@ Commands: `--setup`, `--prebuild`, `--run`, `--capture` (diagnostics build: save
 | `LEONUESEN_HUD=0` | Without Steam's performance overlay (MangoHud, on by default if installed; F1: FPS-Anzeige) |
 | `VICTORY_TARGETS_GROWTH_MB=<MB>` | Video memory held back for render targets that grow again after a world's have settled (512; 0: the full room, as up to v0.9.0-test.14) |
 | `VICTORY_CARD_ROOM_FOR_TARGETS_MB=<MB>` | Video memory held back for a world's first render targets (1,792 with the Series S profile, else 3,072) |
-| `LEONUESEN_GRAPHICS=performance\|game` | The title's own graphics settings at the low values of the validated Series S profile (`performance`, default) or as the title had them (`game`); takes effect at the next start |
+| `LEONUESEN_GRAPHICS=maximal\|performance\|game` | The title's own graphics settings at their lowest values (`maximal`, default), at the low values of the validated Series S profile (`performance`) or as the title had them (`game`); takes effect at the next start |
 | `LEONUESEN_FRAMEGEN=0` | Without FidelityFX frame generation (on by default since v0.9.0-test.20 when the FidelityFX files are there; takes FidelityFX as the upscaler) |
 | `LEONUESEN_UPSCALER=game\|fsr` | The title's own upscaler on the Series S profile (`game`, default: less title memory copied and copied back) or FidelityFX (`fsr`, as before) |
 | `VICTORY_SHARPEN=<0..1>`, `VICTORY_AMBIENT_REFLECT=<part>` | Sharpening of the picture (0.5; 0: off) and how much of the light around reflections may hold (0.5; 0: the game's); both also in the menus, and they take effect while the game runs |
@@ -220,7 +224,7 @@ AppImage. Spieldateien sind nicht enthalten.
 
 ### Stand
 
-Testbuilds (aktuell: v0.9.0-test.21). Testsystem: Ryzen 7 5800X3D, Radeon RX 6600 XT (8 GB, Resizable BAR aus),
+Testbuilds (aktuell: v0.9.0-test.22). Testsystem: Ryzen 7 5800X3D, Radeon RX 6600 XT (8 GB, Resizable BAR aus),
 32 GB RAM plus 32 GiB Swap, SteamOS, Proton Experimental, Steam Controller.
 
 Gemessen auf diesem System bei 1920×1080, Raytracing aus:
@@ -285,6 +289,10 @@ Gemessen auf diesem System bei 1920×1080, Raytracing aus:
   etwas früher weggelassen. Die Aufnahme-Threads geben freigegebene Ressourcen gesammelt ab statt einzeln unter einer
   gemeinsamen Sperre (Zehntausende pro Bild auf fünf Threads). FSR 3.1 skaliert schon das 1280×720 des Titels auf
   1920×1080 hoch (die Größe wählt der Titel; die RX 6600 XT hat kein FSR 4).
+- v0.9.0-test.22 bringt eine niedrigste Stufe für die Spielgrafik und macht sie zum Standard: Objekte wechseln früher
+  in ihre einfacheren Formen, weniger Gras, kleine Objekte fallen früher weg, Dekorationen in geringerer Auflösung.
+  Die Messläufe hatten gezeigt, dass die Bildzeit pro 1.000 Zeichenbefehle um etwa 30 ms wächst, und die offene Welt
+  hat 3.000 bis 6.000. F1 → Grafik → Spielgrafik: Maximal, Leistung (die Werte von v0.9.0-test.21) oder Spiel.
 
 Bekannte offene Probleme, an denen gearbeitet wird:
 
@@ -415,7 +423,7 @@ Befehle: `--setup`, `--prebuild`, `--run`, `--capture` (Diagnose-Build: speicher
 | `LEONUESEN_HUD=0` | Ohne Steams Performance-Overlay (MangoHud, standardmäßig an, falls installiert; F1: FPS-Anzeige) |
 | `VICTORY_TARGETS_GROWTH_MB=<MB>` | Grafikspeicher, der für Render-Targets freigehalten wird, die nach dem Einschwingen einer Welt erneut wachsen (512; 0: der volle Platz wie bis v0.9.0-test.14) |
 | `VICTORY_CARD_ROOM_FOR_TARGETS_MB=<MB>` | Grafikspeicher, der für die ersten Render-Targets einer Welt freigehalten wird (1.792 mit dem Series-S-Profil, sonst 3.072) |
-| `LEONUESEN_GRAPHICS=performance\|game` | Die eigenen Grafikeinstellungen des Titels auf den niedrigen Werten des geprüften Series-S-Profils (`performance`, Standard) oder wie der Titel sie hatte (`game`); wirkt beim nächsten Start |
+| `LEONUESEN_GRAPHICS=maximal\|performance\|game` | Die eigenen Grafikeinstellungen des Titels auf den niedrigsten Werten (`maximal`, Standard), auf den niedrigen Werten des geprüften Series-S-Profils (`performance`) oder wie der Titel sie hatte (`game`); wirkt beim nächsten Start |
 | `LEONUESEN_FRAMEGEN=0` | Ohne FidelityFX-Frame-Generierung (seit v0.9.0-test.20 standardmäßig an, wenn die FidelityFX-Dateien da sind; nimmt FidelityFX als Hochskalierer) |
 | `LEONUESEN_UPSCALER=game\|fsr` | Der eigene Hochskalierer des Titels im Series-S-Profil (`game`, Standard: weniger Spielspeicher kopiert und zurückkopiert) oder FidelityFX (`fsr`, wie bisher) |
 | `VICTORY_SHARPEN=<0..1>`, `VICTORY_AMBIENT_REFLECT=<Anteil>` | Nachschärfen des Bildes (0,5; 0: aus) und wie viel vom Umgebungslicht Spiegelungen höchstens haben (0,5; 0: wie das Spiel); beides auch in den Menüs, wirkt im laufenden Spiel |

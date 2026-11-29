@@ -61,10 +61,10 @@ struct Values {
     /// as before, not by what differs (`VICTORY_REST_DIFF=0`).
     whole_uploads: bool,
     framegen: bool,
-    /// The title's own graphics settings at their low values for more
-    /// frames (`LEONUESEN_GRAPHICS=performance`, the default) or as the
-    /// title had them (`game`).
-    performance: bool,
+    /// The title's own graphics settings (`LEONUESEN_GRAPHICS`): 0 as the
+    /// title had them (`game`), 1 low (`performance`), 2 lowest
+    /// (`maximal`, the default).
+    graphics: usize,
     /// Steam's performance overlay (MangoHud, `LEONUESEN_HUD`; on unless 0).
     mango: bool,
 }
@@ -103,7 +103,11 @@ impl Values {
             fsr: get("LEONUESEN_UPSCALER") == "fsr",
             whole_uploads: get("LEONUESEN_UPLOAD") == "whole",
             framegen: get("LEONUESEN_FRAMEGEN") != "0",
-            performance: get("LEONUESEN_GRAPHICS") != "game",
+            graphics: match get("LEONUESEN_GRAPHICS") {
+                "game" => 0,
+                "performance" => 1,
+                _ => 2,
+            },
             mango: get("LEONUESEN_HUD") != "0",
         }
     }
@@ -122,7 +126,7 @@ impl Values {
             ("LEONUESEN_UPSCALER", if self.fsr { "fsr" } else { "game" }.to_owned()),
             ("LEONUESEN_UPLOAD", if self.whole_uploads { "whole" } else { "diff" }.to_owned()),
             ("LEONUESEN_FRAMEGEN", flag(self.framegen)),
-            ("LEONUESEN_GRAPHICS", if self.performance { "performance" } else { "game" }.to_owned()),
+            ("LEONUESEN_GRAPHICS", ["game", "performance", "maximal"][self.graphics.min(2)].to_owned()),
             ("LEONUESEN_HUD", flag(self.mango)),
         ]
     }
@@ -297,9 +301,10 @@ fn picture_rows(ui: &mut egui::Ui, now: &mut Values) {
     });
     ui.separator();
     row(ui, "Spielgrafik", "Weniger Objekte, Gras und Effekte = mehr fps · nach Neustart", |ui| {
-        let mut game = !now.performance;
-        choice(ui, &mut game, ["Leistung", "Wie das Spiel"]);
-        now.performance = !game;
+        // Shown best first: Maximal, Leistung, Spiel.
+        let mut shown = 2 - now.graphics.min(2);
+        choices(ui, &mut shown, &["Maximal", "Leistung", "Spiel"]);
+        now.graphics = 2 - shown.min(2);
     });
     ui.separator();
     row(ui, "Schärfe", "Nachschärfen des Bildes, 0 = aus · wirkt sofort", |ui| {
