@@ -1572,7 +1572,9 @@ low = {
 # still. Each draw costs the layer processor time (about 30 ms a frame for
 # 1,000 draws in test.20 and test.21), and the open world had 3,000 to 6,000.
 if want == "maximal":
-    low.update({"lodScale": "0.600000", "grassLod": "0.300000", "smallCullThreshold": "2.500000",
+    # test.24: lodScale 0.5 and grassLod 0.2 (were 0.6 and 0.3): the
+    # shootout of test.23 had 6,000 to 6,700 draws a frame at 9 to 11 frames.
+    low.update({"lodScale": "0.500000", "grassLod": "0.200000", "smallCullThreshold": "2.500000",
                 "decorationResolutionShift": "2"})
 # Pure post effects off where the title has them as a switch; they cost the
 # card and change nothing of the scene (film grain made the picture grainy).

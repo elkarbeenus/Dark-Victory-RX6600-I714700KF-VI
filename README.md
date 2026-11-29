@@ -79,7 +79,8 @@ Measured on that system at 1920×1080, ray tracing off:
 - v0.9.0-test.24 takes back the two changes that came with the faults in the picture since v0.9.0-test.18 and
   v0.9.0-test.19 (coloured noise on faces, a boat half black and without its floor in normal play): the refreshes known
   to copy nothing are sorted out after the write watch is asked again, as up to v0.9.0-test.17, and the title's damage
-  models stay as the title has them. Anisotropic filtering goes from 4 to 8.
+  models stay as the title has them. Anisotropic filtering goes from 4 to 8. Spielgrafik Maximal goes a step lower
+  (objects' simpler forms and grass sooner still): the shootout after the boat had 6,000 to 6,700 draws a frame.
 
 Known open problems, being worked on:
 
@@ -313,7 +314,8 @@ Gemessen auf diesem System bei 1920×1080, Raytracing aus:
   kamen (farbiges Rauschen auf Gesichtern, ein Boot im normalen Spiel halb schwarz und ohne Boden): Auffrischungen, die
   bekanntermaßen nichts kopieren, werden wieder erst nach der Abfrage des Schreibschutzes aussortiert, wie bis
   v0.9.0-test.17, und die Schadensmodelle des Titels bleiben, wie der Titel sie hat. Die anisotrope Filterung geht von
-  4 auf 8.
+  4 auf 8. Spielgrafik Maximal geht noch eine Stufe tiefer (einfachere Formen der Objekte und Gras noch früher): Die
+  Schießerei nach dem Boot hatte 6.000 bis 6.700 Zeichenbefehle pro Bild.
 
 Bekannte offene Probleme, an denen gearbeitet wird:
 
