@@ -523,7 +523,47 @@ pub(crate) fn retire_resource(object: ID3D12Resource) {
         return;
     }
     RETIREMENTS[1].fetch_add(1, Ordering::Relaxed);
-    RETIRED.lock().unwrap_or_else(|e| e.into_inner()).push_back((started, Retired::Resource(object)));
+    // Gathered on the thread and handed over together: the recording
+    // threads let go of a resource for most slots of the tables they make
+    // afresh (each slot of the ring held another one before), tens of
+    // thousands a frame on five threads, each taking the one lock. Handed
+    // over at 256, or as soon as a later submission started than the first
+    // gathered one's: they are dropped no sooner than before.
+    /// A thread's gathered resources; handed over when the thread ends too,
+    /// never dropped here (a submission may still read them).
+    struct Gathered(Vec<(u64, ID3D12Resource)>);
+    impl Gathered {
+        fn hand_over(&mut self) {
+            if !self.0.is_empty() {
+                let mut retired = RETIRED.lock().unwrap_or_else(|e| e.into_inner());
+                retired.extend(self.0.drain(..).map(|(at, object)| (at, Retired::Resource(object))));
+            }
+        }
+    }
+    impl Drop for Gathered {
+        fn drop(&mut self) {
+            self.hand_over();
+        }
+    }
+    thread_local! {
+        static GATHERED: std::cell::RefCell<Gathered> = const { std::cell::RefCell::new(Gathered(Vec::new())) };
+    }
+    let mut object = Some(object);
+    let _ = GATHERED.try_with(|gathered| {
+        let Ok(mut gathered) = gathered.try_borrow_mut() else {
+            return;
+        };
+        let first = gathered.0.first().map_or(started, |&(at, _)| at);
+        if let Some(object) = object.take() {
+            gathered.0.push((started, object));
+        }
+        if gathered.0.len() >= 256 || started > first {
+            gathered.hand_over();
+        }
+    });
+    if let Some(object) = object {
+        RETIRED.lock().unwrap_or_else(|e| e.into_inner()).push_back((started, Retired::Resource(object)));
+    }
 }
 
 /// How many submissions later than it could (the last one that may use it

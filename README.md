@@ -9,7 +9,7 @@ files are included.
 
 ### Status
 
-Test builds (current: v0.9.0-test.20). Test system: Ryzen 7 5800X3D, Radeon RX 6600 XT (8 GB, Resizable BAR off),
+Test builds (current: v0.9.0-test.21). Test system: Ryzen 7 5800X3D, Radeon RX 6600 XT (8 GB, Resizable BAR off),
 32 GB RAM plus 32 GiB swap, SteamOS, Proton Experimental, Steam Controller.
 
 Measured on that system at 1920×1080, ray tracing off:
@@ -60,6 +60,12 @@ Measured on that system at 1920×1080, ray tracing off:
   further (objects and grass at a distance, bloom, depth of field, film grain and light shafts where the title has
   them as a switch), and the mip bias of v0.9.0-test.19 is put back: with it, a face showed noise where a texture
   level was read before it had streamed in. The measuring run times the parts of building fresh descriptor tables.
+- v0.9.0-test.21 sharpens the picture with frame generation too: the compositor, which sharpened before, is not on the
+  way to the screen then, so F1 → Schärfe goes to FSR's own sharpening (while the game runs). Textures at an angle are
+  filtered sharper (anisotropic filtering 4, the title had 0) and small objects are culled a little sooner. The
+  recording threads hand the resources they let go over together instead of one by one under a shared lock (tens of
+  thousands a frame on five threads). FSR 3.1 already upscales the title's 1280×720 to 1920×1080 (the title picks
+  that size; the RX 6600 XT has no FSR 4).
 
 Known open problems, being worked on:
 
@@ -214,7 +220,7 @@ AppImage. Spieldateien sind nicht enthalten.
 
 ### Stand
 
-Testbuilds (aktuell: v0.9.0-test.20). Testsystem: Ryzen 7 5800X3D, Radeon RX 6600 XT (8 GB, Resizable BAR aus),
+Testbuilds (aktuell: v0.9.0-test.21). Testsystem: Ryzen 7 5800X3D, Radeon RX 6600 XT (8 GB, Resizable BAR aus),
 32 GB RAM plus 32 GiB Swap, SteamOS, Proton Experimental, Steam Controller.
 
 Gemessen auf diesem System bei 1920×1080, Raytracing aus:
@@ -273,6 +279,12 @@ Gemessen auf diesem System bei 1920×1080, Raytracing aus:
   Lichtstrahlen, wo der Titel sie als Schalter hat), und die Mip-Verschiebung von v0.9.0-test.19 wird zurückgesetzt:
   Mit ihr zeigte ein Gesicht Rauschen, wo eine Texturstufe gelesen wurde, bevor sie gestreamt war. Der Messlauf misst
   die Teile beim Bauen frischer Deskriptor-Tabellen.
+- v0.9.0-test.21 schärft das Bild auch mit Frame-Generierung: Der Compositor, der vorher schärfte, liegt dann nicht
+  auf dem Weg zum Bildschirm, also geht F1 → Schärfe an die eigene Schärfung von FSR (im laufenden Spiel). Texturen
+  im schrägen Winkel werden schärfer gefiltert (anisotrope Filterung 4, der Titel hatte 0), und kleine Objekte werden
+  etwas früher weggelassen. Die Aufnahme-Threads geben freigegebene Ressourcen gesammelt ab statt einzeln unter einer
+  gemeinsamen Sperre (Zehntausende pro Bild auf fünf Threads). FSR 3.1 skaliert schon das 1280×720 des Titels auf
+  1920×1080 hoch (die Größe wählt der Titel; die RX 6600 XT hat kein FSR 4).
 
 Bekannte offene Probleme, an denen gearbeitet wird:
 

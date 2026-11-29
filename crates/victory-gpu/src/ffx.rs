@@ -102,6 +102,24 @@ struct DispatchUpscale {
     flags: u32,
 }
 const _: () = assert!(size_of::<DispatchUpscale>() == 432);
+
+/// With frame generation the compositor, and the sharpening it does
+/// (`compose.rs`, F1: Schärfe), are not on the way to the screen: the
+/// slider's value goes to FSR's own sharpening instead, while the title
+/// runs ([`crate::live`]). The title asks for 0.2 (its `fsrSharpen`).
+/// v0.9.0-test.20: frame generation on by default, and the picture softer
+/// than without it.
+fn sharpen_with_frame_generation(d: &mut DispatchUpscale) {
+    static FRAMEGEN: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    if !*FRAMEGEN.get_or_init(|| std::env::var("VICTORY_FRAMEGEN").is_ok_and(|v| v.trim() == "1")) {
+        return;
+    }
+    let sharp = crate::compose::sharpness().clamp(0.0, 1.0);
+    if sharp > 0.0 && (!d.sharpening || d.sharpness < sharp) {
+        d.sharpening = true;
+        d.sharpness = sharp;
+    }
+}
 const OUTPUT: usize = 6;
 
 /// `ffxQueryDescGetVersions`.
@@ -604,6 +622,7 @@ pub extern "C" fn ffxDispatch(context: *mut *mut c_void, desc: *const Header) ->
     }
     // SAFETY: a description of this type.
     let mut d = unsafe { *desc.cast::<DispatchUpscale>() };
+    sharpen_with_frame_generation(&mut d);
     let title_list = d.command_list as This;
     let Some(list) = crate::list::host_list(title_list) else {
         return ERROR_PARAMETER;

@@ -1551,6 +1551,12 @@ low = {
     "rtDynamicShadows": "false", "shadowParticleShadows": "false", "ssroSampleCount": "1",
     "waterReflectionResX": "256", "waterReflectionResY": "128", "waterReflectionSSR": "false",
     "grassLod": "0.500000", "lodScale": "0.750000",
+    # Small objects culled a little sooner: fewer draws (test.20: 3,600 a
+    # frame, each costing the layer processor time).
+    "smallCullThreshold": "1.500000",
+    # Sharper textures at an angle (roads, floors) for almost nothing: the
+    # card was half idle (test.20), the title had 0.
+    "anisotropicFiltering": "4",
 }
 # Pure post effects off where the title has them as a switch; they cost the
 # card and change nothing of the scene (film grain made the picture grainy).
