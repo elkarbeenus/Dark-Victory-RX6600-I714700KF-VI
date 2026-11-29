@@ -10351,9 +10351,7 @@ impl Host {
         let (width, height) = (desc.Width as u32, desc.Height);
         // What our thread still shows of the last present, shown now: it
         // takes the presenter's lock itself.
-        if crate::interp::on() {
-            crate::interp::finish_pending();
-        }
+        crate::interp::finish_pending();
         let mut presenter = self.presenter.lock().unwrap_or_else(|e| e.into_inner());
         if presenter.is_none() {
             *presenter = match self.presenter(width, height, format) {
@@ -10605,13 +10603,27 @@ impl Host {
                 ));
                 list.ResourceBarrier(&post);
             }
-            let generated = p.framegen.as_mut().is_some_and(|fg|
-                fg.prepare(&p.swap_chain, &self.device, copy, [width, height], frame)
-            );
-            // Our own frames in between: the first one goes over the back
-            // buffer now, our thread shows the rest and then this picture.
-            let later = if !generated && p.framegen.is_none() && crate::interp::on() {
+            // Our own frames in between (the F1 menu switches them while the
+            // title runs): FidelityFX's are switched off meanwhile.
+            let own = crate::interp::on();
+            let generated = if own {
+                if let Some(fg) = &mut p.framegen {
+                    fg.disable(&p.swap_chain);
+                }
+                false
+            } else {
+                p.framegen.as_mut().is_some_and(|fg| fg.prepare(&p.swap_chain, &self.device, copy, [width, height], frame))
+            };
+            // The first one goes over the back buffer now, our thread shows
+            // the rest and then this picture.
+            let later = if own {
                 if p.interp.as_ref().is_none_or(|i| !i.fits(width, height, format)) {
+                    if p.interp.is_some() {
+                        // Another count of frames: the old textures may still
+                        // be read by lists in the air.
+                        settle_now(WHY_SYNC);
+                        crate::interp::wait_idle();
+                    }
                     p.interp = match crate::interp::Interp::new(&self.device, width, height, format) {
                         Ok(made) => Some(made),
                         Err(e) => {
@@ -10723,7 +10735,7 @@ impl Host {
             };
             self.queue.ExecuteCommandLists(&[Some(run)]);
             let _ = self.queue.Signal(fence, value);
-            let flags = if p.tearing && !p.fullscreen_requested {
+            let flags = if p.tearing && !p.fullscreen_requested && p.framegen.is_none() {
                 DXGI_PRESENT_ALLOW_TEARING
             } else {
                 DXGI_PRESENT(0)

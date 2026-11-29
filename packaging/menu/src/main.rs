@@ -60,7 +60,7 @@ struct Values {
     /// Blocks the title wrote go up whole at every refresh while they rest,
     /// as before, not by what differs (`VICTORY_REST_DIFF=0`).
     whole_uploads: bool,
-    /// 0 off, 1 FidelityFX (2x), 2 our own 3x, 3 our own 4x.
+    /// 0 off, 1 FidelityFX (2x), 2 to 4 our own 2x to 4x.
     framegen: usize,
     /// The title's own graphics settings (`LEONUESEN_GRAPHICS`): 0 as the
     /// title had them (`game`), 1 low (`performance`), 2 lowest
@@ -97,7 +97,16 @@ impl Values {
     /// Whether something changed that only a new start of the game takes
     /// (the picture's sliders take effect while it runs).
     fn needs_restart(&self, before: &Values) -> bool {
-        let live = |v: &Values| Values { ambient: 0.0, sharpen: 0.0, reflect: 0.0, hud: false, ..v.clone() };
+        // (Frame generation switches while the game runs, except to and from off.)
+        let framegen = |n: usize| usize::from(n != 0);
+        let live = |v: &Values| Values {
+            ambient: 0.0,
+            sharpen: 0.0,
+            reflect: 0.0,
+            hud: false,
+            framegen: framegen(v.framegen),
+            ..v.clone()
+        };
         live(self) != live(before)
     }
 
@@ -122,8 +131,9 @@ impl Values {
             whole_uploads: get("LEONUESEN_UPLOAD") == "whole",
             framegen: match get("LEONUESEN_FRAMEGEN") {
                 "0" => 0,
-                "3" => 2,
-                "4" => 3,
+                "2" => 2,
+                "3" => 3,
+                "4" => 4,
                 _ => 1,
             },
             graphics: match get("LEONUESEN_GRAPHICS") {
@@ -160,7 +170,7 @@ impl Values {
             ("LEONUESEN_BUFFERS", MEMORY[self.memory.min(2)].to_owned()),
             ("LEONUESEN_UPSCALER", if self.fsr { "fsr" } else { "game" }.to_owned()),
             ("LEONUESEN_UPLOAD", if self.whole_uploads { "whole" } else { "diff" }.to_owned()),
-            ("LEONUESEN_FRAMEGEN", ["0", "1", "3", "4"][self.framegen.min(3)].to_owned()),
+            ("LEONUESEN_FRAMEGEN", ["0", "1", "2", "3", "4"][self.framegen.min(4)].to_owned()),
             ("LEONUESEN_GRAPHICS", ["game", "performance", "maximal"][self.graphics.min(2)].to_owned()),
             ("LEONUESEN_HUD", flag(self.mango)),
             ("LEONUESEN_CUSTOM", flag(self.custom)),
@@ -427,8 +437,8 @@ fn performance_rows(ui: &mut egui::Ui, now: &mut Values) {
         choice(ui, &mut now.whole_uploads, ["Änderungen", "Ganze Blöcke"]);
     });
     ui.separator();
-    row(ui, "Frame-Generierung", "3x/4x: eigene · nach Neustart", |ui| {
-        choices(ui, &mut now.framegen, &["Aus", "FSR 2x", "3x", "4x"]);
+    row(ui, "Frame-Generierung", "2x–4x eigene · wirkt sofort", |ui| {
+        choices(ui, &mut now.framegen, &["Aus", "FSR", "2x", "3x", "4x"]);
     });
 }
 
@@ -483,7 +493,7 @@ impl eframe::App for Menu {
                     performance_rows(ui, now);
                     ui.separator();
                     row(ui, "Messlauf", "Einmal neu mit Zeitmessung (langsamer) · das Log zeigt, wohin die Zeit geht", |ui| {
-                        let button = egui::Button::new(RichText::new("Messen").size(13.5).color(INK))
+                        let button = egui::Button::new(RichText::new("Debug").size(13.5).color(INK))
                             .fill(RAISED_HOVER)
                             .stroke(Stroke::new(1.0, LINE))
                             .rounding(Rounding::same(8.0))
@@ -612,9 +622,9 @@ impl eframe::App for Launcher {
                 let hint = if !ready {
                     "Zuerst den Ordner mit deinen Spieldateien wählen."
                 } else if self.diag {
-                    "Messen: einmal mit Zeitmessung (Diagnose-Build, langsamer) · das Master-Log zeigt, wohin die Zeit geht."
+                    "Debug: einmal mit Zeitmessung (Diagnose-Build, langsamer) · das Master-Log zeigt, wohin die Zeit geht."
                 } else {
-                    "Diese Version hat keinen Diagnose-Build: Messen geht nicht."
+                    "Diese Version hat keinen Diagnose-Build: Debug geht nicht."
                 };
                 ui.label(RichText::new(hint).size(12.5).color(INK_FAINT));
                 ui.add_space(4.0);
@@ -622,7 +632,7 @@ impl eframe::App for Launcher {
                     if ui.add_enabled(ready, big_button("▶  Spielen", GO, GO_INK, GO_HOVER)).clicked() {
                         self.finish(ctx, "play");
                     }
-                    if ui.add_enabled(ready && self.diag, big_button("Messen", BRAND, INK, BRAND_HOVER)).clicked() {
+                    if ui.add_enabled(ready && self.diag, big_button("Debug", BRAND, INK, BRAND_HOVER)).clicked() {
                         self.finish(ctx, "measure");
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {

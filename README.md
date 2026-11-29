@@ -7,7 +7,7 @@
 Leonuesen Dark runs an Xbox Series title on Linux and SteamOS through Proton, packed as a single AppImage with a
 launcher, an in-game settings menu (F1) and updates from inside the program. No game files are included.
 
-### Current state (v0.9.0-test.26)
+### Current state (v0.9.0-test.27)
 
 Test system: Ryzen 7 5800X3D, Radeon RX 6600 XT (8 GB, Resizable BAR off), 32 GB RAM, SteamOS, Proton Experimental.
 Series S profile, 1920×1080, ray tracing off, FSR frame generation 2x:
@@ -22,9 +22,12 @@ Series S profile, 1920×1080, ray tracing off, FSR frame generation 2x:
 The processor is the limit, not the graphics card: each of the title's draws costs the layer processor time (its
 descriptor tables above all), the card works about a quarter of the frame.
 
+New in v0.9.0-test.27: frame generation switches while the game runs (F1: Aus, FSR, 2x, 3x, 4x; it takes effect when
+the menu closes), motion blur is wholly off, and the start window's measuring run is called **Debug**.
+
 New in v0.9.0-test.26:
 
-- **Own frame generation 3x and 4x** (F1: Frame-Generierung), beside FSR 2x: frames made from the last two pictures,
+- **Own frame generation 2x to 4x** (F1: Frame-Generierung), beside FSR 2x: frames made from the last two pictures,
   shown evenly, about one frame behind. Fast motion shows faults at low frame rates.
 - **Graphics menu with single settings** (F1: Eigene Werte): detail at a distance, grass, small objects, texture levels
   a frame, screen-space reflections, water reflections, anisotropic filtering (at the next start).
@@ -39,7 +42,6 @@ New in v0.9.0-test.26:
 - Under 30 frames a second in shootouts and fast driving (processor time per draw).
 - Rooms are lit somewhat too brightly (ray tracing off, the light is estimated).
 - An object behind a character shows an artifact in one cutscene.
-- Frame generation changes after a restart of the game (F1: Spiel neu starten), not at once.
 - Population and traffic density cannot be set: the title has no such setting.
 
 ### Compared with other versions
@@ -58,14 +60,14 @@ New in v0.9.0-test.26:
 
 1. Download `Leonuesen-Dark-x86_64.AppImage` from the latest release and make it executable.
 2. Start it: the start window opens. On the first start choose the game folder.
-3. **Spielen** plays, **Messen** makes a measuring run; updates show there with their own button.
+3. **Spielen** plays, **Debug** makes a measuring run; updates show there with their own button.
 4. **F1** in the game's window opens the settings menu.
 
 Main settings (also in the menus):
 
 | Setting | Meaning |
 |---|---|
-| `LEONUESEN_FRAMEGEN=0\|1\|3\|4` | Frame generation: off, FSR 2x (default), own 3x, own 4x |
+| `LEONUESEN_FRAMEGEN=0\|1\|2\|3\|4` | Frame generation: off, FSR 2x (default), own 2x, 3x, 4x |
 | `LEONUESEN_GRAPHICS=maximal\|performance\|game` | The title's graphics: lowest (default), low, as the title has them |
 | `LEONUESEN_CUSTOM=1` | The single sliders over the step |
 | `LEONUESEN_UPSCALER=fsr` | FidelityFX as the upscaler (sharper) |
@@ -89,7 +91,7 @@ bundled wineserver is built from Wine (LGPL-2.1-or-later), see [packaging/winese
 Leonuesen Dark startet einen Xbox-Series-Titel unter Linux und SteamOS über Proton, verpackt als ein einziges AppImage
 mit Launcher, Einstellungsmenü im Spiel (F1) und Updates aus dem Programm heraus. Spieldateien sind nicht enthalten.
 
-### Aktueller Stand (v0.9.0-test.26)
+### Aktueller Stand (v0.9.0-test.27)
 
 Testsystem: Ryzen 7 5800X3D, Radeon RX 6600 XT (8 GB, Resizable BAR aus), 32 GB RAM, SteamOS, Proton Experimental.
 Series-S-Profil, 1920×1080, Raytracing aus, FSR-Frame-Generierung 2x:
@@ -104,9 +106,12 @@ Series-S-Profil, 1920×1080, Raytracing aus, FSR-Frame-Generierung 2x:
 Die Grenze ist der Prozessor, nicht die Grafikkarte: Jeder Zeichenbefehl des Titels kostet die Schicht Prozessorzeit
 (vor allem seine Deskriptortabellen), die Karte arbeitet etwa ein Viertel des Bildes.
 
+Neu in v0.9.0-test.27: Die Frame-Generierung wechselt im laufenden Spiel (F1: Aus, FSR, 2x, 3x, 4x; wirkt, wenn das
+Menü geschlossen wird), Bewegungsunschärfe ist ganz aus, und der Messlauf im Startfenster heißt **Debug**.
+
 Neu in v0.9.0-test.26:
 
-- **Eigene Frame-Generierung 3x und 4x** (F1: Frame-Generierung), neben FSR 2x: Bilder aus den letzten zwei Bildern,
+- **Eigene Frame-Generierung 2x bis 4x** (F1: Frame-Generierung), neben FSR 2x: Bilder aus den letzten zwei Bildern,
   gleichmäßig gezeigt, etwa ein Bild hinter dem Spiel. Schnelle Bewegung zeigt bei niedriger Bildrate Fehler.
 - **Grafikmenü mit einzelnen Werten** (F1: Eigene Werte): Sichtweite, Gras, Kleinteile, Texturstufen pro Bild,
   Bildschirm-Spiegelung, Wasserspiegelung, anisotrope Filterung (beim nächsten Start).
@@ -122,7 +127,6 @@ Neu in v0.9.0-test.26:
 - Unter 30 Bildern pro Sekunde in Schießereien und bei schneller Fahrt (Prozessorzeit pro Zeichenbefehl).
 - Räume sind etwas zu hell beleuchtet (Raytracing aus, das Licht wird geschätzt).
 - Ein Objekt hinter einer Figur zeigt in einer Cutscene ein Artefakt.
-- Die Frame-Generierung wechselt nach einem Neustart des Spiels (F1: Spiel neu starten), nicht sofort.
 - Bevölkerungs- und Verkehrsdichte lassen sich nicht einstellen: Der Titel hat dafür keine Einstellung.
 
 ### Vergleich mit anderen Versionen
@@ -141,14 +145,14 @@ Neu in v0.9.0-test.26:
 
 1. `Leonuesen-Dark-x86_64.AppImage` aus dem neuesten Release laden und ausführbar machen.
 2. Starten: Das Startfenster öffnet sich. Beim ersten Start den Spielordner wählen.
-3. **Spielen** startet das Spiel, **Messen** einen Messlauf; Updates erscheinen dort mit eigenem Knopf.
+3. **Spielen** startet das Spiel, **Debug** einen Messlauf; Updates erscheinen dort mit eigenem Knopf.
 4. **F1** im Spielfenster öffnet das Einstellungsmenü.
 
 Wichtigste Einstellungen (auch in den Menüs):
 
 | Einstellung | Bedeutung |
 |---|---|
-| `LEONUESEN_FRAMEGEN=0\|1\|3\|4` | Frame-Generierung: aus, FSR 2x (Standard), eigene 3x, eigene 4x |
+| `LEONUESEN_FRAMEGEN=0\|1\|2\|3\|4` | Frame-Generierung: aus, FSR 2x (Standard), eigene 2x, 3x, 4x |
 | `LEONUESEN_GRAPHICS=maximal\|performance\|game` | Grafik des Titels: niedrigste (Standard), niedrig, wie der Titel sie hat |
 | `LEONUESEN_CUSTOM=1` | Die einzelnen Regler über der Stufe |
 | `LEONUESEN_UPSCALER=fsr` | FidelityFX als Hochskalierer (schärfer) |

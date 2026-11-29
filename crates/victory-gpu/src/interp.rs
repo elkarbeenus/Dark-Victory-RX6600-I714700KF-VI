@@ -169,14 +169,16 @@ void synth(uint3 id : SV_DispatchThreadID) {
 /// The four programs' entry points, in [`Interp::pipelines`]' order.
 const ENTRIES: [&str; 4] = ["luma", "flow", "median", "synth"];
 
-/// Frames shown for each of the title's: 3 or 4 (`VICTORY_INTERP`; 2 also
-/// works), 0 when off.
+/// Frames shown for each of the title's: 2 to 4 (`VICTORY_INTERP`), 0 when
+/// off. From test.27 the F1 menu changes it while the title runs (the live
+/// file's `VICTORY_INTERP`, [`crate::live`]).
 pub(crate) fn multiplier() -> u32 {
-    static N: OnceLock<u32> = OnceLock::new();
-    *N.get_or_init(|| {
-        let n = std::env::var("VICTORY_INTERP").ok().and_then(|v| v.trim().parse::<u32>().ok()).unwrap_or(0);
-        if n >= 2 { n.min(4) } else { 0 }
-    })
+    static START: OnceLock<u32> = OnceLock::new();
+    let start = *START.get_or_init(|| {
+        std::env::var("VICTORY_INTERP").ok().and_then(|v| v.trim().parse::<u32>().ok()).unwrap_or(0)
+    });
+    let n = crate::live::value("VICTORY_INTERP").map_or(start, |v| v.round().clamp(0.0, 8.0) as u32);
+    if n >= 2 { n.min(4) } else { 0 }
 }
 
 /// Whether frames are made between the title's.
@@ -252,7 +254,7 @@ unsafe impl Send for Interp {}
 impl Interp {
     /// Whether this one is for a swap chain of this size and format.
     pub(crate) fn fits(&self, width: u32, height: u32, format: DXGI_FORMAT) -> bool {
-        self.size == (width, height, format)
+        self.size == (width, height, format) && self.out.len() + 1 == multiplier().max(2) as usize
     }
 
     pub(crate) fn new(device: &ID3D12Device, width: u32, height: u32, format: DXGI_FORMAT) -> windows::core::Result<Self> {

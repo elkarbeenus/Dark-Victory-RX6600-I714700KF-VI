@@ -341,7 +341,7 @@ MENU_CONF="$CONFIG_DIR/menu.conf"
 MENU_KEYS=(LEONUESEN_FULLSCREEN LEONUESEN_CONSOLE LEONUESEN_FRAMEGEN VICTORY_AMBIENT LEONUESEN_BUFFERS LEONUESEN_UPSCALER LEONUESEN_UPLOAD VICTORY_SHARPEN VICTORY_AMBIENT_REFLECT VICTORY_FPS LEONUESEN_GRAPHICS LEONUESEN_HUD LEONUESEN_CUSTOM LEONUESEN_LOD LEONUESEN_GRASS LEONUESEN_CULL LEONUESEN_TEXSPEED LEONUESEN_SSRO LEONUESEN_WATER LEONUESEN_ANISO)
 # Of those, the ones the running game takes from live.conf (the layer looks
 # at VICTORY_LIVE_FILE twice a second): no restart for them.
-LIVE_KEYS=(VICTORY_AMBIENT VICTORY_SHARPEN VICTORY_AMBIENT_REFLECT VICTORY_FPS)
+LIVE_KEYS=(VICTORY_AMBIENT VICTORY_SHARPEN VICTORY_AMBIENT_REFLECT VICTORY_FPS VICTORY_INTERP)
 LIVE_CONF="$CONFIG_DIR/live.conf"
 MENU_FROM_ENV=" "
 for _k in "${MENU_KEYS[@]}"; do [[ -n "${!_k:-}" ]] && MENU_FROM_ENV+="$_k "; done
@@ -1057,12 +1057,15 @@ dark_profile() {
 			# LEONUESEN_FRAMEGEN=3 or 4 (test.26): the layer's own frames in
 			# between instead (interp.rs, after LakuenRecomp's): 3 or 4 frames
 			# shown for each the title makes, evenly, about one frame behind.
+			# From test.27 FidelityFX's frame generation is set up for 1 to
+			# 4 alike, so that the F1 menu can switch between it and ours
+			# while the game runs (ours switches it off while it runs).
 			case "${LEONUESEN_FRAMEGEN:-1}" in
-			0) export VICTORY_FRAMEGEN="${VICTORY_FRAMEGEN:-0}" ;;
-			3 | 4) export VICTORY_FRAMEGEN="${VICTORY_FRAMEGEN:-0}" VICTORY_INTERP="${VICTORY_INTERP:-$LEONUESEN_FRAMEGEN}" ;;
-			*) export VICTORY_FRAMEGEN="${VICTORY_FRAMEGEN:-1}" ;;
+			0) export VICTORY_FRAMEGEN="${VICTORY_FRAMEGEN:-0}" VICTORY_INTERP="${VICTORY_INTERP:-0}" ;;
+			2 | 3 | 4) export VICTORY_FRAMEGEN="${VICTORY_FRAMEGEN:-1}" VICTORY_INTERP="${VICTORY_INTERP:-$LEONUESEN_FRAMEGEN}" ;;
+			*) export VICTORY_FRAMEGEN="${VICTORY_FRAMEGEN:-1}" VICTORY_INTERP="${VICTORY_INTERP:-0}" ;;
 			esac
-			log "FidelityFX: upscaler $VICTORY_FFX_UPSCALER, frame generation $VICTORY_FRAMEGEN (LEONUESEN_FRAMEGEN=0: off); own frames in between: ${VICTORY_INTERP:-0}x (LEONUESEN_FRAMEGEN=3|4)"
+			log "FidelityFX: upscaler $VICTORY_FFX_UPSCALER, frame generation $VICTORY_FRAMEGEN (LEONUESEN_FRAMEGEN=0: off); own frames in between: ${VICTORY_INTERP:-0}x (LEONUESEN_FRAMEGEN=2|3|4; the F1 menu switches while the game runs)"
 		fi
 		# The title's own upscaler on a Series S (VIctory-NVIDIA ba360f5f2:
 		# 88 against 38 MB a frame copied for the card, 21.6 against 0.8 MB
@@ -1177,6 +1180,11 @@ menu_set() { # key value
 	} >"$MENU_CONF.part" && mv "$MENU_CONF.part" "$MENU_CONF"
 	log "menu: $key=${value:-(default)}"
 	live_set "$key" "$value"
+	# Frame generation while the game runs (test.27): our own 2x, 3x or 4x
+	# at once, FidelityFX's when 1 (it is switched off while ours runs).
+	if [[ "$key" == LEONUESEN_FRAMEGEN ]]; then
+		case "$value" in 2 | 3 | 4) live_set VICTORY_INTERP "$value" ;; *) live_set VICTORY_INTERP 0 ;; esac
+	fi
 }
 
 # live.conf as this start has the live keys (the menus change them while
@@ -1302,7 +1310,7 @@ menu_show() {
 			ambient "Dunkle Bereiche / dark areas (Lichtschätzung): ${amb:-0.8}  [nach Neustart]"
 			console "Konsolenprofil / console: ${con:-series-s}  [nach Neustart]"
 			buffers "Speicher des Spiels / title memory: $(case "${buf:-card}" in copies) echo "Kopien" ;; ps1 | pc) echo "direkt (play.ps1)" ;; *) echo "Kopien auf der Grafikkarte (Standard)" ;; esac)  [nach Neustart]"
-			framegen "Frame-Generierung / frame generation: $(case "${fg:-1}" in 0) echo aus ;; 3) echo "eigene 3x" ;; 4) echo "eigene 4x" ;; *) echo "FSR 2x" ;; esac)  [nach Neustart]"
+			framegen "Frame-Generierung / frame generation: $(case "${fg:-1}" in 0) echo aus ;; 2) echo "eigene 2x" ;; 3) echo "eigene 3x" ;; 4) echo "eigene 4x" ;; *) echo "FSR 2x" ;; esac)  [sofort]"
 			restart "Spiel neu starten (übernimmt die Änderungen) / restart the game"
 			quit "Spiel beenden / quit the game"
 			back "Zurück zum Spiel / back to the game"
@@ -1319,7 +1327,7 @@ menu_show() {
 		case "${choice:-back}" in
 		display) if on "$fs"; then menu_set LEONUESEN_FULLSCREEN 0; else menu_set LEONUESEN_FULLSCREEN 1; fi ;;
 		hud) if [[ "${hud:-1}" != 0 ]]; then menu_set LEONUESEN_HUD 0; else menu_set LEONUESEN_HUD 1; fi ;;
-		framegen) case "${fg:-1}" in 0) menu_set LEONUESEN_FRAMEGEN 1 ;; 3) menu_set LEONUESEN_FRAMEGEN 4 ;; 4) menu_set LEONUESEN_FRAMEGEN 0 ;; *) menu_set LEONUESEN_FRAMEGEN 3 ;; esac ;;
+		framegen) case "${fg:-1}" in 0) menu_set LEONUESEN_FRAMEGEN 1 ;; 2) menu_set LEONUESEN_FRAMEGEN 3 ;; 3) menu_set LEONUESEN_FRAMEGEN 4 ;; 4) menu_set LEONUESEN_FRAMEGEN 0 ;; *) menu_set LEONUESEN_FRAMEGEN 2 ;; esac ;;
 		console) if [[ "${con:-series-s}" == series-s ]]; then menu_set LEONUESEN_CONSOLE series-x; else menu_set LEONUESEN_CONSOLE series-s; fi ;;
 		buffers)
 			case "${buf:-card}" in
@@ -1569,7 +1577,8 @@ low = {
     # eighth, lit floors were speckled white, rain and neon light green,
     # and flares came out as large blocks. They cost the card only, which
     # is half idle.)
-    "motionBlur": "false",
+    # Motion blur wholly off (test.27): also its scale and limit.
+    "motionBlur": "false", "motionBlurScale": "0.000000", "motionBlurLimit": "0.000000",
     "rtDynamicShadows": "false", "shadowParticleShadows": "false",
     "waterReflectionResX": "256", "waterReflectionResY": "128", "waterReflectionSSR": "false",
     "grassLod": "0.500000", "lodScale": "0.750000",
