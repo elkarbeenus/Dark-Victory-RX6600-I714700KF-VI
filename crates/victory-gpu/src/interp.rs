@@ -45,7 +45,7 @@ Texture2D<float4> tc : register(t2);
 Texture2D<float4> tu : register(t3);
 RWTexture2D<float4> dst : register(u0);
 SamplerState lin : register(s0);
-cbuffer K : register(b0) { float t; int radius; uint has_ui; uint unused1; };
+cbuffer K : register(b0) { float t; int radius; uint has_ui; float trust; };
 
 // The overlay over a picture, as the compositor draws it (premultiplied).
 float3 hud(int2 g, float3 c) {
@@ -164,6 +164,14 @@ float2 vec(int2 q, int2 fm) {
     return tc.Load(int3(clamp(q, int2(0, 0), fm), 0)).xy;
 }
 
+// The worst match (mean luma difference a texel) of the vectors around.
+float miss(int2 q, int2 fm) {
+    float e = 0.0;
+    [unroll] for (int k = 0; k < 4; k++)
+        e = max(e, tc.Load(int3(clamp(q + int2(k % 2, k / 2), int2(0, 0), fm), 0)).z);
+    return e;
+}
+
 // A frame at time t between the last picture (ta) and the new one (tb).
 [RootSignature(RS)]
 [numthreads(8, 8, 1)]
@@ -192,6 +200,11 @@ void synth(uint3 id : SV_DispatchThreadID) {
     float3 a = ta.SampleLevel(lin, (p - t * v) / size, 0.0).rgb;
     float3 b = tb.SampleLevel(lin, (p + (1.0 - t) * v) / size, 0.0).rgb;
     float agree = 1.0 - smoothstep(0.05, 0.16, gap(a, b));
+    // Where the blocks found no match (glittering highlights, sparks, what
+    // shows up or goes), the nearer picture as it is, not one moved by a
+    // vector that fits nothing (trust 0: every vector is taken).
+    if (trust > 0.0)
+        agree *= 1.0 - smoothstep(trust, 1.5 * trust, miss(i, fm));
     float3 near = t <= 0.5 ? a0 : b0;
     dst[id.xy] = float4(hud(g, lerp(lerp(still, near, moved), lerp(a, b, t), moved * agree)), 1.0);
 }
@@ -236,6 +249,18 @@ fn radius() -> i32 {
     static R: OnceLock<i32> = OnceLock::new();
     *R.get_or_init(|| {
         std::env::var("VICTORY_INTERP_RADIUS").ok().and_then(|v| v.trim().parse::<i32>().ok()).unwrap_or(12).clamp(2, 32)
+    })
+}
+
+/// Up to which mean luma difference a texel a block's vector is taken
+/// (`VICTORY_INTERP_TRUST`, 0.08; 0: every vector, as up to v0.9.0-test.32).
+/// Past it, up to half as much again, the made frame turns to the nearer of
+/// the title's pictures: lights glittering in an oven or an aquarium found
+/// no vector that fits, and were moved by the best of the bad ones.
+fn trust() -> f32 {
+    static T: OnceLock<f32> = OnceLock::new();
+    *T.get_or_init(|| {
+        std::env::var("VICTORY_INTERP_TRUST").ok().and_then(|v| v.trim().parse::<f32>().ok()).unwrap_or(0.08).clamp(0.0, 1.0)
     })
 }
 
@@ -513,7 +538,7 @@ impl Interp {
                 }
                 list.SetComputeRootDescriptorTable(3, gpu(ui_slot));
                 list.SetComputeRootDescriptorTable(4, gpu(u));
-                let words = [k.to_bits(), radius() as u32, has_ui, 0];
+                let words = [k.to_bits(), radius() as u32, has_ui, trust().to_bits()];
                 list.SetComputeRoot32BitConstants(5, 4, words.as_ptr().cast(), 0);
                 list.Dispatch(groups.0.div_ceil(8).max(1), groups.1.div_ceil(8).max(1), 1);
             };
