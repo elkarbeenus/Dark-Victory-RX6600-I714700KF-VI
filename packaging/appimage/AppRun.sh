@@ -972,12 +972,6 @@ dark_profile() {
 	# world's first 40 seconds (the cutscene before the boat mission:
 	# untextured, flat people where the scenes cut).
 	series_s+=(VICTORY_CARD_ROOM_FOR_TARGETS_MB=1792)
-	# Dark VIctory's tested Series S open-world profile of 28 November
-	# (scripts/play.ps1): first uploads of textures picked by index on a copy
-	# queue of their own as soon as they are made, not in the frame that
-	# needs them (slots showed black or grey for that frame and the next),
-	# and a texture the title changes again sent up by the parts it changed.
-	series_s+=(VICTORY_UPLOAD_AHEAD=1 VICTORY_PARTIAL_TEXTURE_UPLOADS=1)
 	local -a series_x=(VICTORY_WINDOW_MAX=1600x900)
 	# A window by default (screenshots, other programs beside it); the
 	# picture stays 1920x1080 and is scaled into it. play.ps1's borderless
@@ -1073,9 +1067,8 @@ run_title() {
 		log "diagnostics build: the card's time per kind of pass once a second (VICTORY_PASS_TIMING=1); slower than the release build"
 		# This build's open questions, measured in the same run: every 30 s the
 		# next combination of the switches named, each phase's frame times in
-		# the log ("A/B phase"); VICTORY_AB=0 measures without. (test.14 and
-		# test.15 measured VICTORY_REST_CALM and VICTORY_REST_HOT: both on.)
-		local ab="${VICTORY_AB:-30,VICTORY_UPLOAD_AHEAD}"
+		# the log ("A/B phase"); VICTORY_AB=0 measures without.
+		local ab="${VICTORY_AB:-30,VICTORY_REST_CALM,VICTORY_REST_HOT}"
 		if [[ "$ab" != 0 ]]; then
 			export VICTORY_AB="$ab"
 			log "measuring run with A/B phases: VICTORY_AB=$VICTORY_AB"

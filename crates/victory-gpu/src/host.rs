@@ -74,16 +74,17 @@ unsafe impl Sync for Host {}
 /// runs a submission: freeing there is a GPU page fault on the freed
 /// texture (a device hang).
 static RETIRED: Mutex<std::collections::VecDeque<(u64, Retired)>> = Mutex::new(std::collections::VecDeque::new());
-static RETIRED_DESCRIPTORS: OnceLock<Mutex<retired::DescriptorRetirements<ID3D12Resource>>> = OnceLock::new();
-#[cfg(feature = "diagnostics")]
-static RETIRED_DESCRIPTOR_DUPLICATES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-
 /// Submissions started and finished (waited for).
 static STARTED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 static FINISHED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 /// A retired object, dropped on whatever thread finishes the submission.
-struct Retired(#[allow(dead_code)] Box<dyn std::any::Any>);
+#[allow(dead_code)]
+enum Retired {
+    Any(Box<dyn std::any::Any>),
+    /// What a descriptor slot showed: 20,000 a frame, without a box each.
+    Resource(ID3D12Resource),
+}
 // SAFETY: what is retired is D3D12 objects (free-threaded) and the
 // reference-counted wrappers holding them, dropped once.
 unsafe impl Send for Retired {}
@@ -168,54 +169,40 @@ pub(crate) fn long_ago(moment: u64, ms: u64, frames: u64) -> bool {
 
 /// Host memory headroom in bytes, limited by either physical RAM or commit.
 pub(crate) fn ram_headroom() -> Option<u64> {
-    system_memory_available().map(|[physical, commit]| physical.min(commit))
-}
-
-/// Available physical bytes and commit headroom are distinct constraints.
-pub(crate) fn system_memory_available() -> Option<[u64; 2]> {
     use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
     // SAFETY: plain data the call fills in.
     let mut m: MEMORYSTATUSEX = unsafe { std::mem::zeroed() };
     m.dwLength = std::mem::size_of::<MEMORYSTATUSEX>() as u32;
     // SAFETY: a sized structure.
     let ok = unsafe { GlobalMemoryStatusEx(&mut m) } != 0;
-    ok.then_some([m.ullAvailPhys, m.ullAvailPageFile])
+    ok.then_some(m.ullAvailPhys.min(m.ullAvailPageFile))
 }
 
-/// Idle time, reclaim target, and whether recurrent textures get a grace
-/// period. Admission reserves headroom for upcoming work. Only actual
-/// pressure can shorten idle times to the emergency threshold.
-pub(crate) fn vram_keep(
-    budget: u64,
-    occupied: u64,
-    reserved: u64,
-    admission_percent: u64,
-    pending: u64,
-    pressured: bool,
-) -> (u64, u64, bool) {
+/// How long host copies of textures the title fills must have been idle to
+/// be let go, in milliseconds, and how many bytes of them go at most (the
+/// longest idle first): none but those of ten minutes while what is in use
+/// of the card (`used`: without what our own blocks have free, with what is
+/// kept free for others) is under 88 % of its budget, else enough to come
+/// down to 85 %. `VICTORY_TEXTURE_KEEP=0`: [`vram_idle_ms`]' older rule,
+/// all that are idle; `=1`: that rule with its two longer times.
+///
+/// (By those times everything idle for 2.5 s went from 75 % of the budget
+/// on: 61,000 of them in the first 300 s of session play-1125-0203, at 78 to
+/// 80 %, of which 13,000 were made and uploaded again.)
+pub(crate) fn vram_keep(budget: u64, used: u64) -> (u64, u64) {
     const KEPT_MS: u64 = 600_000;
-    const COLD_MS: u64 = 15_000;
-    const URGENT_MS: u64 = 1_500;
+    const IDLE_MS: u64 = 5_000;
+    const SHORT_MS: u64 = 1_500;
     if budget == 0 {
-        return (COLD_MS, u64::MAX, !pressured);
+        return (IDLE_MS, u64::MAX);
     }
     let share = |percent: u64| budget / 100 * percent;
-    let demand = occupied.saturating_add(reserved);
-    let urgent = pressured || occupied >= share(95);
-    let trigger = share(if urgent { admission_percent.min(90) } else { admission_percent });
-    if demand < trigger {
-        return (KEPT_MS, u64::MAX, !urgent);
-    }
-    let target = if urgent {
-        share((admission_percent - 2).min(85))
+    if used < share(88) {
+        (KEPT_MS, u64::MAX)
+    } else if used < share(95) {
+        (IDLE_MS, used - share(85))
     } else {
-        share(admission_percent - 2)
-    };
-    let deficit = demand.saturating_sub(target).saturating_sub(pending);
-    if urgent {
-        (URGENT_MS, deficit, false)
-    } else {
-        (COLD_MS, deficit.min(share(2)), true)
+        (SHORT_MS, used - share(85))
     }
 }
 
@@ -489,10 +476,9 @@ fn sweep() {
     }
     #[cfg(feature = "diagnostics")]
     crate::book::check();
-    let budget = crate::memory_budget::current();
-    let headroom = budget.system_headroom();
-    let video_memory = budget.video;
-    crate::pool::room(budget, now);
+    let headroom = ram_headroom();
+    let video_memory = host().and_then(|h| h.video_memory());
+    crate::pool::room(video_memory, headroom, now);
     gpu_upload::trim(video_memory, headroom);
     crate::shadow::trim_snapshots(headroom);
     send::trim_spare(headroom);
@@ -500,7 +486,7 @@ fn sweep() {
     crate::shadow::let_go_idle(headroom);
     crate::texture::trim_read_scratch(headroom);
     crate::texture::let_go_idle(headroom);
-    crate::resource::let_go_idle(budget);
+    crate::resource::let_go_idle();
 }
 
 /// The number of the newest submission begun, and of the newest of which all
@@ -524,7 +510,7 @@ pub(crate) fn retire<T: 'static>(object: T) {
     RETIRED
         .lock()
         .unwrap_or_else(|e| e.into_inner())
-        .push_back((started, Retired(Box::new(object))));
+        .push_back((started, Retired::Any(Box::new(object))));
 }
 
 /// [`retire`] for a resource.
@@ -537,15 +523,7 @@ pub(crate) fn retire_resource(object: ID3D12Resource) {
         return;
     }
     RETIREMENTS[1].fetch_add(1, Ordering::Relaxed);
-    let identity = object.as_raw() as usize;
-    let duplicate = RETIRED_DESCRIPTORS.get_or_init(|| Mutex::new(retired::DescriptorRetirements::new()))
-        .lock().unwrap_or_else(|e| e.into_inner())
-        .keep(identity, started, object);
-    #[cfg(feature = "diagnostics")]
-    if duplicate.is_some() {
-        RETIRED_DESCRIPTOR_DUPLICATES.fetch_add(1, Ordering::Relaxed);
-    }
-    drop(duplicate);
+    RETIRED.lock().unwrap_or_else(|e| e.into_inner()).push_back((started, Retired::Resource(object)));
 }
 
 /// How many submissions later than it could (the last one that may use it
@@ -567,39 +545,17 @@ fn bury(finished: u64) {
     let done: Vec<(u64, Retired)> = {
         let mut retired = RETIRED.lock().unwrap_or_else(|e| e.into_inner());
         let n = retired.iter().take_while(|(at, _)| *at <= finished).count();
+        if n == 0 {
+            return;
+        }
         retired.drain(..n).collect()
     };
     drop(done);
-    if let Some(retired) = RETIRED_DESCRIPTORS.get() {
-        let done = retired.lock().unwrap_or_else(|e| e.into_inner()).release_through(finished);
-        drop(done);
-    }
 }
+
 /// Objects [`retire`] dropped at once (no submission was running) and
 /// kept until a running submission finished, since the start.
 static RETIREMENTS: [std::sync::atomic::AtomicU64; 2] = [const { std::sync::atomic::AtomicU64::new(0) }; 2];
-
-/// Pipeline ownership counts, not extra memory charges.
-#[cfg(feature = "diagnostics")]
-pub(crate) fn memory_owners() -> (u64, u64, usize, usize, u64, usize, u64) {
-    let (started, finished) = submissions();
-    let (other, other_age) = {
-        let queue = RETIRED.lock().unwrap_or_else(|e| e.into_inner());
-        let age = queue.iter().map(|(at, _)| started.saturating_sub(*at)).max().unwrap_or(0);
-        (queue.len(), age)
-    };
-    let (descriptors, descriptor_age) = RETIRED_DESCRIPTORS.get().map_or((0, 0), |queue| {
-        queue.lock().unwrap_or_else(|e| e.into_inner()).usage(started)
-    });
-    let flights = line().line.len();
-    let duplicates = RETIRED_DESCRIPTOR_DUPLICATES.load(Ordering::Relaxed);
-    (started, finished, flights, other + descriptors, other_age.max(descriptor_age), descriptors, duplicates)
-}
-
-#[cfg(feature = "diagnostics")]
-pub(crate) fn local_upload_bytes() -> u64 {
-    gpu_upload::allocated_bytes()
-}
 
 /// What the layer did to the host's objects lately, newest last (sweeps
 /// that let host copies go, pipeline library calls, saves and trims): said
@@ -2860,8 +2816,6 @@ struct Deferred {
     filled: std::collections::HashMap<(usize, usize), u64, std::hash::BuildHasherDefault<AddressHash>>,
     /// Textures whose contents the list brings up to date.
     textures: std::collections::HashSet<usize>,
-    texture_uploads: Vec<crate::texture::incremental::Pending>,
-    texture_upload_pieces: Vec<crate::pool::StagingPiece>,
     /// Bottom-of-pipe writes, done once the list has run: address, what,
     /// bytes.
     writes: Vec<(usize, crate::queue::Written, usize)>,
@@ -2894,8 +2848,6 @@ impl Deferred {
         self.framegen = None;
         self.copies.clear();
         self.recorded_buffers = None;
-        self.texture_uploads.clear();
-        self.texture_upload_pieces.clear();
         self.uploads.clear();
         self.upload_bytes = 0;
         self.kept.clear();
@@ -3475,65 +3427,6 @@ fn flying() -> bool {
 /// CPU (the title's buffer copies, fills of upload memory, textures) and
 /// runs steps of ours that may read or write it anywhere; what the
 /// flights' shaders write is not there yet.
-/// Immutable CPU consumers, compiled once if the relay will have to wait.
-#[derive(Default)]
-struct PublicationReads {
-    direct: Vec<(usize, usize)>,
-    fills: Vec<(usize, usize)>,
-    dynamic: bool,
-}
-
-impl PublicationReads {
-    fn new(runs: &[&HostList]) -> Self {
-        let mut reads = Self::default();
-        for list in runs {
-            for step in &list.deferred().copies {
-                match step {
-                    &Step::Copy(dst, src, len) => {
-                        reads.direct.push((dst, dst + len));
-                        reads.fills.push((src, len));
-                    }
-                    &Step::Fill(_, src, len, ..) => reads.fills.push((src, len)),
-                    Step::Texture(staging) => {
-                        let (at, len) = staging.memory();
-                        reads.direct.push((at, at + len));
-                    }
-                    &Step::Host(_, (at, end)) => reads.direct.push((at, end)),
-                    Step::Run(_) | Step::Placed(_) => reads.dynamic = true,
-                    Step::Refresh(..) | Step::GpuWrite(..) => {}
-                }
-            }
-        }
-        let ranges = std::mem::take(&mut reads.direct);
-        join_ranges(&mut reads.direct, ranges);
-        reads.fills.sort_unstable();
-        reads.fills.dedup();
-        reads
-    }
-
-    fn overlaps(&self, written: &[(usize, usize)]) -> bool {
-        self.direct.iter().any(|&(at, end)| touches(written, at, end))
-            || self.fills.iter().any(|&(at, len)| read_blocked(written, at, len))
-    }
-
-    fn is_blocked(&self, written: &[(usize, usize)], runs: &[&HostList]) -> bool {
-        if self.dynamic {
-            blocked_by(written, runs, false).is_some()
-        } else {
-            self.overlaps(written)
-        }
-    }
-}
-
-#[cfg(test)]
-#[test]
-fn publication_wait_checks_only_intersecting_producers() {
-    let reads = PublicationReads { direct: vec![(0x1000, 0x2000), (0x4000, 0x5000)], ..PublicationReads::default() };
-    assert!(reads.overlaps(&[(0x1500, 0x1800)]));
-    assert!(reads.overlaps(&[(0x4800, 0x6000)]));
-    assert!(!reads.overlaps(&[(0x2000, 0x4000), (0x5000, 0x6000)]));
-}
-
 fn late_blocked(runs: &[&HostList]) -> Option<usize> {
     let (written, copies) = {
         let line = line();
@@ -3771,13 +3664,6 @@ fn blocked_by(written: &[(usize, usize)], runs: &[&HostList], count: bool) -> Op
                         return Some(WHY_READ);
                     }
                 },
-                &Step::Host(_, (at, end)) if touches(written, at, end) => {
-                    #[cfg(feature = "diagnostics")]
-                    if count {
-                        blame("a host preparation read", written, at, end - at);
-                    }
-                    return Some(WHY_READ);
-                }
                 Step::Refresh(..) | Step::GpuWrite(..) | Step::Host(..) => {}
             }
         }
@@ -4621,7 +4507,6 @@ mod place;
 pub(crate) mod publication;
 pub(crate) mod coherence;
 mod gpu_upload;
-mod retired;
 mod send;
 pub(crate) use send::{goes_as_words, words_under};
 #[cfg(feature = "diagnostics")]
@@ -5712,16 +5597,15 @@ impl Host {
         f.fetch_peak = f.fetch_peak.max(total);
         let keep = f.buffer.as_ref().map_or(0, |b| b.2);
         let mut size = keep;
-        let budget = crate::memory_budget::current();
         if total > keep {
-            size = if budget.staging_can_grow() { total.next_multiple_of(FETCH_STEP) } else { total };
+            size = total.next_multiple_of(FETCH_STEP);
         } else if f.last_buffer_check.elapsed() >= std::time::Duration::from_secs(4) {
             // A quiet window alone is normal. Reclaim only a material saving
             // under pressure to avoid reallocating during brief scene changes.
             let recent = f.fetch_peak.next_multiple_of(FETCH_STEP);
             if recent <= keep / 2
                 && keep - recent >= 2 * FETCH_STEP
-                && !budget.staging_can_grow()
+                && ram_headroom().is_some_and(|bytes| bytes < 1 << 30)
             {
                 size = recent;
             }
@@ -6007,14 +5891,10 @@ impl Host {
             *lists = 0;
             let mut ranges = Vec::new();
             for item in items.iter() {
-                match item {
-                    Late::Run(flight) => {
-                        *lists += flight.order.len().max(1);
-                        ranges.extend(flight.back.iter().flat_map(|(_, r)| r.iter().copied()));
-                        ranges.extend(flight.texture_back_ranges.iter().copied());
-                    }
-                    &Late::Write(at, _, len) => ranges.push((at, at.saturating_add(len))),
-                    Late::Signal(_) => {}
+                if let Late::Run(flight) = item {
+                    *lists += flight.order.len().max(1);
+                    ranges.extend(flight.back.iter().flat_map(|(_, r)| r.iter().copied()));
+                    ranges.extend(flight.texture_back_ranges.iter().copied());
                 }
             }
             join_ranges(written, ranges);
@@ -6241,8 +6121,7 @@ impl Host {
                 sent.back
                     .iter()
                     .flat_map(|(_, ranges)| ranges.iter().copied())
-                    .chain(sent.texture_back_ranges.iter().copied())
-                    .chain(sent.writes.iter().map(|&(at, _, len)| (at, at.saturating_add(len)))),
+                    .chain(sent.texture_back_ranges.iter().copied()),
             );
             *flying += order.len();
             *target = *submitted;
@@ -6300,8 +6179,7 @@ impl Host {
                 sent.back
                     .iter()
                     .flat_map(|(_, ranges)| ranges.iter().copied())
-                    .chain(sent.texture_back_ranges.iter().copied())
-                    .chain(sent.writes.iter().map(|&(at, _, len)| (at, at.saturating_add(len)))),
+                    .chain(sent.texture_back_ranges.iter().copied()),
             );
             *flying += 1;
             *target = *submitted;
@@ -6507,7 +6385,7 @@ impl Host {
         mut stale: Vec<StaleSpan<'a>>,
         ranges: &[(usize, usize)],
     ) {
-        if relay_exact() && (card_steps::stage() > 0 || recorded_buffers()) {
+        if relay_exact() && card_steps::stage() > 0 {
             for _ in 0..3 {
                 #[cfg(feature = "diagnostics")]
                 blame_stale(&stale);
@@ -6571,9 +6449,8 @@ impl Host {
             if relay_exact() && why == WHY_READ {
                 // Only until the flights that may write what is read have
                 // landed: their copy-back's end, not the card's other work.
-                let reads = PublicationReads::new(runs);
                 relay_wait(why, |line| {
-                    !reads.is_blocked(&line.written, runs) && !card_steps::copied_read(&card_steps::copies(line), runs)
+                    blocked_by(&line.written, runs, false).is_none() && !card_steps::copied_read(&card_steps::copies(line), runs)
                 });
             } else {
                 self.settle(&mut submitted, why);
@@ -6700,13 +6577,7 @@ impl Host {
             }
             list.run_deferred(&mut batch, &air, |i| own.as_ref().is_some_and(|own| own.takes(list, i)));
             firsts.push(lists.len());
-            let pending = list.deferred().texture_uploads.clone();
-            let mut updates = Vec::new();
-            if !pending.is_empty() {
-                batch.refresh_textures();
-                updates.extend(pending.iter().filter_map(|upload| upload.prepare(self, list)));
-            }
-            if let Some(prelude) = list.prelude(self, &mut preludes, &updates) {
+            if let Some(prelude) = list.prelude(self, &mut preludes) {
                 lists.push(Some(prelude));
             }
             lists.push(list.list.cast().ok());
@@ -6820,10 +6691,6 @@ impl Host {
                 let deferred = list.deferred();
                 texture_back_ranges.extend(deferred.texture_backs.iter().map(crate::texback::Back::range));
                 has_raw_readback |= !deferred.backs.is_empty();
-                texture_back_ranges.extend(deferred.backs.iter().filter_map(|(_, at, [row, rows, pitch])| {
-                    let end = at + rows.checked_sub(1)? * pitch + row;
-                    Some((*at, end))
-                }));
             }
             let writes = runs.iter().flat_map(|l| l.deferred().writes.clone()).collect();
             let publishes_to_title = has_raw_readback || !back.is_empty() || !texture_back_ranges.is_empty()
@@ -7687,7 +7554,6 @@ impl HostList {
         &self,
         host: &Host,
         preludes: &mut Option<StatePreludes>,
-        updates: &[crate::texture::incremental::Update],
     ) -> Option<ID3D12CommandList> {
         const COPY_DEST: u32 = 0x400;
         const COPY_SOURCE: u32 = 0x800;
@@ -7743,26 +7609,13 @@ impl HostList {
                 }
             }
         }
-        for update in updates {
-            let copy = &update.copy;
-            let key = std::sync::Arc::as_ptr(copy) as usize;
-            if copying.insert(key, COPY_DEST).is_none() {
-                let real = copy.state.load(Ordering::Relaxed);
-                if real != COPY_DEST {
-                    to_copy.push(transition(&copy.texture, host_state(real), host_state(COPY_DEST)));
-                    if !states.contains_key(&key) {
-                        barriers.push(transition(&copy.texture, host_state(COPY_DEST), host_state(real)));
-                    }
-                }
-            }
-        }
         barriers.extend(states.iter().filter_map(|(key, (first, last, copy))| {
             let real = copy.state.swap(*last, Ordering::Relaxed);
             let real = copying.get(key).copied().unwrap_or(real);
             (real != *first)
                 .then(|| transition(&copy.texture, host_state(real), host_state(*first)))
         }));
-        if barriers.is_empty() && syncs.is_empty() && updates.is_empty() {
+        if barriers.is_empty() && syncs.is_empty() {
             return None;
         }
         let batch = preludes.get_or_insert_with(|| {
@@ -7778,9 +7631,6 @@ impl HostList {
             }
             for (depth, twin, colour) in &syncs {
                 record_twin_copy(list, &depth.texture, twin, *colour);
-            }
-            for update in updates {
-                update.record(list);
             }
             if !barriers.is_empty() {
                 list.ResourceBarrier(&barriers);
@@ -8048,17 +7898,6 @@ impl HostList {
     /// Stores `what` (`bytes` of it) at `dst` once the list has run.
     pub(crate) fn defer_write(&self, dst: *mut u8, what: crate::queue::Written, bytes: usize) {
         self.deferred().writes.push((dst as usize, what, bytes));
-    }
-
-    /// Immutable texture-copy source, kept alive until the list is reset.
-    pub(crate) fn texture_upload(&self, host: &Host, bytes: u64) -> Option<(ID3D12Resource, u64, *mut u8)> {
-        if let Ok(Some((piece, buffer, at, data))) = crate::pool::staging(host, bytes, true) {
-            self.deferred().texture_upload_pieces.push(piece);
-            return Some((buffer, at, data));
-        }
-        let (buffer, data) = host.upload_buffer(bytes)?;
-        self.deferred().hold_upload(buffer.clone(), bytes);
-        Some((buffer, 0, data))
     }
 
     /// A mapped upload buffer of `size` bytes, alive until the list is
@@ -8412,10 +8251,6 @@ impl HostList {
     /// submitted, keeping it alive until the list is reset.
     pub(crate) fn defer_texture(&self, staging: std::sync::Arc<crate::texture::Staging>) {
         self.deferred().copies.push(Step::Texture(staging));
-    }
-
-    pub(crate) fn defer_texture_upload(&self, upload: crate::texture::incremental::Pending) {
-        self.deferred().texture_uploads.push(upload);
     }
 
     /// Runs the list's submission-time steps; refreshes go into `batch`
@@ -10065,6 +9900,7 @@ struct Meter {
     frames: u32,
     #[cfg(feature = "diagnostics")]
     copy_stats_frames: u64,
+    #[cfg(feature = "diagnostics")]
     last_present: Option<std::time::Instant>,
     #[cfg(feature = "diagnostics")]
     intervals: Vec<std::time::Duration>,
@@ -10082,6 +9918,7 @@ impl Meter {
             frames: 0,
             #[cfg(feature = "diagnostics")]
             copy_stats_frames: 0,
+            #[cfg(feature = "diagnostics")]
             last_present: None,
             #[cfg(feature = "diagnostics")]
             intervals: Vec::new(),
@@ -10104,15 +9941,14 @@ impl Meter {
         #[cfg(feature = "diagnostics")]
         crate::copystat::presented();
         self.frames += 1;
-        let now = std::time::Instant::now();
-        if let Some(last) = self.last_present.replace(now) {
-            let interval = now.duration_since(last);
-            crate::memory_budget::observe_native_frame(interval.as_micros() as u64);
-            #[cfg(feature = "diagnostics")]
-            self.intervals.push(interval);
-        }
         #[cfg(feature = "diagnostics")]
-        { self.copy_stats_frames += 1; }
+        {
+            let now = std::time::Instant::now();
+            if let Some(last) = self.last_present.replace(now) {
+                self.intervals.push(now.duration_since(last));
+            }
+            self.copy_stats_frames += 1;
+        }
         let elapsed = self.since.elapsed();
         if elapsed < std::time::Duration::from_secs(1) {
             return;
@@ -12304,14 +12140,12 @@ mod batch {   // Batch::texture_due lives here; `mod tests` is already taken at 
     fn textures_are_kept_while_the_card_has_room() {
         use super::vram_keep;
         let gib = 1 << 30;
-        assert_eq!(vram_keep(100 * gib, 87 * gib, 0, 90, 0, false), (600_000, u64::MAX, true));
-        // Reservations can demand room but don't make a soft sweep urgent.
-        assert_eq!(vram_keep(100 * gib, 88 * gib, 10 * gib, 90, 0, false), (15_000, 2 * gib, true));
-        // Already scheduled releases cover this request.
-        assert_eq!(vram_keep(100 * gib, 91 * gib, 0, 90, 3 * gib, false), (15_000, 0, true));
-        assert_eq!(vram_keep(100 * gib, 95 * gib, 0, 90, 2 * gib, false), (1_500, 8 * gib, false));
-        assert_eq!(vram_keep(100 * gib, 86 * gib, 5 * gib, 90, 0, true), (1_500, 6 * gib, false));
-        assert_eq!(vram_keep(0, 7, 0, 90, 0, false), (15_000, u64::MAX, true));
+        assert_eq!(vram_keep(100 * gib, 87 * gib).0, 600_000);
+        // Past it: the longest idle ones, enough to come down to 85 %.
+        let (ms, bytes) = vram_keep(100 * gib, 90 * gib);
+        assert_eq!((ms, bytes), (5_000, 5 * gib));
+        assert_eq!(vram_keep(100 * gib, 120 * gib), (1_500, 35 * gib));
+        assert_eq!(vram_keep(0, 7).0, 5_000);
     }
 
     #[test]

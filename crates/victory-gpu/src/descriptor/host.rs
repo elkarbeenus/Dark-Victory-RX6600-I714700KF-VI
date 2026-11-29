@@ -211,8 +211,6 @@ pub(crate) struct HostHeap {
     /// table; one a shader picks by a computed index is brought up to date
     /// from here ([`HostHeap::texture_slots_due`]).
     textures: Mutex<TextureQueue>,
-    mapping_cursor: std::sync::atomic::AtomicU64,
-    write_cursor: std::sync::atomic::AtomicU64,
     /// Per title slot, the frame (plus one; 0: never) in which a draw last
     /// read it through a table, or made a table it lies in (with
     /// [`TABLED_READ`] set if the draw read it). The draw that
@@ -736,58 +734,7 @@ impl Spans {
 /// has them mapped; `crate::watch::title_memory_written`), since a texture
 /// pass last took the ranges ([`page_written`]). Kept apart from
 /// [`REMAPPED`] so that what such writes do is counted by itself.
-type RangeBatch = std::sync::Arc<[(u64, u64)]>;
-
-struct TextureEvents {
-    pending: Vec<(u64, u64)>,
-    generation: u64,
-    history: std::collections::VecDeque<RangeBatch>,
-}
-
-impl TextureEvents {
-    const HISTORY: usize = 8;
-
-    const fn new() -> Self {
-        Self { pending: Vec::new(), generation: 0, history: std::collections::VecDeque::new() }
-    }
-
-    fn has_news(&self, cursor: &std::sync::atomic::AtomicU64) -> bool {
-        !self.pending.is_empty() || self.generation != cursor.load(std::sync::atomic::Ordering::Relaxed)
-    }
-
-    fn read(&mut self, cursor: &std::sync::atomic::AtomicU64) -> Vec<RangeBatch> {
-        use std::sync::atomic::Ordering::Relaxed;
-        if !self.pending.is_empty() {
-            let mut ranges = std::mem::take(&mut self.pending);
-            join(&mut ranges);
-            self.history.push_back(ranges.into());
-            if self.history.len() > Self::HISTORY {
-                self.history.pop_front();
-            }
-            self.generation += 1;
-        }
-        let previous = cursor.swap(self.generation, Relaxed);
-        let back = self.generation.saturating_sub(previous);
-        if back > self.history.len() as u64 {
-            // A heap that missed history rechecks its placed resources. A
-            // missing notification is worse than a bounded extra pass.
-            return vec![std::sync::Arc::new([(0, u64::MAX)])];
-        }
-        self.history.iter().skip(self.history.len() - back as usize).cloned().collect()
-    }
-}
-
-fn compact_events(ranges: &mut Vec<(u64, u64)>, limit: usize) {
-    join(ranges);
-    if ranges.len() >= limit {
-        for i in 0..limit / 2 {
-            ranges[i] = (ranges[2 * i].0, ranges[2 * i + 1].1);
-        }
-        ranges.truncate(limit / 2);
-    }
-}
-
-static PAGE_WRITTEN: Mutex<TextureEvents> = Mutex::new(TextureEvents::new());
+static PAGE_WRITTEN: Mutex<Vec<(u64, u64)>> = Mutex::new(Vec::new());
 
 /// Since the start: such ranges kept for a pass; ranges dropped because no
 /// pass took them; slots of placed textures that held bytes of them when a
@@ -816,8 +763,7 @@ pub(crate) fn page_written(at: usize, len: usize) {
     if end <= SPANNED[0].load(Relaxed) || start >= SPANNED[1].load(Relaxed) {
         return;
     }
-    let mut events = PAGE_WRITTEN.lock().unwrap_or_else(|e| e.into_inner());
-    let ranges = &mut events.pending;
+    let mut ranges = PAGE_WRITTEN.lock().unwrap_or_else(|e| e.into_inner());
     PAGE_WRITES[0].fetch_add(1, Relaxed);
     if let Some(last) = ranges.last_mut()
         && last.1 == start
@@ -826,14 +772,15 @@ pub(crate) fn page_written(at: usize, len: usize) {
         return;
     }
     if ranges.len() >= MOST {
-        compact_events(ranges, MOST);
+        PAGE_WRITES[1].fetch_add(ranges.len() as u64, Relaxed);
+        ranges.clear();
     }
     ranges.push((start, end));
 }
 
 /// Title memory the runtime mapped, unmapped or is about to write since a
 /// texture pass last took the ranges ([`remapped`]).
-static REMAPPED: Mutex<TextureEvents> = Mutex::new(TextureEvents::new());
+static REMAPPED: Mutex<Vec<(u64, u64)>> = Mutex::new(Vec::new());
 
 /// The lowest start and the highest end of any span of [`Spans`] so far
 /// (the start is `u64::MAX` until there is one): what the runtime does to
@@ -885,8 +832,7 @@ pub(crate) fn remapped_ranges(ranges: impl Iterator<Item = (usize, usize)>) {
         (a < b && b > SPANNED[0].load(Relaxed) && a < SPANNED[1].load(Relaxed)).then_some((a, b))
     });
     let Some(first) = relevant.next() else { return };
-    let mut events = REMAPPED.lock().unwrap_or_else(|e| e.into_inner());
-    let pending = &mut events.pending;
+    let mut pending = REMAPPED.lock().unwrap_or_else(|e| e.into_inner());
     let mut count = 0;
     for (a, b) in std::iter::once(first).chain(relevant) {
         count += 1;
@@ -897,7 +843,15 @@ pub(crate) fn remapped_ranges(ranges: impl Iterator<Item = (usize, usize)>) {
             continue;
         }
         if pending.len() >= MOST {
-            compact_events(pending, MOST);
+            join(&mut pending);
+            if pending.len() >= MOST {
+                // Over-notify the gap rather than lose a texture's only
+                // notification. The next pass still checks actual coverage.
+                for i in 0..MOST / 2 {
+                    pending[i] = (pending[2 * i].0, pending[2 * i + 1].1);
+                }
+                pending.truncate(MOST / 2);
+            }
         }
         pending.push((a, b));
     }
@@ -1725,8 +1679,6 @@ impl HostHeap {
             changed: Slots::new(count as usize),
             buffer_ranges: Mutex::default(),
             textures: Mutex::default(),
-            mapping_cursor: std::sync::atomic::AtomicU64::new(0),
-            write_cursor: std::sync::atomic::AtomicU64::new(0),
             tabled: (0..if sampler { 0 } else { count })
                 .map(|_| std::sync::atomic::AtomicU32::new(0))
                 .collect(),
@@ -1918,9 +1870,8 @@ impl HostHeap {
     /// whether memory was noted since a pass last took the notes.
     pub(crate) fn texture_news(&self) -> (u64, bool) {
         let writes = self.textures.lock().unwrap_or_else(|e| e.into_inner()).writes;
-        let pending = REMAPPED.lock().unwrap_or_else(|e| e.into_inner()).has_news(&self.mapping_cursor);
-        let pending = pending || PAGE_WRITTEN.lock().unwrap_or_else(|e| e.into_inner()).has_news(&self.write_cursor);
-        (writes, pending)
+        let noted = |ranges: &Mutex<Vec<(u64, u64)>>| !ranges.lock().unwrap_or_else(|e| e.into_inner()).is_empty();
+        (writes, noted(&REMAPPED) || noted(&PAGE_WRITTEN))
     }
 
     /// Every title slot of the queue that is due at `frame`, and whether
@@ -2007,18 +1958,19 @@ impl HostHeap {
     /// texture streamed into the place of another of the same description
     /// is uploaded although no descriptor says so. Slots tables read are
     /// left to their draws. Returns how many slots it made due.
-    /// Ranges are shared by heaps; each heap observes its own generation.
+    /// shortcut: the ranges are kept in one place for all heaps; the heap
+    /// whose pass runs first takes them (a title has one view heap).
     pub(crate) fn texture_slots_remapped(&self, frame: u64) -> usize {
         use std::sync::atomic::Ordering::Relaxed;
         self.texture_slots_page_written(frame);
-        let batches = REMAPPED.lock().unwrap_or_else(|e| e.into_inner()).read(&self.mapping_cursor);
-        if batches.is_empty() {
+        let mut ranges = std::mem::take(&mut *REMAPPED.lock().unwrap_or_else(|e| e.into_inner()));
+        if ranges.is_empty() {
             return 0;
         }
+        join(&mut ranges);
         let mut slots: Vec<u32> = {
             let placed = self.placed.lock().unwrap_or_else(|e| e.into_inner());
-            batches.iter().flat_map(|batch| batch.iter())
-                .flat_map(|&(start, end)| placed.overlapping_slots(start, end)).collect()
+            ranges.iter().flat_map(|&(start, end)| placed.overlapping_slots(start, end)).collect()
         };
         slots.sort_unstable();
         slots.dedup();
@@ -2068,14 +2020,12 @@ impl HostHeap {
     /// are left to their draws. Counted either way; returns how many slots
     /// it made due.
     fn texture_slots_page_written(&self, frame: u64) -> usize {
-        let batches = PAGE_WRITTEN.lock().unwrap_or_else(|e| e.into_inner()).read(&self.write_cursor);
-        if let [batch] = batches.as_slice() {
-            return self.slots_written_under(batch, frame, crate::watch::page_writes() & 2 != 0)[2];
-        }
-        if batches.is_empty() {
+        let mut ranges = std::mem::take(&mut *PAGE_WRITTEN.lock().unwrap_or_else(|e| e.into_inner()));
+        if ranges.is_empty() {
             return 0;
         }
-        let mut ranges: Vec<_> = batches.iter().flat_map(|batch| batch.iter().copied()).collect();
+        // A completion burst may write adjacent parts of the same texture.
+        // Look their slots up once before invalidating them.
         join(&mut ranges);
         self.slots_written_under(&ranges, frame, crate::watch::page_writes() & 2 != 0)[2]
     }
@@ -6299,28 +6249,4 @@ pub(crate) fn note_listed(recording: u64, words: [u32; 3], listed: Listed) {
 /// for every table).
 pub(crate) fn list_views() -> bool {
     crate::toggled!("VICTORY_LIST_VIEWS")
-}
-
-
-#[cfg(test)]
-mod event_tests {
-    use super::*;
-
-    #[test]
-    fn two_heaps_observe_the_same_mapping_event_and_slow_heaps_recheck() {
-        let mut events = TextureEvents::new();
-        let first = std::sync::atomic::AtomicU64::new(0);
-        let second = std::sync::atomic::AtomicU64::new(0);
-        events.pending.extend([(15, 20), (10, 15)]);
-        assert_eq!(&*events.read(&first)[0], &[(10, 20)]);
-        assert!(events.has_news(&second));
-        assert_eq!(&*events.read(&second)[0], &[(10, 20)]);
-        assert!(events.read(&second).is_empty());
-        for _ in 0..TextureEvents::HISTORY + 1 {
-            events.pending.push((30, 40));
-            assert_eq!(&*events.read(&first)[0], &[(30, 40)]);
-        }
-        assert_eq!(&*events.read(&second)[0], &[(0, u64::MAX)]);
-        assert!(events.read(&second).is_empty());
-    }
 }

@@ -51,9 +51,6 @@ pub(crate) struct Job {
     staging: Arc<Staging>,
     copy: Arc<HostTexture>,
     asked: std::time::Instant,
-    charge: u64,
-    observed: u64,
-    completed: AtomicU8,
     /// What to do when it has run; `None`: it has.
     then: Mutex<Option<Vec<Box<dyn FnOnce() + Send>>>>,
 }
@@ -64,11 +61,10 @@ impl Job {
         let mut then = self.then.lock().unwrap_or_else(|e| e.into_inner());
         match then.as_mut() {
             Some(then) => then.push(Box::new(f)),
-            None if self.completed.load(Relaxed) == DONE => {
+            None => {
                 drop(then);
                 f();
             }
-            None => {}
         }
     }
 }
@@ -86,16 +82,6 @@ static QUEUE: (Mutex<VecDeque<Arc<Job>>>, Condvar) = (Mutex::new(VecDeque::new()
 static ON_THEIR_WAY: Mutex<Vec<(u64, Arc<Job>)>> = Mutex::new(Vec::new());
 static LANDED: Condvar = Condvar::new();
 static BYTES: AtomicU64 = AtomicU64::new(0);
-static FAILED: AtomicU64 = AtomicU64::new(0);
-/// Worker preparation time, copy-and-fence time, failed copy batches.
-#[cfg(feature = "diagnostics")]
-static WORK: [AtomicU64; 3] = [const { AtomicU64::new(0) }; 3];
-
-fn reserve(bytes: &AtomicU64, requested: u64, limit: u64) -> bool {
-    bytes.fetch_update(Relaxed, Relaxed, |held| {
-        held.checked_add(requested).filter(|&total| total <= limit)
-    }).is_ok()
-}
 /// Since the start: uploads, bytes, microseconds from the asking until the
 /// copy had run, the longest; askings turned down; waits of lists.
 static STATS: [AtomicU64; 6] = [const { AtomicU64::new(0) }; 6];
@@ -117,7 +103,7 @@ fn claim(resource: This, first: u32, there: u64) -> Option<Taken> {
         let way = ON_THEIR_WAY.lock().unwrap_or_else(|e| e.into_inner());
         return way.iter().find(|(serial, _)| *serial == copy.serial).map(|(_, job)| Taken::Known(job.clone()));
     }
-    if BYTES.load(Relaxed) >= crate::memory_budget::current().prefetch_bytes(MOST)
+    if BYTES.load(Relaxed) >= MOST
         || copy.flags() & 0x7 != 0
         || copy.state.load(Relaxed) != 0
         || copy.grown.load(Relaxed)
@@ -129,35 +115,24 @@ fn claim(resource: This, first: u32, there: u64) -> Option<Taken> {
     {
         return turned_down();
     }
+    if copy.ahead.compare_exchange(NONE, PENDING, Relaxed, Relaxed).is_err() {
+        return turned_down();
+    }
     super::PICKING.set(Some(there));
     let staging = super::staging(resource, &copy, first);
     super::PICKING.set(None);
     let Some(staging) = staging.filter(|s| {
         !s.on_demand && s.first == s.level0 && !s.uploaded.load(Relaxed) && s.once.load(Relaxed)
     }) else {
+        copy.ahead.store(LISTED, Relaxed);
         return turned_down();
     };
     if super::no_wait() && super::fill_unlocked() {
         staging.expected.store(if there == u64::MAX { super::mapped_bytes(staging.memory, staging.read) } else { there }, Relaxed);
     }
-    let charge = staging.bytes.saturating_add(staging.read as u64);
-    let limit = crate::memory_budget::current().prefetch_bytes(MOST);
-    let mut way = ON_THEIR_WAY.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some((_, job)) = way.iter().find(|(serial, _)| *serial == copy.serial) {
-        return Some(Taken::Known(job.clone()));
-    }
-    if copy.ahead.load(Relaxed) != NONE || !reserve(&BYTES, charge, limit) {
-        return turned_down();
-    }
-    if copy.ahead.compare_exchange(NONE, PENDING, Relaxed, Relaxed).is_err() {
-        BYTES.fetch_sub(charge, Relaxed);
-        return turned_down();
-    }
-    let job = Arc::new(Job {
-        staging, copy, charge, observed: there, asked: std::time::Instant::now(),
-        completed: AtomicU8::new(PENDING), then: Mutex::new(Some(Vec::new())),
-    });
-    way.push((job.copy.serial, job.clone()));
+    let job = Arc::new(Job { staging, copy, asked: std::time::Instant::now(), then: Mutex::new(Some(Vec::new())) });
+    BYTES.fetch_add(job.staging.read as u64, Relaxed);
+    ON_THEIR_WAY.lock().unwrap_or_else(|e| e.into_inner()).push((job.copy.serial, job.clone()));
     Some(Taken::New(job))
 }
 
@@ -174,18 +149,10 @@ pub(crate) fn listed(copy: &HostTexture) {
         return;
     }
     STATS[5].fetch_add(1, Relaxed);
-    {
-        let mut queue = QUEUE.0.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(position) = queue.iter().position(|job| job.copy.serial == copy.serial)
-            && let Some(job) = queue.remove(position)
-        {
-            queue.push_front(job);
-            QUEUE.1.notify_one();
-        }
-    }
     let mut way = ON_THEIR_WAY.lock().unwrap_or_else(|e| e.into_inner());
-    while way.iter().any(|(serial, _)| *serial == copy.serial) {
-        way = LANDED.wait(way).unwrap_or_else(|e| e.into_inner());
+    let started = std::time::Instant::now();
+    while way.iter().any(|(serial, _)| *serial == copy.serial) && started.elapsed().as_millis() < 1000 {
+        way = LANDED.wait_timeout(way, std::time::Duration::from_millis(50)).unwrap_or_else(|e| e.into_inner()).0;
     }
 }
 
@@ -246,50 +213,31 @@ impl Worker {
         let mut value = 0;
         loop {
             let mut jobs = Vec::new();
-            let capacity = crate::memory_budget::copy_batch_bytes(BATCH.0);
             {
                 let mut queue = QUEUE.0.lock().unwrap_or_else(|e| e.into_inner());
                 while queue.is_empty() {
                     queue = QUEUE.1.wait(queue).unwrap_or_else(|e| e.into_inner());
                 }
                 let mut bytes = 0;
-                while jobs.len() < BATCH.1 {
-                    let Some(next) = queue.front() else { break };
-                    let next_bytes = bytes + next.staging.read as u64;
-                    if !jobs.is_empty() && next_bytes > capacity {
-                        break;
-                    }
-                    bytes = next_bytes;
-                    jobs.push(queue.pop_front().unwrap());
+                while bytes < BATCH.0 && jobs.len() < BATCH.1
+                    && let Some(job) = queue.pop_front()
+                {
+                    bytes += job.staging.read as u64;
+                    jobs.push(job);
                 }
             }
-            #[cfg(feature = "diagnostics")]
-            let began = std::time::Instant::now();
-            let (ready, retry): (Vec<_>, Vec<_>) = jobs.into_iter()
-                .partition(|job| job.staging.prepare_indexed(job.observed));
-            #[cfg(feature = "diagnostics")]
-            WORK[0].fetch_add(began.elapsed().as_micros() as u64, Relaxed);
-            finish(retry, false);
-            if ready.is_empty() {
-                continue;
-            }
             value += 1;
-            #[cfg(feature = "diagnostics")]
-            let began = std::time::Instant::now();
-            let copied = self.copy(&ready, value);
-            #[cfg(feature = "diagnostics")]
-            {
-                WORK[1].fetch_add(began.elapsed().as_micros() as u64, Relaxed);
-                WORK[2].fetch_add(u64::from(copied.is_err()), Relaxed);
+            if let Err(e) = self.copy(&jobs, value) {
+                tracing::warn!(error = %e, "uploads ahead did not run");
             }
-            if let Err(ref error) = copied {
-                tracing::warn!(%error, "uploads ahead did not run");
-            }
-            finish(ready, copied.is_ok());
+            finish(jobs);
         }
     }
 
     fn copy(&self, jobs: &[Arc<Job>], value: u64) -> windows::core::Result<()> {
+        for job in jobs {
+            job.staging.refresh();
+        }
         // SAFETY: this worker's allocator and list, whose last submission has
         // run; the jobs hold what the list names until after the wait.
         unsafe {
@@ -335,24 +283,13 @@ impl Job {
 }
 
 /// The jobs' copies have run.
-fn finish(jobs: Vec<Arc<Job>>, success: bool) {
-    if jobs.is_empty() {
-        return;
-    }
+fn finish(jobs: Vec<Arc<Job>>) {
     for job in &jobs {
-        if success {
-            job.staging.uploaded.store(true, Relaxed);
-            job.staging.dirty.store(false, Relaxed);
-            job.staging.note_held();
-            job.copy.ahead.store(DONE, Relaxed);
-        } else {
-            job.copy.ahead.store(LISTED, Relaxed);
-            job.staging.uploaded.store(false, Relaxed);
-            job.staging.dirty.store(true, Relaxed);
-            crate::descriptor::host::read_short(job.staging.memory as u64);
-            FAILED.fetch_add(1, Relaxed);
-        }
-        BYTES.fetch_sub(job.charge, Relaxed);
+        job.staging.uploaded.store(true, Relaxed);
+        job.staging.dirty.store(false, Relaxed);
+        job.staging.note_held();
+        job.copy.ahead.store(DONE, Relaxed);
+        BYTES.fetch_sub(job.staging.read as u64, Relaxed);
     }
     {
         let mut way = ON_THEIR_WAY.lock().unwrap_or_else(|e| e.into_inner());
@@ -360,17 +297,6 @@ fn finish(jobs: Vec<Arc<Job>>, success: bool) {
         LANDED.notify_all();
     }
     for job in &jobs {
-        let then = {
-            let mut then = job.then.lock().unwrap_or_else(|e| e.into_inner());
-            job.completed.store(if success { DONE } else { LISTED }, Relaxed);
-            then.take()
-        };
-        if !success {
-            continue;
-        }
-        for f in then.into_iter().flatten() {
-            f();
-        }
         let us = job.asked.elapsed().as_micros() as u64;
         let n = STATS[0].fetch_add(1, Relaxed) + 1;
         let bytes = STATS[1].fetch_add(job.staging.read as u64, Relaxed) + job.staging.read as u64;
@@ -386,45 +312,12 @@ fn finish(jobs: Vec<Arc<Job>>, success: bool) {
                 STATS[5].load(Relaxed)
             );
         }
+        let then = job.then.lock().unwrap_or_else(|e| e.into_inner()).take();
+        for f in then.into_iter().flatten() {
+            f();
+        }
     }
-    if success {
-        crate::descriptor::host::flip_now();
-    }
-}
-
-#[cfg(feature = "diagnostics")]
-pub(crate) struct Usage {
-    pub(crate) pending: usize,
-    pub(crate) pending_bytes: u64,
-    pub(crate) oldest_us: u64,
-    pub(crate) completed: u64,
-    pub(crate) completed_max_age_us: u64,
-    pub(crate) failed: u64,
-    pub(crate) prepare_us: u64,
-    pub(crate) copy_and_wait_us: u64,
-    pub(crate) copy_failed_batches: u64,
-    pub(crate) admission_ceiling_bytes: u64,
-}
-
-#[cfg(feature = "diagnostics")]
-pub(crate) fn usage(budget: crate::memory_budget::Budget) -> Usage {
-    let (pending, oldest_us) = {
-        let jobs = ON_THEIR_WAY.lock().unwrap_or_else(|e| e.into_inner());
-        let oldest = jobs.iter().map(|(_, job)| job.asked).min();
-        (jobs.len(), oldest.map_or(0, |asked| asked.elapsed().as_micros() as u64))
-    };
-    Usage {
-        pending,
-        pending_bytes: BYTES.load(Relaxed),
-        oldest_us,
-        completed: STATS[0].load(Relaxed),
-        completed_max_age_us: STATS[3].load(Relaxed),
-        failed: FAILED.load(Relaxed),
-        prepare_us: WORK[0].load(Relaxed),
-        copy_and_wait_us: WORK[1].load(Relaxed),
-        copy_failed_batches: WORK[2].load(Relaxed),
-        admission_ceiling_bytes: budget.prefetch_bytes(MOST),
-    }
+    crate::descriptor::host::flip_now();
 }
 
 /// Whether `resource`'s host copy was filled here: no list still brings what
@@ -441,17 +334,6 @@ pub(crate) fn fresh() -> AtomicU8 {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn each_admission_charges_the_whole_job() {
-        let bytes = AtomicU64::new(0);
-        assert!(reserve(&bytes, 3, 5));
-        assert!(!reserve(&bytes, 3, 5));
-        assert!(reserve(&bytes, 2, 5));
-        assert!(!reserve(&bytes, 1, 3));
-        bytes.fetch_sub(3, Relaxed);
-        assert!(reserve(&bytes, 1, 3));
-    }
 
     /// The texels of a placed texture arrive by the copy queue, all levels of
     /// them, and what waits for them is called then; a second asking finds the
@@ -479,10 +361,6 @@ mod tests {
         let also = told.clone();
         let Some(Taken::Known(same)) = claim(texture, 0, u64::MAX) else { panic!("not known") };
         assert!(Arc::ptr_eq(&job, &same));
-        // The fixture cannot be remapped. Run the production detiling
-        // path under a blocking guard so concurrent watch tests cannot
-        // turn this readback test into a nonblocking remap retry.
-        assert!(job.staging.prepare_indexed_using(job.observed, || Some(crate::watch::title_memory_reading())));
         job.then(move || told.send(1).unwrap());
         same.then(move || also.send(2).unwrap());
         send(&job);

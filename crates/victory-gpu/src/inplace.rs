@@ -62,9 +62,11 @@ pub(crate) fn probe_level() -> u8 {
     *LEVEL.get_or_init(|| std::env::var("VICTORY_INPLACE_PROBE").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(0))
 }
 
-/// `VICTORY_INPLACE`: 2 (the default) opens title buffers in place too
-/// (except the big ones in the card's memory); 1 keeps only windows of
-/// private title memory outside buffers; 0 disables aliasing entirely.
+/// `VICTORY_INPLACE`: 0 (unset) off. 1: a window of title memory outside
+/// buffers that lies in private memory committed whole is not copied: a
+/// part of the title's allocation is opened as a host heap and the window
+/// is a buffer placed over it ([`place_for`]). 2: title buffers too,
+/// except the big ones in the card's memory.
 ///
 /// What stage 1 covers is private memory (`XMemVirtualAlloc`'s). View
 /// memory (the page pool) is turned down here: its section is made
@@ -82,12 +84,9 @@ pub(crate) fn probe_level() -> u8 {
 /// it). The title's heaps are allocated once and kept, and nothing of the
 /// kind was seen; [`title_memory_freeing`] is there for the runtime to
 /// call before such a call once it takes them over.
-/// The Dark profile was validated with in-place buffers, late waits and
-/// FidelityFX frame generation together: a controlled A/B against
-/// `VICTORY_INPLACE=0` showed 2-3 more displayed FPS and no visual artifacts.
 pub(crate) fn level() -> u8 {
     static LEVEL: std::sync::OnceLock<u8> = std::sync::OnceLock::new();
-    *LEVEL.get_or_init(|| std::env::var("VICTORY_INPLACE").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(2))
+    *LEVEL.get_or_init(|| std::env::var("VICTORY_INPLACE").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(0))
 }
 
 /// The most title memory in place at once, in bytes
@@ -311,26 +310,6 @@ static VIEWS: std::sync::RwLock<Views> = std::sync::RwLock::new(Views {
 
 fn views() -> std::sync::RwLockReadGuard<'static, Views> {
     VIEWS.read().unwrap_or_else(|e| e.into_inner())
-}
-
-/// Address-space and backing-store quantities. The view rows refer to
-/// the same sections, so they are never added to section sizes.
-#[cfg(feature = "diagnostics")]
-pub(crate) fn backing_usage() -> [u64; 5] {
-    let views = views();
-    let mut pool = [0u64; 2];
-    for &(handle, bytes, committed) in &views.sections {
-        if views.section_ids.contains_key(&handle) {
-            pool[usize::from(committed)] += bytes;
-        }
-    }
-    [
-        pool[0],
-        pool[1],
-        views.views.len() as u64,
-        views.pages.len() as u64 * K64 as u64,
-        views.pages_twice as u64 * K64 as u64,
-    ]
 }
 
 fn views_mut() -> std::sync::RwLockWriteGuard<'static, Views> {
@@ -654,14 +633,6 @@ fn cover_in(views: &BTreeMap<usize, (usize, usize, u64)>, at: usize, len: usize)
 /// [`Cover`] of `[at, at + len)` by the title's views as they are now.
 pub(crate) fn cover(at: usize, len: usize) -> Cover {
     cover_in(&views().views, at, len)
-}
-
-/// Canonical backing and offset for a contiguous physical run. Hold the
-/// mapping guard when using this answer to bind a resource.
-pub(crate) fn physical_backing(at: usize, len: usize) -> Option<(u64, u64)> {
-    let v = views();
-    let Cover::Run(section, offset) = cover_in(&v.views, at, len) else { return None };
-    Some((*v.section_ids.get(&section)?, offset))
 }
 
 /// The whole stretch of views around `[at, at + len)` that follow one
@@ -1440,82 +1411,6 @@ pub(crate) fn tick() {
 
 #[cfg(test)]
 mod tests {
-    #[test]
-    fn warp_partial_texture_upload_preserves_the_other_mip() {
-        use crate::texture::incremental::record_parts;
-        use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_R8_UNORM, DXGI_SAMPLE_DESC};
-
-        let _turn = crate::indirect::tests::warp_turn();
-        let Some(device) = warp() else { return };
-        let mut rig = Rig::new(&device).unwrap();
-        let desc = D3D12_RESOURCE_DESC {
-            Dimension: D3D12_RESOURCE_DIMENSION_TEXTURE2D,
-            Width: 8,
-            Height: 8,
-            DepthOrArraySize: 1,
-            MipLevels: 2,
-            Format: DXGI_FORMAT_R8_UNORM,
-            SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
-            ..Default::default()
-        };
-        let heap = D3D12_HEAP_PROPERTIES { Type: D3D12_HEAP_TYPE_DEFAULT, ..Default::default() };
-        let mut texture = None;
-        let mut layouts = [D3D12_PLACED_SUBRESOURCE_FOOTPRINT::default(); 2];
-        let mut bytes = 0;
-        // SAFETY: the descriptor is valid and both footprint outputs exist.
-        unsafe {
-            device.CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc, D3D12_RESOURCE_STATE_COPY_DEST, None, &mut texture).unwrap();
-            device.GetCopyableFootprints(&desc, 0, 2, 0, Some(layouts.as_mut_ptr()), None, None, Some(&mut bytes));
-        }
-        let texture: ID3D12Resource = texture.unwrap();
-        let upload = rig.committed(D3D12_HEAP_TYPE_UPLOAD, bytes, D3D12_RESOURCE_STATE_GENERIC_READ).unwrap();
-        let readback = rig.committed(D3D12_HEAP_TYPE_READBACK, bytes, D3D12_RESOURCE_STATE_COPY_DEST).unwrap();
-        let mut data = std::ptr::null_mut();
-        // SAFETY: the upload mapping stays live through both submissions.
-        unsafe {
-            upload.Map(0, None, Some(&mut data)).unwrap();
-            data.cast::<u8>().write_bytes(0x2a, bytes as usize);
-        }
-        rig.run(|list| record_parts(list, &texture, &upload, &[(0, layouts[0]), (1, layouts[1])])).unwrap();
-        // SAFETY: the fence from the first copy completed; the last mip
-        // lies within the upload mapping.
-        unsafe { data.cast::<u8>().add(layouts[1].Offset as usize).write_bytes(0x71, (bytes - layouts[1].Offset) as usize) };
-        rig.run(|list| record_parts(list, &texture, &upload, &[(1, layouts[1])])).unwrap();
-        rig.run(|list| {
-            // SAFETY: all resources are live and the footprints describe the
-            // exact subresources in the readback buffer.
-            unsafe {
-                list.ResourceBarrier(&[crate::host::transition(&texture, D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_COPY_SOURCE)]);
-                for (index, layout) in layouts.iter().enumerate() {
-                    let from = D3D12_TEXTURE_COPY_LOCATION {
-                        pResource: std::mem::transmute_copy(&texture),
-                        Type: D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX,
-                        Anonymous: D3D12_TEXTURE_COPY_LOCATION_0 { SubresourceIndex: index as u32 },
-                    };
-                    let to = D3D12_TEXTURE_COPY_LOCATION {
-                        pResource: std::mem::transmute_copy(&readback),
-                        Type: D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT,
-                        Anonymous: D3D12_TEXTURE_COPY_LOCATION_0 { PlacedFootprint: *layout },
-                    };
-                    list.CopyTextureRegion(&to, 0, 0, 0, &from, None);
-                }
-            }
-        }).unwrap();
-        // SAFETY: readback completed. Only texels, not row padding, are read.
-        unsafe {
-            readback.Map(0, None, Some(&mut data)).unwrap();
-            let data = data.cast::<u8>();
-            for (layout, value) in layouts.into_iter().zip([0x2a, 0x71]) {
-                for row in 0..layout.Footprint.Height as usize {
-                    let start = layout.Offset as usize + row * layout.Footprint.RowPitch as usize;
-                    assert!(std::slice::from_raw_parts(data.add(start), layout.Footprint.Width as usize).iter().all(|&b| b == value));
-                }
-            }
-            readback.Unmap(0, None);
-            upload.Unmap(0, None);
-        }
-    }
-
     /// A stretch of a reserved section, mapped as `xmem` maps physical
     /// pages (views of consecutive pages in turn, committed), is opened
     /// through a view of ours: the card reads the bytes the title's views
@@ -1542,7 +1437,6 @@ mod tests {
                 std::ptr::null(),
             );
             assert!(!section.is_null());
-            crate::inplace::title_memory_section(section as usize, (8 * K) as u64, false);
             let hole = mem::VirtualAlloc2(process, std::ptr::null(), 8 * K, mem::MEM_RESERVE | mem::MEM_RESERVE_PLACEHOLDER, mem::PAGE_NOACCESS, std::ptr::null_mut(), 0)
                 .cast::<u8>();
             assert!(!hole.is_null());
@@ -1571,25 +1465,8 @@ mod tests {
             // Another buffer in the same stretch: the same region.
             let second = crate::port::place_in(&device, base + 6 * K as u64, 100).unwrap_or_else(|e| panic!("not placed: {e:?}"));
             assert_eq!(second.bias, 0);
-            // Another virtual address for the same bytes reuses the host buffer.
-            let alias = mem::MapViewOfFile(section, mem::FILE_MAP_WRITE, 0, 0, 8 * K);
-            assert!(!alias.Value.is_null());
-            crate::inplace::title_memory_view(alias.Value as usize, 8 * K, section as usize, 0);
-            let other = (alias.Value as u64) + K as u64 + 0x40;
-            let reused = crate::port::place_in(&device, other, len).unwrap();
-            assert_eq!(placed.buffer, reused.buffer);
-            assert_eq!(placed.gpu, reused.gpu);
-            let snapshot = crate::watch::stream_snapshot(start as usize, len as usize).unwrap();
-            let writing = crate::watch::stream_writing(other as usize, len as usize);
-            assert!(!snapshot.finish());
-            assert!(crate::watch::stream_snapshot(start as usize, len as usize).is_none());
-            drop(writing);
-            assert!(rig.fetch(&reused.buffer, reused.bias, len as usize).unwrap()
-                == std::slice::from_raw_parts(other as *const u8, len as usize));
-            crate::inplace::views_gone(alias.Value as usize, 8 * K);
-            assert!(mem::UnmapViewOfFile(alias) != 0);
             // The title's views may change under the heap.
-            drop((placed, second, reused));
+            drop((placed, second));
             crate::port::forget(base as usize, 8 * K);
             assert!(crate::port::place_in(&device, start, len).is_err(), "the process cannot pin a second region");
             for view in views {
@@ -1598,7 +1475,6 @@ mod tests {
             crate::inplace::views_gone(base as usize, 8 * K);
             mem::VirtualFree(hole.cast(), 0, mem::MEM_RELEASE);
             mem::VirtualFree(hole.add(3 * K).cast(), 0, mem::MEM_RELEASE);
-            crate::inplace::title_memory_section_gone(section as usize);
             windows_sys::Win32::Foundation::CloseHandle(section);
         }
     }

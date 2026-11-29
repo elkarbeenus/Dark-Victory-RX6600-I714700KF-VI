@@ -65,14 +65,6 @@ unsafe impl Send for Pending {}
 // SAFETY: as above.
 unsafe impl Sync for Pending {}
 
-#[cfg(feature = "diagnostics")]
-static COMPLETIONS: [AtomicU64; 3] = [const { AtomicU64::new(0) }; 3];
-
-#[cfg(feature = "diagnostics")]
-pub(super) fn completions() -> [u64; 3] {
-    COMPLETIONS.each_ref().map(|counter| counter.load(Ordering::Relaxed))
-}
-
 impl Pending {
     pub(crate) fn new(shaders: Vec<Arc<Shader>>, graphics: Option<Box<GraphicsState>>) -> Pending {
         let mut key = blake3::Hasher::new();
@@ -126,13 +118,7 @@ impl Pending {
             let began = Instant::now();
             let _ = self.began.set(began);
             let made = HostPipeline::new(&self.shaders, self.graphics.as_deref());
-            let elapsed = began.elapsed();
-            super::library::note_time(&self.key, elapsed.as_millis() as u64);
-            #[cfg(feature = "diagnostics")]
-            {
-                COMPLETIONS[usize::from(made.is_none())].fetch_add(1, Ordering::Relaxed);
-                COMPLETIONS[2].fetch_add(elapsed.as_micros() as u64, Ordering::Relaxed);
-            }
+            super::library::note_time(&self.key, began.elapsed().as_millis() as u64);
             made
         });
     }

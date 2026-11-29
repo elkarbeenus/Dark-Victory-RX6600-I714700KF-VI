@@ -756,7 +756,6 @@ fn log_memory() {
             WALKING.store(false, Relaxed);
         }
     }
-    crate::pipeline::log_completeness();
     let kept = crate::pipeline::kept();
     tracing::info!(
         "memory kept beside the lines below: {} shader containers {:.0} MB, {} translations \
@@ -899,63 +898,6 @@ fn log_memory() {
         mb(own[3]),
         own[7],
     );
-    if tracing::enabled!(target: "victory_gpu::resource_usage", tracing::Level::INFO) {
-        let accounting_started = std::time::Instant::now();
-        // Logical sizes below describe separate accounting layers. For
-        // example a pooled texture is part of its heap and its owning list
-        // can also be in flight. Process/segment totals are authoritative.
-        let [section_reserved, section_committed, physical_views, unique_mapped, aliased] = crate::inplace::backing_usage();
-        let [card_buffers, card_compare] = crate::shadow::card_storage();
-        let [pool_textures_mib, pool_staging_mib] = crate::pool::memory();
-        let (submitted, finished, relay_items, retired_objects, oldest_retired_submissions,
-            retired_descriptor_references, retired_descriptor_duplicates_coalesced) = crate::host::memory_owners();
-        let budget = crate::memory_budget::last_sample();
-        let ahead = crate::texture::ahead::usage(budget);
-        let [indexed_mapping_busy, indexed_source_unreadable, indexed_detile_failed, indexed_coverage_regressed] =
-            crate::texture::INDEXED_PREPARATION.each_ref().map(|count| count.load(Relaxed));
-        tracing::info!(
-            target: "victory_gpu::resource_usage",
-            frame = crate::frame::current(), framegen_provider_loaded = crate::framegen::enabled(),
-            private_bytes = private, working_set_bytes = working,
-            physical_available_bytes = free, commit_available_bytes = left, process_total_page_faults = page_faults(),
-            streaming_scratch_bytes = crate::memory_budget::streaming_scratch_bytes(),
-            incremental_texture_upload_parts = crate::texture::incremental::COPIES[0].swap(0, Relaxed),
-            incremental_texture_upload_bytes = crate::texture::incremental::COPIES[1].swap(0, Relaxed),
-            local_budget_bytes = card[0], local_usage_bytes = card[1],
-            nonlocal_budget_bytes = card[2], nonlocal_usage_bytes = card[3],
-            section_reserved_bytes = section_reserved, section_committed_bytes = section_committed,
-            physical_views, unique_mapped_page_bytes = unique_mapped, aliased_page_bytes = aliased,
-            placed_buffer_alias_hits = crate::port::REUSED.load(Relaxed),
-            shadow_span_bytes = copies[1], shadow_window_span_bytes = copies[3],
-            before_live_span_bytes = snapshots[1], before_covered_bytes = snapshots[2],
-            before_spare_capacity_bytes = copies[5], card_buffer_bytes = card_buffers, card_compare_bytes = card_compare,
-            gpu_upload_charge_bytes = crate::host::local_upload_bytes(),
-            texture_allocation_bytes = textures[1], title_filled_texture_bytes = kinds[1],
-            textures_created = kinds[6], textures_evicted = kinds[2], textures_recreated = kinds[4],
-            textures_recreated_within_30s = crate::resource::SOON_RECREATED.load(Relaxed),
-            texture_eviction_pending_bytes = crate::resource::TEX_EVICTION_PENDING.load(Relaxed),
-            other_texture_allocation_bytes = textures[1].saturating_sub(kinds[1]),
-            staging_piece_bytes = staged[1], texture_heap_bytes = pool_textures_mib << 20,
-            staging_heap_bytes = pool_staging_mib << 20, scratch_chunk_bytes = alive[2],
-            scratch_spare_bytes = alive[4], list_upload_bytes = alive[7],
-            shader_container_bytes = kept[1], shader_translation_bytes = kept[3], pipeline_library_mapped_bytes = kept[4],
-            submitted, finished, relay_items, retired_objects, oldest_retired_submissions,
-            retired_descriptor_references, retired_unique_descriptor_resources = retired_descriptor_references,
-            retired_descriptor_duplicates_coalesced,
-            retired_other_objects = retired_objects.saturating_sub(retired_descriptor_references),
-            system_pressure_limited = budget.system_limited, local_pressure_limited = budget.local_limited,
-            staging_can_grow = budget.staging_can_grow(),
-            indexed_mapping_busy, indexed_source_unreadable, indexed_detile_failed, indexed_coverage_regressed,
-            ahead_pending = ahead.pending, ahead_pending_bytes = ahead.pending_bytes,
-            ahead_oldest_pending_us = ahead.oldest_us, ahead_completed = ahead.completed,
-            ahead_completed_max_age_us = ahead.completed_max_age_us, ahead_failed = ahead.failed,
-            ahead_prepare_us = ahead.prepare_us, ahead_copy_and_wait_us = ahead.copy_and_wait_us,
-            ahead_copy_failed_batches = ahead.copy_failed_batches,
-            ahead_admission_ceiling_bytes = ahead.admission_ceiling_bytes,
-            accounting_collect_us = accounting_started.elapsed().as_micros() as u64,
-            "resource accounting sample"
-        );
-    }
     if snapshots[0] != 0 {
         tracing::info!(
             "live shader snapshots: {} allocating {:.0} MB whole, {:.0} MB covered by declared ranges; sparse allocation could save {:.0} MB",
