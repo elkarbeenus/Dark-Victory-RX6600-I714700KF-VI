@@ -23,7 +23,8 @@ The processor is the limit, not the graphics card: each of the title's draws cos
 descriptor tables above all), the card works about a quarter of the frame.
 
 New in v0.9.0-test.27: frame generation switches while the game runs (F1: Aus, FSR, 2x, 3x, 4x; it takes effect when
-the menu closes), motion blur is wholly off, and the start window's measuring run is called **Debug**.
+the menu closes; our own modes use FidelityFX's upscaling path as FSR does), motion blur is wholly off, the layer's own
+figures no longer show over the Steam-style overlay, and the start window's measuring run is called **Debug**.
 
 New in v0.9.0-test.26:
 
@@ -107,7 +108,9 @@ Die Grenze ist der Prozessor, nicht die Grafikkarte: Jeder Zeichenbefehl des Tit
 (vor allem seine Deskriptortabellen), die Karte arbeitet etwa ein Viertel des Bildes.
 
 Neu in v0.9.0-test.27: Die Frame-Generierung wechselt im laufenden Spiel (F1: Aus, FSR, 2x, 3x, 4x; wirkt, wenn das
-Menü geschlossen wird), Bewegungsunschärfe ist ganz aus, und der Messlauf im Startfenster heißt **Debug**.
+Menü geschlossen wird; die eigenen Stufen nutzen den Hochskalier-Weg von FidelityFX wie FSR), Bewegungsunschärfe ist
+ganz aus, die eigenen Messwerte der Schicht liegen nicht mehr über der Anzeige im Steam-Stil, und der Messlauf im
+Startfenster heißt **Debug**.
 
 Neu in v0.9.0-test.26:
 

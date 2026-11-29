@@ -939,6 +939,13 @@ hud() {
 		# time with its graph, the card's load, clock, temperature and
 		# power, its memory, the processor's load and temperature, memory.
 		export MANGOHUD_CONFIG="${MANGOHUD_CONFIG:-fps,frametime,frame_timing=1,gpu_stats,gpu_core_clock,gpu_temp,gpu_power,vram,cpu_stats,cpu_temp,ram,position=top-left,background_alpha=0.45,round_corners=8,font_size=22}"
+		# The layer's own figures sit in the same corner (with our own
+		# frames in between they showed over MangoHud's, test.26): off
+		# beside it.
+		if [[ "${VICTORY_FPS:-0}" != 0 ]]; then
+			export VICTORY_FPS=0
+			log "overlay: the layer's own figures off beside MangoHud (LEONUESEN_HUD=0 shows them alone)"
+		fi
 		log "overlay: MangoHud ($layer)"
 	else
 		log "overlay: no MangoHud layer is installed (the frame rate is in this log once a second; F1: Layer-Details shows the layer's own)"
