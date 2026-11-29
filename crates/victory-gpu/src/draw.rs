@@ -999,6 +999,10 @@ pub(crate) fn tally_line(frames: f64) {
         n[Tally::EpochMoved as usize],
         n[Tally::FirstUse as usize],
     );
+    let [quick, slow] = crate::watch::guard_counts().map(|n| n as f64 / frames.max(1.0));
+    tracing::info!(
+        "guarded view memory asked about a frame: {quick:.0} times only looked at (VICTORY_QUICK_GUARD), {slow:.0} times taken"
+    );
 }
 
 /// Marks the last traced draw as not run on the host.

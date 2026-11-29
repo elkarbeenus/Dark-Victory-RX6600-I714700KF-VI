@@ -1388,7 +1388,14 @@ pub(crate) fn opened_for_writing(at: usize) {
 
 /// An asking made blocks of `pages` clean and noted them in the journal.
 fn publish(pages: &[usize]) {
-    let g = guards();
+    // Only looked at ([`quick_guard`]: beside others that look).
+    if quick_guard() {
+        return inspect_guards(|g| publish_with(g, pages));
+    }
+    publish_with(&guards(), pages);
+}
+
+fn publish_with(g: &Guards, pages: &[usize]) {
     for &page in pages {
         if g.clean.contains(page) || g.held.contains(page) {
             PUBLISHED.set(page);
@@ -2141,6 +2148,41 @@ pub(crate) fn written_since_taken(at: usize, len: usize) -> bool {
 /// For view memory: the pages of `[start, end)`'s blocks written since
 /// they were last guarded (all of a block's pages), guarding them again
 /// before the caller copies them. `None` if the memory is not a view.
+/// The blocks of `[first, last)` that are neither clean nor known to be
+/// holes. A frame asks about some 10 GB of view memory, 150,000 blocks,
+/// nearly all clean.
+fn not_clean(g: &Guards, first: usize, last: usize) -> Vec<usize> {
+    let mut written = Vec::new();
+    for word in first / 64..last.div_ceil(64) {
+        let known = g.clean.word(word) & !BESIDE.word(word) | g.absent.word(word);
+        written.extend(BitsOf(!known & in_word(word * 64, first, last)).map(|bit| word * 64 + bit));
+    }
+    written
+}
+
+/// Whether an asking of [`guard`] that changes nothing only looks at the
+/// guards, beside the others that look (`VICTORY_QUICK_GUARD=0`: it takes
+/// them for itself, as up to v0.9.0-test.31).
+///
+/// The measuring run of test.31 in the open world: 1,000 waits a frame for
+/// the guards' lock, 145 to 183 ms a frame of all threads' time, the title's
+/// recording threads 38 to 53 ms of it, while the refreshes' threads worked
+/// some 11 ms each. Most askings find only what rests ([`rest`]), is clean,
+/// or is not ours to guard, and changed nothing for all their waiting.
+fn quick_guard() -> bool {
+    crate::toggled!("VICTORY_QUICK_GUARD")
+}
+
+/// Since the last look ([`guard_counts`]): askings of [`guard`] that only
+/// looked at the guards, and those that took them.
+static QUICK_GUARDS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static SLOW_GUARDS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// [`QUICK_GUARDS`] and [`SLOW_GUARDS`], taken.
+pub(crate) fn guard_counts() -> [u64; 2] {
+    [&QUICK_GUARDS, &SLOW_GUARDS].map(|n| n.swap(0, std::sync::atomic::Ordering::Relaxed))
+}
+
 fn guard(start: usize, end: usize) -> Option<Vec<usize>> {
     // A range whose first block the guards hold already (read-only by our
     // hand, or noted absent) is a view: no question to Windows. The
@@ -2188,7 +2230,39 @@ fn guard(start: usize, end: usize) -> Option<Vec<usize>> {
         }
     }
     let rest = rest();
+    // Nothing to change: what of the range is not clean rests, is left
+    // alone or is not ours, and every block read-only by our hand is clean.
+    // Then the guards are only looked at, beside others, and nobody waits
+    // for them meanwhile ([`quick_guard`]).
+    if came.is_empty()
+        && quick_guard()
+        && let Some(written) = inspect_guards(|g| {
+            let written = not_clean(g, first, last);
+            written
+                .iter()
+                .all(|&block| {
+                    if g.protected.contains(block) {
+                        g.clean.contains(block)
+                    } else {
+                        g.foreign.contains(&block) || g.left_alone(block) || g.rests(block, rest)
+                    }
+                })
+                .then_some(written)
+        })
+    {
+        for &block in &written {
+            // Told as written by this, and read by the caller after.
+            if BESIDE.take(block) {
+                put_count(block).store(0, std::sync::atomic::Ordering::Relaxed);
+            }
+        }
+        QUICK_GUARDS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        #[cfg(feature = "diagnostics")]
+        crate::faultbook::note(crate::faultbook::What::Asked, first, last, written.len() as u64);
+        return Some(written);
+    }
     let mut g = guards_timed();
+    SLOW_GUARDS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     #[cfg(feature = "diagnostics")]
     tally(4, 1);
     for &(block, view) in &came {
@@ -2196,14 +2270,7 @@ fn guard(start: usize, end: usize) -> Option<Vec<usize>> {
             g.foreign.insert(block);
         }
     }
-    // The range's blocks that are neither clean nor known to be holes. A
-    // frame asks about some 10 GB of view memory, 150,000 blocks, nearly all
-    // clean.
-    let mut written = Vec::new();
-    for word in first / 64..last.div_ceil(64) {
-        let known = g.clean.word(word) & !BESIDE.word(word) | g.absent.word(word);
-        written.extend(BitsOf(!known & in_word(word * 64, first, last)).map(|bit| word * 64 + bit));
-    }
+    let written = not_clean(&g, first, last);
     let mut run: Option<(usize, usize)> = None;
     for &block in &written {
         if let Some((from, to)) = run
