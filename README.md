@@ -7,7 +7,7 @@
 Leonuesen Dark runs an Xbox Series title on Linux and SteamOS through Proton, packed as a single AppImage with a
 launcher, an in-game settings menu (F1) and updates from inside the program. No game files are included.
 
-### Current state (v0.9.0-test.33)
+### Current state (v0.9.0-test.34)
 
 Test system: Ryzen 7 5800X3D, Radeon RX 6600 XT (8 GB, Resizable BAR off), 32 GB RAM, SteamOS, Proton Experimental.
 Series S profile, 1920×1080, ray tracing off, FSR frame generation 2x:
@@ -21,6 +21,16 @@ Series S profile, 1920×1080, ray tracing off, FSR frame generation 2x:
 
 The processor is the limit, not the graphics card: each of the title's draws costs the layer processor time (its
 descriptor tables above all), the card works about a quarter of the frame.
+
+New in v0.9.0-test.34:
+
+- **Own frame generation on the game's own upscaler**: started with 2x to 4x, our own frames no longer set up
+  FidelityFX's swap chain, so that with **Hochskalierung: Spiel** the game keeps its own upscaler, which copies far
+  less of its memory each frame (38 instead of 88 MB to the card, 0.8 instead of 21.6 MB back, as measured in
+  VIctory-NVIDIA). The HUD and minimap are drawn by our frames over every frame shown. Switching between FSR and our
+  own frames takes a restart (`LEONUESEN_OWN_WITH_FSR=1`: as before).
+- test.33's rests by the frame time copied four times as much a frame and are off again (`VICTORY_REST_FRAMES=1`), as
+  is the trust in motion vectors, which showed artefacts around the character (`VICTORY_INTERP_TRUST=<x>`).
 
 New in v0.9.0-test.33:
 
@@ -127,7 +137,7 @@ bundled wineserver is built from Wine (LGPL-2.1-or-later), see [packaging/winese
 Leonuesen Dark startet einen Xbox-Series-Titel unter Linux und SteamOS über Proton, verpackt als ein einziges AppImage
 mit Launcher, Einstellungsmenü im Spiel (F1) und Updates aus dem Programm heraus. Spieldateien sind nicht enthalten.
 
-### Aktueller Stand (v0.9.0-test.33)
+### Aktueller Stand (v0.9.0-test.34)
 
 Testsystem: Ryzen 7 5800X3D, Radeon RX 6600 XT (8 GB, Resizable BAR aus), 32 GB RAM, SteamOS, Proton Experimental.
 Series-S-Profil, 1920×1080, Raytracing aus, FSR-Frame-Generierung 2x:
@@ -141,6 +151,17 @@ Series-S-Profil, 1920×1080, Raytracing aus, FSR-Frame-Generierung 2x:
 
 Die Grenze ist der Prozessor, nicht die Grafikkarte: Jeder Zeichenbefehl des Titels kostet die Schicht Prozessorzeit
 (vor allem seine Deskriptortabellen), die Karte arbeitet etwa ein Viertel des Bildes.
+
+Neu in v0.9.0-test.34:
+
+- **Eigene Frame-Generierung mit dem Hochskalierer des Spiels**: Mit 2x bis 4x gestartet, richten die eigenen
+  Zwischenbilder den FidelityFX-Swapchain nicht mehr ein. Mit **Hochskalierung: Spiel** behält das Spiel so seinen
+  eigenen Hochskalierer, der pro Bild weit weniger Spielspeicher kopiert (38 statt 88 MB zur Karte, 0,8 statt 21,6 MB
+  zurück, gemessen in VIctory-NVIDIA). HUD und Minimap zeichnen die eigenen Zwischenbilder über jedes gezeigte Bild.
+  Zwischen FSR und eigenen Zwischenbildern wechselt man nach einem Neustart (`LEONUESEN_OWN_WITH_FSR=1`: wie bisher).
+- Die Ruhezeiten nach der Bildzeit aus test.33 kopierten pro Bild viermal so viel und sind wieder aus
+  (`VICTORY_REST_FRAMES=1`), ebenso das Vertrauen in Bewegungsvektoren, das Artefakte um die Figur zeigte
+  (`VICTORY_INTERP_TRUST=<x>`).
 
 Neu in v0.9.0-test.33:
 

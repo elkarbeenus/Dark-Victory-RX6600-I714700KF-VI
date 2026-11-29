@@ -222,8 +222,9 @@ Commands: `--setup`, `--prebuild`, `--run`, `--capture` (diagnostics build: save
 | `VICTORY_OWN_READY_ONCE=0` | Every slot of the title's own tables gone through at every draw, as up to v0.9.0-test.24 |
 | `VICTORY_QUICK_GUARD=0` | Every look at guarded title memory takes the guards' lock for itself, also when it changes nothing, as up to v0.9.0-test.31 |
 | `VICTORY_FIRST_USE_KEEPS_EPOCH=1` | A texture's first use in a list leaves what was made ready in it as it is (on in v0.9.0-test.32 only: flicker and black textures in the open world) |
-| `VICTORY_REST_FRAMES=0` | The rest of guarded blocks the title writes again and again goes by `VICTORY_GUARD_REST` alone, not by the title's frames, as up to v0.9.0-test.32 |
-| `VICTORY_INTERP_TRUST=<x>` | Own frames in between: up to which mean luma difference a block's vector is taken (0.08); past it the nearer real frame is shown (0: every vector, as up to v0.9.0-test.32) |
+| `VICTORY_REST_FRAMES=1` | The rest of guarded blocks the title writes again and again goes by the title's frames (on in v0.9.0-test.33 only: four times the bytes copied a frame) |
+| `LEONUESEN_OWN_WITH_FSR=1` | Started with the layer's own frames in between (2x to 4x), FidelityFX's swap chain is set up too, for switching to FSR while the game runs, as from v0.9.0-test.27 to test.33 (the title then upscales with FidelityFX) |
+| `VICTORY_INTERP_TRUST=<x>` | Own frames in between: up to which mean luma difference a block's vector is taken (0.08 in v0.9.0-test.33 only, artefacts around the character); past it the nearer real frame is shown (0, default: every vector) |
 | `VICTORY_INTERP_UI=0` | With the layer's own frames in between, the overlay plane (HUD, minimap) goes to FidelityFX's swap chain and comes and goes with every frame of ours, as in v0.9.0-test.29 and test.31 |
 | `LEONUESEN_FRAMEGEN=0` | Without FidelityFX frame generation (on by default since v0.9.0-test.20 when the FidelityFX files are there; takes FidelityFX as the upscaler) |
 | `LEONUESEN_FRAMEGEN=3\|4`, `VICTORY_INTERP=<2..4>`, `VICTORY_INTERP_RADIUS=<n>` | The layer's own frames in between: 3 or 4 frames shown for each of the title's (from v0.9.0-test.26), searched within n quarter-size texels (12: 48 pixels) |
@@ -499,8 +500,9 @@ Befehle: `--setup`, `--prebuild`, `--run`, `--capture` (Diagnose-Build: speicher
 | `VICTORY_OWN_READY_ONCE=0` | Jeder Platz der eigenen Tabellen des Titels bei jedem Zeichenbefehl durchgegangen, wie bis v0.9.0-test.24 |
 | `VICTORY_QUICK_GUARD=0` | Jeder Blick auf bewachten Spielspeicher nimmt die Sperre der Wächter für sich allein, auch wenn er nichts ändert, wie bis v0.9.0-test.31 |
 | `VICTORY_FIRST_USE_KEEPS_EPOCH=1` | Die erste Nutzung einer Textur in einer Liste lässt das dort Bereitgemachte, wie es ist (nur in v0.9.0-test.32 an: Flackern und schwarze Texturen in der offenen Welt) |
-| `VICTORY_REST_FRAMES=0` | Die Ruhe bewachter Blöcke, die der Titel immer wieder beschreibt, richtet sich nur nach `VICTORY_GUARD_REST`, nicht nach seinen Bildern, wie bis v0.9.0-test.32 |
-| `VICTORY_INTERP_TRUST=<x>` | Eigene Zwischenbilder: bis zu welchem mittleren Helligkeitsunterschied der Vektor eines Blocks genommen wird (0,08); darüber das nähere echte Bild (0: jeder Vektor, wie bis v0.9.0-test.32) |
+| `VICTORY_REST_FRAMES=1` | Die Ruhe bewachter Blöcke, die der Titel immer wieder beschreibt, richtet sich nach seinen Bildern (nur in v0.9.0-test.33 an: viermal so viel kopiert pro Bild) |
+| `LEONUESEN_OWN_WITH_FSR=1` | Mit eigenen Zwischenbildern (2x bis 4x) gestartet, wird auch der FidelityFX-Swapchain eingerichtet, zum Wechsel zu FSR im laufenden Spiel, wie von v0.9.0-test.27 bis test.33 (der Titel skaliert dann mit FidelityFX hoch) |
+| `VICTORY_INTERP_TRUST=<x>` | Eigene Zwischenbilder: bis zu welchem mittleren Helligkeitsunterschied der Vektor eines Blocks genommen wird (0,08 nur in v0.9.0-test.33, Artefakte um die Figur); darüber das nähere echte Bild (0, Standard: jeder Vektor) |
 | `VICTORY_INTERP_UI=0` | Mit den eigenen Zwischenbildern geht die Anzeigen-Ebene (HUD, Minimap) an den FidelityFX-Swapchain und flackert mit jedem eigenen Bild, wie in v0.9.0-test.29 und test.31 |
 | `LEONUESEN_FRAMEGEN=0` | Ohne FidelityFX-Frame-Generierung (seit v0.9.0-test.20 standardmäßig an, wenn die FidelityFX-Dateien da sind; nimmt FidelityFX als Hochskalierer) |
 | `LEONUESEN_FRAMEGEN=3\|4`, `VICTORY_INTERP=<2..4>`, `VICTORY_INTERP_RADIUS=<n>` | Eigene Zwischenbilder der Schicht: 3 oder 4 gezeigte Bilder je Bild des Titels (ab v0.9.0-test.26), gesucht innerhalb von n Texeln in Viertelgröße (12: 48 Pixel) |
