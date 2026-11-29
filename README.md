@@ -9,7 +9,7 @@ files are included.
 
 ### Status
 
-Test builds (current: v0.9.0-test.17). Test system: Ryzen 7 5800X3D, Radeon RX 6600 XT (8 GB, Resizable BAR off),
+Test builds (current: v0.9.0-test.18). Test system: Ryzen 7 5800X3D, Radeon RX 6600 XT (8 GB, Resizable BAR off),
 32 GB RAM plus 32 GiB swap, SteamOS, Proton Experimental, Steam Controller.
 
 Measured on that system at 1920×1080, ray tracing off:
@@ -44,6 +44,9 @@ Measured on that system at 1920×1080, ray tracing off:
   in parts: in v0.9.0-test.15 the process ran about 430 ms of processor time a frame on all threads at 60 ms a frame,
   two thirds of the recording threads' time in binding descriptor tables (13 to 15 µs each, 7,000 to 12,000 a frame).
 - v0.9.0-test.17 is v0.9.0-test.16 that also starts cleanly after an update made by an older build.
+- v0.9.0-test.18 drops the refreshes of copies already known to copy nothing before the kernel is asked about them
+  or a thread is woken, also when there are many (after Dark VIctory 4ecf4d95). In v0.9.0-test.15's measuring run
+  6,757 of 7,775 refreshes a frame copied nothing, and refreshes took 18.4 ms of the preparing thread's frame.
 
 Known open problems, being worked on:
 
@@ -197,7 +200,7 @@ AppImage. Spieldateien sind nicht enthalten.
 
 ### Stand
 
-Testbuilds (aktuell: v0.9.0-test.17). Testsystem: Ryzen 7 5800X3D, Radeon RX 6600 XT (8 GB, Resizable BAR aus),
+Testbuilds (aktuell: v0.9.0-test.18). Testsystem: Ryzen 7 5800X3D, Radeon RX 6600 XT (8 GB, Resizable BAR aus),
 32 GB RAM plus 32 GiB Swap, SteamOS, Proton Experimental, Steam Controller.
 
 Gemessen auf diesem System bei 1920×1080, Raytracing aus:
@@ -237,6 +240,10 @@ Gemessen auf diesem System bei 1920×1080, Raytracing aus:
   Prozessorzeit pro Bild bei 60 ms pro Bild, zwei Drittel der Zeit der Aufnahme-Threads im Binden von
   Deskriptor-Tabellen (13 bis 15 µs je Tabelle, 7.000 bis 12.000 pro Bild).
 - v0.9.0-test.17 ist v0.9.0-test.16, das auch nach einem Update durch einen älteren Build sauber startet.
+- v0.9.0-test.18 verwirft Auffrischungen von Kopien, die bekanntermaßen nichts kopieren, bevor der Kernel dazu
+  gefragt oder ein Thread geweckt wird, auch wenn es viele sind (nach Dark VIctory 4ecf4d95). Im Messlauf von
+  v0.9.0-test.15 kopierten 6.757 von 7.775 Auffrischungen pro Bild nichts, und die Auffrischungen kosteten den
+  vorbereitenden Thread 18,4 ms pro Bild.
 
 Bekannte offene Probleme, an denen gearbeitet wird:
 
