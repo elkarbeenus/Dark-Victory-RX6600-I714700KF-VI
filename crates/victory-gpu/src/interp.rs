@@ -16,6 +16,7 @@
 //!      the new one forward along 1 - t where those agree, the plain blend
 //!      where the two pictures agree (the HUD, a wall), the nearer picture
 //!      where no vector explains the change (a cut, a fade).
+//!
 //! The first made frame is presented in place of the title's at its own
 //! present; a thread of ours ([`run`]) presents the others and then the
 //! title's picture, each a step of the recent frame time later. A present of

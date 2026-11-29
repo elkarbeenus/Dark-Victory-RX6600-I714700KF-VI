@@ -116,7 +116,7 @@ darksidexc, a fork tuned for the Radeon RX 6600 (8 GB, RDNA2): on Windows with a
 10 fps in the map on the Series S profile with FidelityFX. It builds on avatarmanz/VIctory-7900XTX, fxceless/victory-fork,
 DexNom, Belobug, myokex/victory-amd, cool_fox and **[Marvisak/VIctory](https://github.com/Marvisak/VIctory)**. Its own
 README, with every credit and its measurements, is kept in
-[docs/dark/README-upstream.md](docs/dark/README-upstream.md). All rendering work belongs to its authors.
+[docs/dark/README-upstream.md](dark/README-upstream.md). All rendering work belongs to its authors.
 
 Taken over for Proton: from **cool_fox** the pipeline library under Proton, the rescue of dead pipeline workers, the
 write watch in pieces, placeholders for reserved memory and the texture pool's reserve; from **simon0302010** the
@@ -145,7 +145,7 @@ are (mouths that move, #927) and textures made due again after reads into their 
   translated into the shader cache (`victory shaders`); at every start the host pipelines that earlier runs drew with
   are made before the title starts (`victory warm`). Progress shows as a bar in the terminal and a window.
 - A wineserver that keeps memory views in a tree (Wine bug 60868), built in CI from the Wine of Proton Experimental
-  ([packaging/wineserver](packaging/wineserver/README.md)). The launcher runs Proton through a copy of its folder made
+  ([packaging/wineserver](../packaging/wineserver/README.md)). The launcher runs Proton through a copy of its folder made
   of hard links with that wineserver, checks once per Proton version that the two fit, and otherwise keeps Proton's own.
 - `VICTORY_POOL_NO_ASSERT=1` (from mangrove, after WalliceCariasPerussio) turns the title's stop on a full pool
   (7–8 minutes into the opening scene, VIctory #698) into the allocator's own null return.
@@ -246,8 +246,8 @@ Logs: `~/.local/share/leonuesen/logs`. Caches: `~/.local/share/leonuesen/cache-d
 
 ### License
 
-GPL-3.0, as VIctory and the forks it builds on (see [LICENSE](LICENSE)). The bundled wineserver is built from Wine
-(LGPL-2.1-or-later) plus the view-tree change described in [packaging/wineserver](packaging/wineserver/README.md).
+GPL-3.0, as VIctory and the forks it builds on (see [LICENSE](../LICENSE)). The bundled wineserver is built from Wine
+(LGPL-2.1-or-later) plus the view-tree change described in [packaging/wineserver](../packaging/wineserver/README.md).
 
 ---
 
@@ -377,7 +377,7 @@ darksidexc, einem Fork für die Radeon RX 6600 (8 GB, RDNA2): unter Windows mit 
 etwa 10 fps auf der Karte im Series-S-Profil mit FidelityFX. Er baut auf avatarmanz/VIctory-7900XTX,
 fxceless/victory-fork, DexNom, Belobug, myokex/victory-amd, cool_fox und
 **[Marvisak/VIctory](https://github.com/Marvisak/VIctory)** auf. Seine eigene README mit allen Danksagungen und
-Messungen liegt unter [docs/dark/README-upstream.md](docs/dark/README-upstream.md). Die gesamte Render-Arbeit gehört
+Messungen liegt unter [docs/dark/README-upstream.md](dark/README-upstream.md). Die gesamte Render-Arbeit gehört
 ihren Autoren.
 
 Für Proton übernommen: von **cool_fox** die Pipeline-Bibliothek unter Proton, die Rettung toter Pipeline-Worker, die
@@ -411,7 +411,7 @@ werden (schwarze Gesichter).
   gezeichnet haben, gebaut, bevor der Titel startet (`victory warm`). Der Fortschritt erscheint als Balken im Terminal
   und als Fenster.
 - Ein wineserver, der Speicheransichten in einem Baum hält (Wine-Bug 60868), in der CI aus dem Wine von Proton
-  Experimental gebaut ([packaging/wineserver](packaging/wineserver/README.md)). Der Launcher startet Proton über eine
+  Experimental gebaut ([packaging/wineserver](../packaging/wineserver/README.md)). Der Launcher startet Proton über eine
   Kopie seines Ordners aus harten Links mit diesem wineserver, prüft einmal pro Proton-Version, ob beide
   zusammenpassen, und behält sonst Protons eigenen.
 - `VICTORY_POOL_NO_ASSERT=1` (aus mangrove, nach WalliceCariasPerussio) verwandelt den Halt des Titels bei vollem Pool
@@ -518,6 +518,6 @@ Logs: `~/.local/share/leonuesen/logs`. Caches: `~/.local/share/leonuesen/cache-d
 
 ### Lizenz
 
-GPL-3.0, wie VIctory und die Forks, auf denen es aufbaut (siehe [LICENSE](LICENSE)). Der mitgelieferte wineserver ist
-aus Wine (LGPL-2.1-or-later) plus der in [packaging/wineserver](packaging/wineserver/README.md) beschriebenen
+GPL-3.0, wie VIctory und die Forks, auf denen es aufbaut (siehe [LICENSE](../LICENSE)). Der mitgelieferte wineserver ist
+aus Wine (LGPL-2.1-or-later) plus der in [packaging/wineserver](../packaging/wineserver/README.md) beschriebenen
 Baum-Änderung gebaut.
