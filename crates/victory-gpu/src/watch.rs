@@ -2447,6 +2447,87 @@ fn protect_outside(
     g
 }
 
+/// Whether a submission guards the view memory its steps refresh in one
+/// go after its one asking (`VICTORY_GUARD_BATCH=0`: each refresh guards its
+/// own range, as up to v0.9.0-test.34).
+///
+/// Ported from FoxHound PR #80 (from VIctory-NVIDIA a6567e07): each refresh
+/// of a copy of view memory guarded its own range in rounds of the guards'
+/// lock and one more to publish, on the submitting thread and the refresh
+/// threads beside it, which mostly waited for each other. There it took the
+/// guards by refreshes from 156 to 60 a frame (20 to 7 ms), publishing from
+/// 5 to 1 ms, and a run checking every refresh found no stale copy.
+fn guard_batch() -> bool {
+    #[cfg(test)]
+    return BATCH_IN_TEST.get();
+    #[cfg(all(feature = "diagnostics", not(test)))]
+    if let Some(on) = crate::ab::pick("VICTORY_GUARD_BATCH") {
+        return on;
+    }
+    #[cfg(not(test))]
+    {
+        static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        *ON.get_or_init(|| std::env::var_os("VICTORY_GUARD_BATCH").is_none_or(|v| v != "0"))
+    }
+}
+
+#[cfg(test)]
+thread_local! {
+    /// [`guard_batch`], for this thread's askings (the stress tests turn it on).
+    static BATCH_IN_TEST: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Guards `ranges` of view memory ahead of their refreshes ([`guard_batch`]):
+/// the blocks written since are noted in the journal with one asking's number
+/// and published, and the refreshes then read the journal with no lock. A
+/// block written after this is not published, and its refresh guards it as
+/// before. The ranges are held from other askings meanwhile, in the order of
+/// their addresses.
+pub(crate) fn guard_ahead(ranges: &[(usize, usize)]) {
+    if !guard_batch() || !light() {
+        return;
+    }
+    let mut pieces: Vec<(usize, usize)> = ranges
+        .iter()
+        .filter(|r| r.0 < r.1 && !published(r.0, r.1))
+        .map(|&(start, end)| (start / PAGE, end.div_ceil(PAGE)))
+        .collect();
+    if pieces.len() < 2 {
+        return;
+    }
+    install();
+    pieces.retain(|&(first, _)| {
+        PROTECTED.any(first, first + 1) || inspect_guards(|g| g.protected.contains(first) || g.absent.contains(first))
+    });
+    if pieces.len() < 2 {
+        return;
+    }
+    pieces.sort_unstable();
+    let mut blocks: Vec<(usize, usize)> = Vec::with_capacity(pieces.len());
+    for (first, last) in pieces {
+        match blocks.last_mut() {
+            Some(run) if first <= run.1 => run.1 = run.1.max(last),
+            _ => blocks.push((first, last)),
+        }
+    }
+    let _held: Vec<Asking> = blocks.iter().map(|&(first, last)| Asking::hold(first, last)).collect();
+    let mut written = Vec::new();
+    for &(first, last) in &blocks {
+        if let Some(pages) = guard(first * PAGE, last * PAGE) {
+            written.extend(pages);
+        }
+    }
+    if !written.is_empty() {
+        let mut j = journal_mut();
+        let now = next_asking();
+        for &page in &written {
+            j.note(page, WHOLE, now);
+        }
+        drop(j);
+        publish(&written);
+    }
+}
+
 /// The blocks of `[first, last)` that are neither clean nor known to be
 /// holes. A frame asks about some 10 GB of view memory, 150,000 blocks,
 /// nearly all clean.
@@ -5165,6 +5246,16 @@ mod many_askers_tests {
         writes_to_views_are_not_lost::<1>(0);
     }
 
+    /// The same with a submission's batches of guards before half the
+    /// askings (FoxHound PR #80's test): fails within a few rounds if a batch
+    /// does not note what it guarded.
+    #[test]
+    fn no_write_to_views_is_lost_with_batched_guards() {
+        views_stress::<1>(0, true);
+        views_stress::<3>(0, true);
+        views_stress::<1>(50, true);
+    }
+
     /// The same with blocks that rest after a write ([`super::rest`]).
     #[test]
     fn no_write_to_resting_views_is_lost_between_askers() {
@@ -5183,6 +5274,12 @@ mod many_askers_tests {
     }
 
     fn writes_to_views_are_not_lost<const VIEWS: usize>(rest: u64) {
+        views_stress::<VIEWS>(rest, false);
+    }
+
+    /// [`writes_to_views_are_not_lost`], with a submission's batch
+    /// ([`super::guard_ahead`]) before half the askings when `batched`.
+    fn views_stress<const VIEWS: usize>(rest: u64, batched: bool) {
         let rest = std::time::Duration::from_micros(rest);
         const PAGES: usize = 12;
         const THREADS: usize = 8;
@@ -5243,6 +5340,7 @@ mod many_askers_tests {
                 let (by_bits, past, title_beside) = (&by_bits, &past, &title_beside);
                 s.spawn(move || {
                     super::REST_IN_TEST.set(rest);
+                    super::BATCH_IN_TEST.set(batched);
                     let mut last = [[0u64; PAGES]; VIEWS];
                     let mut seed = t as u64 * 7919 + 1;
                     let mut next = |n: usize| {
@@ -5306,6 +5404,11 @@ mod many_askers_tests {
                                 *l = now;
                             }
                             continue;
+                        }
+                        if super::BATCH_IN_TEST.get() && next(2) == 0 {
+                            // A submission's batch over this range and another.
+                            let o = (page + PAGES / 2) % PAGES;
+                            super::guard_ahead(&[(at + from * PAGE, at + to * PAGE), (at + o * PAGE, at + (o + 1) * PAGE)]);
                         }
                         let (now, written) = writes(at + from * PAGE, at + to * PAGE, true).expect("a view");
                         let number = written.iter().find(|w| w.0 == at / PAGE + page).map_or(0, |w| w.1);

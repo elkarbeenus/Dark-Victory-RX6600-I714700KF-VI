@@ -6589,6 +6589,14 @@ impl Host {
             SPLIT[8].fetch_add(split.so_far(), Ordering::Relaxed);
             stage.next("submit: asking the write watch");
             crate::watch::ask_once(&ranges);
+            // The guarded view memory the steps refresh, guarded in one go
+            // (`watch::guard_ahead`): the refreshes find it published.
+            let guarded: Vec<(usize, usize)> = refreshes
+                .iter()
+                .filter(|(shadow, _, _)| shadow.guarded_copy())
+                .map(|&(_, from, to)| (from, to))
+                .collect();
+            crate::watch::guard_ahead(&guarded);
             #[cfg(feature = "diagnostics")]
             split.part(0);
             stage.next("submit: title bytes under flights' writes");

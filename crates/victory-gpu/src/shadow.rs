@@ -3427,6 +3427,12 @@ fn refresh_pages(
 }
 
 impl Shadow {
+    /// Whether this copy is of view memory the guards watch (taken ahead by
+    /// [`crate::watch::guard_ahead`]).
+    pub(crate) fn guarded_copy(&self) -> bool {
+        self.watched.load(Ordering::Relaxed) == GUARDED
+    }
+
     /// The host GPU address of a title address inside the buffer.
     pub(crate) fn gpu(&self, address: u64) -> u64 {
         self.gpu + (address - self.start)
