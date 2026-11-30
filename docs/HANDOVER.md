@@ -46,6 +46,13 @@ kritisch – eigene bessere Ideen sind ausdrücklich erwünscht.
   gefunden: Asking-Nummer wird nach `guard()` vergeben (writes_after), `Asking::hold` serialisiert überlappende
   Fragen; Verdacht: Schreiben über eine zweite Ansicht/`writing()`/`landed_beside` während des Armierens. Nächster
   Schritt: Test mit OUTSIDE_IN_TEST=true lokal nachvollziehen (CI-Log: watch.rs:5309), dann erst wieder einschalten.
+  Befund 30.11. (CI-Lauf 46300573928, Commit 2c0c07c): Meldungen „1 views, page N, through X (2|6), asked at X:
+  <alt> is not after <letzte>“ – also eine einzige Ansicht, gewöhnlicher Schreibzugriff (2) oder `writing()` + Schreiben
+  (6), mit Ruhe 0 und 50 µs. Geprüft und nicht die Ursache: `put_beside`/Store neben dem Wächter (setzt BESIDE ohne
+  Sperre, wird später gemeldet), `landed_beside` (Journal), Alias-Läufe (bleiben unter der Sperre), `Asking::hold`
+  (serialisiert überlappende Fragen; Asking-Nummer nach `guard()`). Offen: Wege, die `guard()` ohne Journal-Notiz
+  aufrufen oder Seiten „by bits“ ohne Hold beantworten (`writes_after` Zeile ~27, `published`), und `partition_journal`.
+  Idee: im Test die Reihenfolge mitschreiben (faultbook) und den ersten Verstoß ausgeben.
 - Werte des Testers: „Dunkle Bereiche“ 0.8, Eigene Werte (LOD 0.30, Gras 0, Cull 2.5–4.0, TexSpeed 14, SSRO 1),
   Vollbild, Hochskalierung zuletzt „Spiel“, Resizable BAR im BIOS aus.
 
@@ -59,6 +66,18 @@ kritisch – eigene bessere Ideen sind ausdrücklich erwünscht.
 - Resizable BAR beim Tester aus (256 MB sichtbar): Mit ReBAR könnten Uploads direkt in den Kartenspeicher
   (`VICTORY_SEND_BAR`, gemessen auf anderem System als Verlust); ein Versuch wert, nur mit A/B.
 - Eigene 2x ohne FidelityFX: Ferne unscharf mit Hochskalierer „Spiel“.
+
+## Stand der Szene (30.11., 15 Uhr)
+- Upstream neu seit 29.11. abends: #3878 (Vergleich der Rückkopier-Bereiche einer Übergabe parallel auf dem
+  Kopier-Pool, `VICTORY_PARALLEL_COPY_BACK`, aus; passt zu unseren 22–29 ms Zurückkopieren, eigener Code, nur als Idee),
+  #3864 (typlose Textur-Views, Sampler-Heap), #3860/#3870/#3858 (volle Deskriptor-Heaps), #3793 (Sammel-Commit aus
+  einem Fork „VIctory-32FPS“), #3861 (nativer 720p-Series-S-Modus). Rest: Werkzeuge, Konfiguration, Shader.
+- VIctory-NVIDIA (29.11. 14:51): Merges „perf-shadow-refresh-hotpath“ (1ae4ca8) und „perf-single-pass-ask-once“
+  (d3035ad): Feinarbeit in shadow.rs/watch.rs ihrer Linie, patcht nicht auf unseren Code, ungemessen.
+- VIctory-Drumroll (liam-mcelhaney122): Forschungs-Fork (DexNom-Linie), Stufen A Deskriptoren beim Befüllen, B eigener
+  Kartenspeicher statt Überwachung (174-MB-Puffer, nur-schreibende Puffer, nicht zurückkopieren was der Titel nie liest),
+  C Host-Listen. Ziel laut eigenem README nicht erreicht, alles aus, 16–28 fps im Eröffnungsfilm (5600X/3080 Ti).
+  **Besitzer: abwarten, nichts übernehmen.**
 
 ## Nützliche Upstream-PRs (Marvisak/VIctory, `git ls-remote … refs/pull/*/head`, Titel in einer Sitzung gesammelt)
 Unser `watch.rs` ist ein anderer Entwurf (5.200 Zeilen gegen 1.450): nur Ideen übernehmen, nicht Code.
