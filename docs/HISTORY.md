@@ -222,6 +222,7 @@ Commands: `--setup`, `--prebuild`, `--run`, `--capture` (diagnostics build: save
 | `VICTORY_OWN_READY_ONCE=0` | Every slot of the title's own tables gone through at every draw, as up to v0.9.0-test.24 |
 | `VICTORY_QUICK_GUARD=0` | Every look at guarded title memory takes the guards' lock for itself, also when it changes nothing, as up to v0.9.0-test.31 |
 | `VICTORY_GUARD_OUTSIDE=1` | A refresh makes the blocks it took read-only with the guards' lock let go (not ready: two tests of the guards fail with it; off) |
+| `VICTORY_GUARD_BATCH=0` | Each refresh guards its own range of view memory, as up to v0.9.0-test.34 (from test.35 a submission guards them in one go, FoxHound PR #80) |
 | `VICTORY_FIRST_USE_KEEPS_EPOCH=1` | A texture's first use in a list leaves what was made ready in it as it is (on in v0.9.0-test.32 only: flicker and black textures in the open world) |
 | `VICTORY_REST_FRAMES=1` | The rest of guarded blocks the title writes again and again goes by the title's frames (on in v0.9.0-test.33 only: four times the bytes copied a frame) |
 | `LEONUESEN_OWN_WITH_FSR=1` | Started with the layer's own frames in between (2x to 4x), FidelityFX's swap chain is set up too, for switching to FSR while the game runs, as from v0.9.0-test.27 to test.33 (the title then upscales with FidelityFX) |
@@ -501,6 +502,7 @@ Befehle: `--setup`, `--prebuild`, `--run`, `--capture` (Diagnose-Build: speicher
 | `VICTORY_OWN_READY_ONCE=0` | Jeder Platz der eigenen Tabellen des Titels bei jedem Zeichenbefehl durchgegangen, wie bis v0.9.0-test.24 |
 | `VICTORY_QUICK_GUARD=0` | Jeder Blick auf bewachten Spielspeicher nimmt die Sperre der Wächter für sich allein, auch wenn er nichts ändert, wie bis v0.9.0-test.31 |
 | `VICTORY_GUARD_OUTSIDE=1` | Ein Auffrischen schützt die genommenen Blöcke ohne die Wächter-Sperre (nicht fertig: zwei Wächter-Tests schlagen damit fehl; aus) |
+| `VICTORY_GUARD_BATCH=0` | Jedes Auffrischen bewacht seinen Bereich selbst, wie bis v0.9.0-test.34 (ab test.35 bewacht eine Übergabe sie in einem Durchgang, FoxHound PR #80) |
 | `VICTORY_FIRST_USE_KEEPS_EPOCH=1` | Die erste Nutzung einer Textur in einer Liste lässt das dort Bereitgemachte, wie es ist (nur in v0.9.0-test.32 an: Flackern und schwarze Texturen in der offenen Welt) |
 | `VICTORY_REST_FRAMES=1` | Die Ruhe bewachter Blöcke, die der Titel immer wieder beschreibt, richtet sich nach seinen Bildern (nur in v0.9.0-test.33 an: viermal so viel kopiert pro Bild) |
 | `LEONUESEN_OWN_WITH_FSR=1` | Mit eigenen Zwischenbildern (2x bis 4x) gestartet, wird auch der FidelityFX-Swapchain eingerichtet, zum Wechsel zu FSR im laufenden Spiel, wie von v0.9.0-test.27 bis test.33 (der Titel skaliert dann mit FidelityFX hoch) |

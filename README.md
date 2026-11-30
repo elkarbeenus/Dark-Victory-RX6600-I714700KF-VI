@@ -7,7 +7,7 @@
 Leonuesen Dark runs an Xbox Series title on Linux and SteamOS through Proton, packed as a single AppImage with a
 launcher, an in-game settings menu (F1) and updates from inside the program. No game files are included.
 
-### Current state (v0.9.0-test.34)
+### Current state (v0.9.0-test.35)
 
 Test system: Ryzen 7 5800X3D, Radeon RX 6600 XT (8 GB, Resizable BAR off), 32 GB RAM, SteamOS, Proton Experimental.
 Series S profile, 1920×1080, ray tracing off, FSR frame generation 2x:
@@ -21,6 +21,13 @@ Series S profile, 1920×1080, ray tracing off, FSR frame generation 2x:
 
 The processor is the limit, not the graphics card: each of the title's draws costs the layer processor time (its
 descriptor tables above all), the card works about a quarter of the frame.
+
+New in v0.9.0-test.35:
+
+- **A submission guards the memory it refreshes in one go** (ported from FoxHound PR #80, from VIctory-NVIDIA): each
+  refresh guarded its own range in rounds of one shared lock, and the threads mostly waited for each other. There it
+  took the guard work from 20 to 7 ms a frame with no stale copy found. A stress test with writes all the while checks
+  that nothing is lost (`VICTORY_GUARD_BATCH=0`: as before). The Debug run switches it on and off every 30 seconds.
 
 New in v0.9.0-test.34:
 
@@ -137,7 +144,7 @@ bundled wineserver is built from Wine (LGPL-2.1-or-later), see [packaging/winese
 Leonuesen Dark startet einen Xbox-Series-Titel unter Linux und SteamOS über Proton, verpackt als ein einziges AppImage
 mit Launcher, Einstellungsmenü im Spiel (F1) und Updates aus dem Programm heraus. Spieldateien sind nicht enthalten.
 
-### Aktueller Stand (v0.9.0-test.34)
+### Aktueller Stand (v0.9.0-test.35)
 
 Testsystem: Ryzen 7 5800X3D, Radeon RX 6600 XT (8 GB, Resizable BAR aus), 32 GB RAM, SteamOS, Proton Experimental.
 Series-S-Profil, 1920×1080, Raytracing aus, FSR-Frame-Generierung 2x:
@@ -151,6 +158,14 @@ Series-S-Profil, 1920×1080, Raytracing aus, FSR-Frame-Generierung 2x:
 
 Die Grenze ist der Prozessor, nicht die Grafikkarte: Jeder Zeichenbefehl des Titels kostet die Schicht Prozessorzeit
 (vor allem seine Deskriptortabellen), die Karte arbeitet etwa ein Viertel des Bildes.
+
+Neu in v0.9.0-test.35:
+
+- **Eine Übergabe bewacht den Speicher, den sie auffrischt, in einem Durchgang** (übertragen aus FoxHound PR #80, aus
+  VIctory-NVIDIA): Jedes Auffrischen bewachte seinen Bereich in eigenen Runden einer gemeinsamen Sperre, und die
+  Threads warteten meist aufeinander. Dort sank die Wächter-Arbeit von 20 auf 7 ms pro Bild, ohne veraltete Kopie. Ein
+  Stresstest mit ständigen Schreibzugriffen prüft, dass nichts verloren geht (`VICTORY_GUARD_BATCH=0`: wie bisher).
+  Der Debug-Lauf schaltet es alle 30 Sekunden an und aus.
 
 Neu in v0.9.0-test.34:
 

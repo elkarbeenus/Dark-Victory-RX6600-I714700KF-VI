@@ -1,4 +1,4 @@
-# Übergabe für neue Sitzungen (Stand 29.11.2026, Release v0.9.0-test.34; main danach)
+# Übergabe für neue Sitzungen (Stand 30.11.2026, v0.9.0-test.35)
 
 Diese Datei wird bei jedem Build aktualisiert. Eine neue Sitzung liest sie zuerst und setzt hier an: Stand, Messwerte,
 Regeln, Plan. Antworte dem Besitzer immer auf Deutsch. Lies alles, bevor du etwas änderst, und prüfe den Plan selbst
@@ -30,7 +30,17 @@ kritisch – eigene bessere Ideen sind ausdrücklich erwünscht.
 - Die Menü-Crate (packaging/menu) hat Edition 2021: keine let-chains dort.
 - Logs: neben dem AppImage `Leonuesen-master.log` (Link aufs neueste), alle unter `~/.local/share/leonuesen/logs/`. Debug-Knopf im Startfenster = Diagnose-Build (victory-diag.exe) mit Teilzeiten.
 
-## Stand: Release v0.9.0-test.34, main mit nicht freigeschalteter Wächter-Arbeit
+## Stand v0.9.0-test.35
+- test.35 = test.34 + `VICTORY_GUARD_BATCH` (an, 5fd4471): nach `ask_once` bewacht die Übergabe alle Bereiche ihrer
+  Refreshes gebündelter Kopien (`Shadow::guarded_copy`) mit `watch::guard_ahead` (Bereiche zusammenführen, nach Adresse
+  `Asking::hold`, je Bereich `guard`, Journal-Notiz mit einer Asking-Nummer, `publish`). Von Hand aus FoxHound PR #80
+  (readmet3xt-lab/foxhound, Grein; aus VIctory-NVIDIA a6567e07) übertragen; dort 156 → 60 Wächter-Runden, 20 → 7 ms.
+  Test `no_write_to_views_is_lost_with_batched_guards` (views_stress mit Batches). Debug-Lauf A/B:
+  `VICTORY_AB=30,VICTORY_GUARD_BATCH` (AppRun). Erwartung ungemessen; mit dem Log des Besitzers prüfen.
+- FoxHound v0.8.2 (30.11.) außerdem: Übergaben überlappt („next submission prepared while the current one is sent“,
+  Schreibüberwachung parallel zu den ersten Schritten) – nächster Kandidat zum Übertragen.
+
+## Vorher: Release v0.9.0-test.34, Wächter-Arbeit nicht freigeschaltet
 - Ziel des Besitzers: **native fps** (Frame-Gen für ihn abgehakt, Texturen laden passt), 30 fps nativ als Ziel.
 - **Basis in der Test-Szene (Haus → Auto → Fahren): 8–9 echte fps, 115–123 ms/Bild, Vorbereitung 82–86 ms,
   8.200–9.000 Draws.** test.29/31/32/34 liegen gleichauf, test.33 war schlechter (6,9). „Flüssiger“ fühlte sich
