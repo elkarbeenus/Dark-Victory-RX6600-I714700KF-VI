@@ -191,7 +191,7 @@ fn report(frame: u64, quiet: u64, now: u64) {
         }
         open.push((oldest, line));
     }
-    open.sort_by(|a, b| b.0.cmp(&a.0));
+    open.sort_by_key(|o| std::cmp::Reverse(o.0));
     if open.is_empty() {
         tracing::warn!(
             "no picture for {quiet} s (since frame {frame}): none of our spans is open, so no thread waits inside our code; the title waits for something of its own (or for a value it expects us to have written)"
