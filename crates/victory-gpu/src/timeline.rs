@@ -36,24 +36,40 @@ pub use record::{Span, span};
 #[cfg(all(windows, feature = "diagnostics"))]
 pub(crate) use record::{called, capture_epoch, card_wait, on, polled, presented, sent, ticks, title_thread, told};
 
-/// A span of ours: from where it is made until it is dropped.
+/// A span of ours: from where it is made until it is dropped. (Without the
+/// diagnostics it is only noted for the stall report, [`crate::stall`].)
 #[cfg(not(all(windows, feature = "diagnostics")))]
-pub struct Span;
+pub struct Span {
+    /// Its place among the thread's open spans.
+    at: u8,
+}
 
 #[cfg(not(all(windows, feature = "diagnostics")))]
 impl Span {
     /// The span ends here and another begins.
     #[inline(always)]
-    pub fn next(&mut self, _name: &'static str) {}
+    pub fn next(&mut self, name: &'static str) {
+        crate::stall::renamed(self.at, name);
+    }
 
     /// The span ends here.
     #[inline(always)]
     pub fn end(self) {}
 }
 
+#[cfg(not(all(windows, feature = "diagnostics")))]
+impl Drop for Span {
+    #[inline(always)]
+    fn drop(&mut self) {
+        crate::stall::left(self.at);
+    }
+}
+
 /// A span named `name`.
 #[cfg(not(all(windows, feature = "diagnostics")))]
 #[inline(always)]
-pub fn span(_name: &'static str) -> Span {
-    Span
+pub fn span(name: &'static str) -> Span {
+    Span {
+        at: crate::stall::entered(name),
+    }
 }

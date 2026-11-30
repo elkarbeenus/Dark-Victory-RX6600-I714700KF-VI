@@ -30,6 +30,31 @@ kritisch – eigene bessere Ideen sind ausdrücklich erwünscht.
 - Die Menü-Crate (packaging/menu) hat Edition 2021: keine let-chains dort.
 - Logs: neben dem AppImage `Leonuesen-master.log` (Link aufs neueste), alle unter `~/.local/share/leonuesen/logs/`. Debug-Knopf im Startfenster = Diagnose-Build (victory-diag.exe) mit Teilzeiten.
 
+## Stand v0.9.0-test.36
+- Logs test.35 (30.11. abends): (1) Absturz nach ~3 min: ab 20:20:37 keine Bilder, Karte untätig, keine
+  victory-Threads aktiv, ein title-main 99 % und einer ~38 % für 30 s, dann Wächter des Titels (Schreiben nach 0 bei
+  Image+0x2215c35, aufgerufen von +0x2215eca; VKtory entschärft diesen Block). Ursache offen: Deadlock im Code der
+  Schicht oder ein nie gesetzter Wert, auf den der Titel spinnt. (2) Zweiter Lauf ohne Absturz: echt 9–11 fps (am
+  Ende 7–8), 90–130 ms/Bild, Vorbereitung 55–90 ms (Kopien 27–43, Zurückkopieren 19–27), Karte 60–78 % ausgelastet,
+  5.000–8.800 Draws. FSR-Frame-Gen: real_fps = generated_fps (≈10 + 10 → Overlay 19–22); eigene 2x: ~10 Zusatzbilder/s.
+  „Zeitlupe“ = 10 echte fps + Frame-Gen-Verzögerung; ob der Titel seine Zeit bei niedriger Bildrate bremst, ist
+  unbewiesen (VKtory, docs/learnings/picture-gate.md: der Titel liest die Wanduhr; Takt über frame::set_interval 30 fps).
+  Erster Start mit Spielgrafik „Leistung“: Nach 19 s F1 gedrückt, noch in der Ladephase (4 Draws, 30 fps), die beim
+  zweiten Start 37 s dauerte; kein Hinweis, dass „Leistung“ schwarz macht (Besitzer gefragt, ob er den Reiter meinte).
+- test.36: `VICTORY_GUARD_BATCH` standardmäßig **aus** (=1 an), A/B im Debug-Lauf mit `VICTORY_ASK_FIRST`
+  (`VICTORY_AB=30,VICTORY_GUARD_BATCH,VICTORY_ASK_FIRST`).
+- `VICTORY_ASK_FIRST` (an): aus FoxHound 1af17ab / VIctory-NVIDIA edbf86e8. `watch::first/ask_first/AskedFirst/ask_more`;
+  in `host.rs submit` beginnt die Frage bei `late` neben den ersten Schritten (Thread „victory-ask“), danach
+  `ask_once`, falls auf Flüge gewartet wurde, sonst `ask_more` für Ungehaltenes. Zähler `ASKED_FIRST` im Split-Log.
+  Test `an_asking_begun_first_is_made_and_more_is_asked_for`.
+- Neu `stall.rs` (Thread „victory-stall“, ab erstem Present): Jede `timeline::span` notiert ihren Namen in der Zeile
+  ihres Threads (ohne Uhr; Sekunden zählt der Melder). Kein Bild seit 8 s und nochmals 20 s → WARN mit allen offenen
+  Spans je Thread (älteste zuerst) oder „none of our spans is open“. `VICTORY_STALL_REPORT=0`: aus.
+- Bildratenbegrenzung: F1 Leistung → `LEONUESEN_FPS_LIMIT` (0/20/24/30), AppRun `hud()` hängt
+  `fps_limit=N,fps_limit_method=late` an MANGOHUD_CONFIG; mit LEONUESEN_HUD=0 nur `no_display` + Limit.
+- Nicht gemacht und warum: VKtorys Wächter-Entschärfung (bei echtem Hänger friert das Spiel dann endlos statt
+  abzustürzen; erst die Hänger-Meldung auswerten). eikkapine-Freigabe untätiger Kartenkopien (Speicher, nicht fps).
+
 ## Stand v0.9.0-test.35
 - test.35 = test.34 + `VICTORY_GUARD_BATCH` (an, 5fd4471): nach `ask_once` bewacht die Übergabe alle Bereiche ihrer
   Refreshes gebündelter Kopien (`Shadow::guarded_copy`) mit `watch::guard_ahead` (Bereiche zusammenführen, nach Adresse

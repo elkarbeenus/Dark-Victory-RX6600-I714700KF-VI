@@ -6488,6 +6488,32 @@ impl Host {
         let ahead = Split::begin();
         #[cfg(feature = "diagnostics")]
         SPLIT[11].fetch_add(called.elapsed().as_nanos() as u64, Ordering::Relaxed);
+        // `VICTORY_ASK_FIRST` (watch::first): the submission's one asking
+        // begun now, on a thread of its own, beside the planning and the look
+        // at flights below; it is waited for where it was made before. The
+        // ranges are those of the title's lists (the list of steps done on
+        // the card, made below, is asked for there).
+        // (The refresh spans made for it are used below when no list of
+        // steps done on the card joins the submission.)
+        let mut early_refreshes: Option<Vec<RefreshSpan>> = None;
+        let asked_first = (late && crate::watch::first() && !upcheck::on()).then(|| {
+            let asked = |refreshes: &[RefreshSpan]| -> Vec<(usize, usize)> {
+                refreshes.iter().filter(|(shadow, _, _)| shadow.asked_ahead()).map(|&(_, from, to)| (from, to)).collect()
+            };
+            let ranges = match &planned {
+                Some((refreshes, _)) => asked(refreshes),
+                None => {
+                    let refreshes = refresh_spans(runs);
+                    let ranges = asked(&refreshes);
+                    early_refreshes = Some(refreshes);
+                    ranges
+                }
+            };
+            crate::watch::ask_first(ranges)
+        });
+        // Whether flights were waited for or settled since (what they landed
+        // is title memory written: the asking is made again, whole).
+        let mut waited_for_flights = false;
         stage.next("submit: steps given to the card");
         // Flights in the air ([`late`]): a submission that is waited for
         // settles them first, one sent ahead only if preparing it reads
@@ -6499,9 +6525,11 @@ impl Host {
         stage.next("submit: waiting for flights it reads from");
         if !late {
             self.settle(&mut submitted, WHY_SYNC);
+            waited_for_flights = true;
         } else if own.is_none()
             && let Some(why) = late_blocked(runs)
         {
+            waited_for_flights = true;
             if relay_exact() && why == WHY_READ {
                 // Only until the flights that may write what is read have
                 // landed: their copy-back's end, not the card's other work.
@@ -6530,6 +6558,7 @@ impl Host {
             Some((refreshes, writes)) if own.is_none() => (Some(refreshes), Some(writes)),
             _ => (None, None),
         };
+        let planned_refreshes = planned_refreshes.or_else(|| early_refreshes.filter(|_| own.is_none()));
         let parts: Vec<usize> = parts.iter().map(|&n| n + usize::from(own.is_some())).collect();
         stage.next("submit: the sweep");
         let behind = late && flying();
@@ -6548,6 +6577,7 @@ impl Host {
             // With the present sent ahead nothing else brings a moment
             // with nothing in the air: one is made for the sweep.
             self.settle(&mut submitted, WHY_SYNC);
+            waited_for_flights = true;
             if upcheck::on() {
                 upcheck::at_rest(self);
             }
@@ -6588,7 +6618,23 @@ impl Host {
             #[cfg(feature = "diagnostics")]
             SPLIT[8].fetch_add(split.so_far(), Ordering::Relaxed);
             stage.next("submit: asking the write watch");
-            crate::watch::ask_once(&ranges);
+            match asked_first {
+                // Begun beside the first steps: waited for here. Made again,
+                // whole, if flights were waited for or settled since; else
+                // only what it does not hold is asked (the ranges of the list
+                // of steps done on the card, made after it).
+                Some(first) => {
+                    first.wait();
+                    ASKED_FIRST[0].fetch_add(1, Ordering::Relaxed);
+                    if waited_for_flights {
+                        ASKED_FIRST[1].fetch_add(1, Ordering::Relaxed);
+                        crate::watch::ask_once(&ranges);
+                    } else if crate::watch::ask_more(&ranges) {
+                        ASKED_FIRST[2].fetch_add(1, Ordering::Relaxed);
+                    }
+                }
+                None => crate::watch::ask_once(&ranges),
+            }
             // The guarded view memory the steps refresh, guarded in one go
             // (`watch::guard_ahead`): the refreshes find it published.
             let guarded: Vec<(usize, usize)> = refreshes
@@ -8538,6 +8584,12 @@ impl std::hash::Hasher for AddressHash {
 #[cfg(feature = "diagnostics")]
 static SPLIT: [std::sync::atomic::AtomicU64; 16] = [const { std::sync::atomic::AtomicU64::new(0) }; 16];
 
+/// Since the last frame line, with `VICTORY_ASK_FIRST` (`crate::watch::first`):
+/// submissions whose asking was begun beside their first steps; those that
+/// made it again after flights were waited for or settled; and those that
+/// asked for more where it was made before.
+static ASKED_FIRST: [std::sync::atomic::AtomicU64; 3] = [const { std::sync::atomic::AtomicU64::new(0) }; 3];
+
 /// Since the last frame-rate line: flushes of refreshes, their refreshes,
 /// those known to copy nothing, and those done on several threads.
 #[cfg(feature = "diagnostics")]
@@ -8609,6 +8661,13 @@ fn split_line(frames: f64) {
         e[0],
         e[1] / 1e3,
     );
+    let [begun, made_again, more] = [0, 1, 2].map(|i| ASKED_FIRST[i].swap(0, Ordering::Relaxed) as f64 / frames);
+    if begun > 0.0 {
+        tracing::info!(
+            "the submissions' asking begun beside their first steps, per frame (VICTORY_ASK_FIRST): {begun:.1}, {made_again:.1} \
+             made again after flights were waited for, {more:.1} asked for more where it was made before"
+        );
+    }
     tracing::info!(
         "asking about title memory per frame, all threads: {:.0} kernel askings over {:.0} MB ({:.1} ms, {:.0} pages of 4 KiB found \
          written, {:.0} askings refused); {:.0} questions about holes; view ranges: {:.0} answered by their \

@@ -95,6 +95,7 @@ mod tdr;
 #[cfg(windows)]
 mod texture;
 pub mod timeline;
+mod stall;
 #[cfg(windows)]
 pub mod titlewrite;
 #[cfg(windows)]

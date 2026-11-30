@@ -7,7 +7,7 @@
 Leonuesen Dark runs an Xbox Series title on Linux and SteamOS through Proton, packed as a single AppImage with a
 launcher, an in-game settings menu (F1) and updates from inside the program. No game files are included.
 
-### Current state (v0.9.0-test.35)
+### Current state (v0.9.0-test.36)
 
 Test system: Ryzen 7 5800X3D, Radeon RX 6600 XT (8 GB, Resizable BAR off), 32 GB RAM, SteamOS, Proton Experimental.
 Series S profile, 1920×1080, ray tracing off, FSR frame generation 2x:
@@ -21,6 +21,25 @@ Series S profile, 1920×1080, ray tracing off, FSR frame generation 2x:
 
 The processor is the limit, not the graphics card: each of the title's draws costs the layer processor time (its
 descriptor tables above all), the card works about a quarter of the frame.
+
+These are frames shown: with frame generation 2x every second one is generated. In the open world the title itself
+makes about 9 to 11 frames a second (90 to 100 ms a frame, of it 30 to 40 ms copying the title's memory to the card
+and about 20 ms copying it back), so 2x shows about 20; it looks smoother but answers no faster.
+
+New in v0.9.0-test.36:
+
+- **test.35's guards in one go are off again** (`VICTORY_GUARD_BATCH=1`: on): one run hung after three minutes, one
+  game thread busy and the card idle for 30 seconds, until the game's own watchdog ended it. That change works where
+  threads wait for each other, so it is the first suspect; not proven. The Debug run still switches it on and off.
+- **Stall report**: when no picture comes for 8 seconds, and again at 20, the log lists the layer's work still open
+  on each thread, or that none is (`VICTORY_STALL_REPORT=0`: none). The next hang shows where it waits.
+- **The write watch is asked beside the first steps** (ported from FoxHound 1af17ab, from VIctory-NVIDIA edbf86e8): a
+  submission's asking which of the game's memory was written begins on a thread of its own while its first steps go
+  to the card, instead of after them; what it did not cover is asked for afterwards (`VICTORY_ASK_FIRST=0`: as
+  before). Also switched in the Debug run.
+- **Frame limit** in the F1 menu (Leistung: Bildratenbegrenzung, off, 20, 24 or 30, after a restart): MangoHud holds
+  the pictures shown, generated ones counted, to even intervals (`LEONUESEN_FPS_LIMIT`). It evens out the pacing; it
+  adds no frames.
 
 New in v0.9.0-test.35:
 
@@ -144,7 +163,7 @@ bundled wineserver is built from Wine (LGPL-2.1-or-later), see [packaging/winese
 Leonuesen Dark startet einen Xbox-Series-Titel unter Linux und SteamOS über Proton, verpackt als ein einziges AppImage
 mit Launcher, Einstellungsmenü im Spiel (F1) und Updates aus dem Programm heraus. Spieldateien sind nicht enthalten.
 
-### Aktueller Stand (v0.9.0-test.35)
+### Aktueller Stand (v0.9.0-test.36)
 
 Testsystem: Ryzen 7 5800X3D, Radeon RX 6600 XT (8 GB, Resizable BAR aus), 32 GB RAM, SteamOS, Proton Experimental.
 Series-S-Profil, 1920×1080, Raytracing aus, FSR-Frame-Generierung 2x:
@@ -158,6 +177,27 @@ Series-S-Profil, 1920×1080, Raytracing aus, FSR-Frame-Generierung 2x:
 
 Die Grenze ist der Prozessor, nicht die Grafikkarte: Jeder Zeichenbefehl des Titels kostet die Schicht Prozessorzeit
 (vor allem seine Deskriptortabellen), die Karte arbeitet etwa ein Viertel des Bildes.
+
+Das sind gezeigte Bilder: Mit Frame-Generierung 2x ist jedes zweite erzeugt. In der offenen Welt macht der Titel selbst
+etwa 9 bis 11 Bilder pro Sekunde (90 bis 100 ms pro Bild, davon 30 bis 40 ms Kopieren des Spielspeichers zur Karte und
+etwa 20 ms Zurückkopieren), 2x zeigt also etwa 20. Das sieht flüssiger aus, reagiert aber nicht schneller.
+
+Neu in v0.9.0-test.36:
+
+- **Die gebündelten Wächter aus test.35 sind wieder aus** (`VICTORY_GUARD_BATCH=1`: an): Ein Lauf hing nach drei
+  Minuten, ein Spiel-Thread ausgelastet und die Karte 30 Sekunden untätig, bis der Wächter des Spiels ihn beendete.
+  Diese Änderung arbeitet genau dort, wo Threads aufeinander warten, und ist deshalb der erste Verdacht; bewiesen ist
+  es nicht. Der Debug-Lauf schaltet sie weiter an und aus.
+- **Hänger-Meldung**: Kommt 8 Sekunden lang kein Bild, und nochmals nach 20, listet das Log die noch offene Arbeit der
+  Schicht je Thread, oder dass keine offen ist (`VICTORY_STALL_REPORT=0`: keine). Der nächste Hänger zeigt so, wo er
+  wartet.
+- **Die Schreibüberwachung wird neben den ersten Schritten gefragt** (übertragen aus FoxHound 1af17ab, aus
+  VIctory-NVIDIA edbf86e8): Die Frage einer Übergabe, welcher Spielspeicher beschrieben wurde, beginnt auf einem eigenen
+  Thread, während ihre ersten Schritte an die Karte gehen, statt danach; was sie nicht abdeckt, wird danach gefragt
+  (`VICTORY_ASK_FIRST=0`: wie bisher). Auch im Debug-Lauf geschaltet.
+- **Bildratenbegrenzung** im F1-Menü (Leistung: Bildratenbegrenzung, aus, 20, 24 oder 30, nach Neustart): MangoHud hält
+  die gezeigten Bilder, erzeugte mitgezählt, in gleichen Abständen (`LEONUESEN_FPS_LIMIT`). Das gleicht den Takt aus,
+  bringt aber keine zusätzlichen Bilder.
 
 Neu in v0.9.0-test.35:
 

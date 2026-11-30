@@ -176,6 +176,9 @@ pub struct Span {
     name: &'static str,
     /// When it began (0: nothing is recorded).
     began: u64,
+    /// Its place among the thread's open spans, for the stall report
+    /// ([`crate::stall`]).
+    at: u8,
 }
 
 /// A span named `name`.
@@ -184,6 +187,7 @@ pub fn span(name: &'static str) -> Span {
     Span {
         name,
         began: if on() { ticks() } else { 0 },
+        at: crate::stall::entered(name),
     }
 }
 
@@ -193,6 +197,7 @@ impl Span {
     pub fn next(&mut self, name: &'static str) {
         self.close();
         (self.name, self.began) = (name, if on() { ticks() } else { 0 });
+        crate::stall::renamed(self.at, name);
     }
 
     /// The span ends here.
@@ -216,6 +221,7 @@ impl Drop for Span {
         if self.began != 0 {
             self.close();
         }
+        crate::stall::left(self.at);
     }
 }
 

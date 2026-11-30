@@ -80,7 +80,14 @@ struct Values {
     ssro: usize,
     water: usize,
     aniso: usize,
+    /// The frame rate MangoHud holds the pictures to (`LEONUESEN_FPS_LIMIT`),
+    /// an index into [`FPS_LIMITS`]: even frame times; 0 none.
+    fps_limit: usize,
 }
+
+/// The frame limits the menu offers (pictures shown a second, frame
+/// generation's counted); 0 is none.
+const FPS_LIMITS: [u32; 4] = [0, 20, 24, 30];
 
 const MEMORY: [&str; 3] = ["card", "copies", "ps1"];
 
@@ -171,6 +178,11 @@ impl Values {
                 "16" => 2,
                 _ => 1,
             },
+            fps_limit: get("LEONUESEN_FPS_LIMIT")
+                .parse::<u32>()
+                .ok()
+                .and_then(|n| FPS_LIMITS.iter().position(|&l| l == n))
+                .unwrap_or(0),
         }
     }
 
@@ -198,6 +210,7 @@ impl Values {
             ("LEONUESEN_SSRO", ["1", "2"][self.ssro.min(1)].to_owned()),
             ("LEONUESEN_WATER", ["low", "high"][self.water.min(1)].to_owned()),
             ("LEONUESEN_ANISO", ["4", "8", "16"][self.aniso.min(2)].to_owned()),
+            ("LEONUESEN_FPS_LIMIT", FPS_LIMITS[self.fps_limit.min(FPS_LIMITS.len() - 1)].to_string()),
         ]
     }
 }
@@ -463,6 +476,10 @@ fn performance_rows(ui: &mut egui::Ui, now: &mut Values) {
     ui.separator();
     row(ui, "Frame-Generierung", "2x–4x eigene, mit Hochskalierung Spiel am schnellsten · zwischen FSR und eigenen nach Neustart", |ui| {
         choices(ui, &mut now.framegen, &["Aus", "FSR", "2x", "3x", "4x"]);
+    });
+    ui.separator();
+    row(ui, "Bildratenbegrenzung", "Gleichmäßigere Bilder (Frame-Gen mitgezählt) · Aus = so schnell es geht · nach Neustart", |ui| {
+        choices(ui, &mut now.fps_limit, &["Aus", "20", "24", "30"]);
     });
 }
 

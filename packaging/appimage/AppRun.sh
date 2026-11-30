@@ -338,7 +338,7 @@ RUN_PROTON=""
 # The settings the F1 menu changes (menu.conf). One the environment set at
 # the start wins until the menu restarts the game.
 MENU_CONF="$CONFIG_DIR/menu.conf"
-MENU_KEYS=(LEONUESEN_FULLSCREEN LEONUESEN_CONSOLE LEONUESEN_FRAMEGEN VICTORY_AMBIENT LEONUESEN_BUFFERS LEONUESEN_UPSCALER LEONUESEN_UPLOAD VICTORY_SHARPEN VICTORY_AMBIENT_REFLECT VICTORY_FPS LEONUESEN_GRAPHICS LEONUESEN_HUD LEONUESEN_CUSTOM LEONUESEN_LOD LEONUESEN_GRASS LEONUESEN_CULL LEONUESEN_TEXSPEED LEONUESEN_SSRO LEONUESEN_WATER LEONUESEN_ANISO)
+MENU_KEYS=(LEONUESEN_FULLSCREEN LEONUESEN_CONSOLE LEONUESEN_FRAMEGEN VICTORY_AMBIENT LEONUESEN_BUFFERS LEONUESEN_UPSCALER LEONUESEN_UPLOAD VICTORY_SHARPEN VICTORY_AMBIENT_REFLECT VICTORY_FPS LEONUESEN_GRAPHICS LEONUESEN_HUD LEONUESEN_CUSTOM LEONUESEN_LOD LEONUESEN_GRASS LEONUESEN_CULL LEONUESEN_TEXSPEED LEONUESEN_SSRO LEONUESEN_WATER LEONUESEN_ANISO LEONUESEN_FPS_LIMIT)
 # Of those, the ones the running game takes from live.conf (the layer looks
 # at VICTORY_LIVE_FILE twice a second): no restart for them.
 LIVE_KEYS=(VICTORY_AMBIENT VICTORY_SHARPEN VICTORY_AMBIENT_REFLECT VICTORY_FPS VICTORY_INTERP)
@@ -925,7 +925,12 @@ fidelityfx() {
 # with LEONUESEN_HUD=1, if its Vulkan layer is installed; SteamOS brings one
 # for its own overlay.
 hud() {
-	[[ "${LEONUESEN_HUD:-1}" != 0 ]] || { log "overlay: MangoHud off (LEONUESEN_HUD=0)"; return 0; }
+	local limit="${LEONUESEN_FPS_LIMIT:-0}"
+	[[ "$limit" =~ ^[0-9]+$ ]] || limit=0
+	if [[ "${LEONUESEN_HUD:-1}" == 0 && "$limit" == 0 ]]; then
+		log "overlay: MangoHud off (LEONUESEN_HUD=0)"
+		return 0
+	fi
 	local layer=""
 	for layer in /usr/share/vulkan/implicit_layer.d/*[Mm]ango[Hh]ud*.json \
 		/etc/vulkan/implicit_layer.d/*[Mm]ango[Hh]ud*.json \
@@ -938,17 +943,35 @@ hud() {
 		# Laid out as Steam's performance overlay: frame rate and frame
 		# time with its graph, the card's load, clock, temperature and
 		# power, its memory, the processor's load and temperature, memory.
-		export MANGOHUD_CONFIG="${MANGOHUD_CONFIG:-fps,frametime,frame_timing=1,gpu_stats,gpu_core_clock,gpu_temp,gpu_power,vram,cpu_stats,cpu_temp,ram,position=top-left,background_alpha=0.45,round_corners=8,font_size=22}"
+		if [[ "${LEONUESEN_HUD:-1}" == 0 ]]; then
+			# Only the frame limit: the overlay itself hidden.
+			export MANGOHUD_CONFIG="no_display"
+		else
+			export MANGOHUD_CONFIG="${MANGOHUD_CONFIG:-fps,frametime,frame_timing=1,gpu_stats,gpu_core_clock,gpu_temp,gpu_power,vram,cpu_stats,cpu_temp,ram,position=top-left,background_alpha=0.45,round_corners=8,font_size=22}"
+		fi
+		# The frame limit (LEONUESEN_FPS_LIMIT, F1: Bildratenbegrenzung):
+		# MangoHud holds the pictures shown (frame generation's counted) to
+		# even intervals; it adds no frames and cannot make the game's own
+		# time run faster.
+		if [[ "$limit" != 0 ]]; then
+			MANGOHUD_CONFIG+=",fps_limit=$limit,fps_limit_method=late"
+			log "frame limit: $limit pictures a second, evenly spaced (MangoHud fps_limit; LEONUESEN_FPS_LIMIT=0: none)"
+		fi
 		# The layer's own figures sit in the same corner (with our own
 		# frames in between they showed over MangoHud's, test.26): off
 		# beside it.
-		if [[ "${VICTORY_FPS:-0}" != 0 ]]; then
+		if [[ "${VICTORY_FPS:-0}" != 0 && "${LEONUESEN_HUD:-1}" != 0 ]]; then
 			export VICTORY_FPS=0
 			log "overlay: the layer's own figures off beside MangoHud (LEONUESEN_HUD=0 shows them alone)"
 		fi
-		log "overlay: MangoHud ($layer)"
+		if [[ "${LEONUESEN_HUD:-1}" == 0 ]]; then
+			log "overlay: MangoHud hidden, for the frame limit only ($layer)"
+		else
+			log "overlay: MangoHud ($layer)"
+		fi
 	else
 		log "overlay: no MangoHud layer is installed (the frame rate is in this log once a second; F1: Layer-Details shows the layer's own)"
+		[[ "$limit" != 0 ]] && log "frame limit: $limit asked for, but it needs MangoHud's layer; none"
 	fi
 }
 
@@ -1116,8 +1139,10 @@ run_title() {
 		# (test.14 and test.15 measured VICTORY_REST_CALM and VICTORY_REST_HOT:
 		# both stay on; from test.19 the run measures steady by default.)
 		# test.35: a submission's guards in one go (VICTORY_GUARD_BATCH), on
-		# and off every 30 s.
-		local ab="${VICTORY_AB:-30,VICTORY_GUARD_BATCH}"
+		# and off every 30 s. test.36: off by default after a hang, still
+		# switched here, with the asking begun beside the first steps
+		# (VICTORY_ASK_FIRST): four phases of 30 s.
+		local ab="${VICTORY_AB:-30,VICTORY_GUARD_BATCH,VICTORY_ASK_FIRST}"
 		if [[ "$ab" != 0 ]]; then
 			export VICTORY_AB="$ab"
 			log "measuring run with A/B phases: VICTORY_AB=$VICTORY_AB"

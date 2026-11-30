@@ -214,6 +214,7 @@ Commands: `--setup`, `--prebuild`, `--run`, `--capture` (diagnostics build: save
 | `LEONUESEN_FULLSCREEN=1` | Borderless fullscreen; default a window of at most 1600×900, the picture stays 1920×1080 |
 | `VICTORY_FPS=1` | F1 → Layer-Details: the layer's own overlay (not drawn with frame generation) with frame rate and frame time, the card's load, the processor's share (CPU) and the layer's preparing per frame (PREP), the card's memory in use against the budget the system gives the game (VRAM), and the PC's memory (RAM); also in the menus as FPS-Anzeige, it takes effect while the game runs |
 | `LEONUESEN_HUD=0` | Without Steam's performance overlay (MangoHud, on by default if installed; F1: FPS-Anzeige) |
+| `LEONUESEN_FPS_LIMIT=<20\|24\|30>` | Frame limit through MangoHud (F1: Bildratenbegrenzung, from v0.9.0-test.36; 0 or unset: none): pictures shown a second, generated ones counted, evenly spaced; needs MangoHud's layer |
 | `VICTORY_TARGETS_GROWTH_MB=<MB>` | Video memory held back for render targets that grow again after a world's have settled (512; 0: the full room, as up to v0.9.0-test.14) |
 | `VICTORY_CARD_ROOM_FOR_TARGETS_MB=<MB>` | Video memory held back for a world's first render targets (1,792 with the Series S profile, else 3,072) |
 | `LEONUESEN_GRAPHICS=maximal\|performance\|game` | The title's own graphics settings at their lowest values (`maximal`, default), at the low values of the validated Series S profile (`performance`) or as the title had them (`game`); takes effect at the next start |
@@ -222,7 +223,9 @@ Commands: `--setup`, `--prebuild`, `--run`, `--capture` (diagnostics build: save
 | `VICTORY_OWN_READY_ONCE=0` | Every slot of the title's own tables gone through at every draw, as up to v0.9.0-test.24 |
 | `VICTORY_QUICK_GUARD=0` | Every look at guarded title memory takes the guards' lock for itself, also when it changes nothing, as up to v0.9.0-test.31 |
 | `VICTORY_GUARD_OUTSIDE=1` | A refresh makes the blocks it took read-only with the guards' lock let go (not ready: two tests of the guards fail with it; off) |
-| `VICTORY_GUARD_BATCH=0` | Each refresh guards its own range of view memory, as up to v0.9.0-test.34 (from test.35 a submission guards them in one go, FoxHound PR #80) |
+| `VICTORY_GUARD_BATCH=1` | A submission guards the view memory its refreshes took in one go (FoxHound PR #80; on in v0.9.0-test.35 only, off again from test.36 after a run that hung; each refresh guards its own range) |
+| `VICTORY_ASK_FIRST=0` | A submission asks the write watch only after its first steps are given to the card, as up to v0.9.0-test.35 (from test.36 the asking begins on a thread of its own beside them, FoxHound 1af17ab, VIctory-NVIDIA edbf86e8) |
+| `VICTORY_STALL_REPORT=0` | No stall report (from v0.9.0-test.36: when no picture came for 8 s, and again at 20 s, the log lists the layer's work still open, by thread) |
 | `VICTORY_FIRST_USE_KEEPS_EPOCH=1` | A texture's first use in a list leaves what was made ready in it as it is (on in v0.9.0-test.32 only: flicker and black textures in the open world) |
 | `VICTORY_REST_FRAMES=1` | The rest of guarded blocks the title writes again and again goes by the title's frames (on in v0.9.0-test.33 only: four times the bytes copied a frame) |
 | `LEONUESEN_OWN_WITH_FSR=1` | Started with the layer's own frames in between (2x to 4x), FidelityFX's swap chain is set up too, for switching to FSR while the game runs, as from v0.9.0-test.27 to test.33 (the title then upscales with FidelityFX) |
@@ -494,6 +497,7 @@ Befehle: `--setup`, `--prebuild`, `--run`, `--capture` (Diagnose-Build: speicher
 | `LEONUESEN_FULLSCREEN=1` | Randloses Vollbild; Standard ein Fenster von höchstens 1600×900, das Bild bleibt 1920×1080 |
 | `VICTORY_FPS=1` | F1 → Layer-Details: die eigene Anzeige des Layers (mit Frame-Generierung nicht gezeichnet) mit Bildrate und Frametime, Last der Grafikkarte, Prozessor-Anteil (CPU) und Vorbereitungszeit des Layers pro Bild (PREP), belegtem Grafikspeicher gegen das Budget, das das System dem Spiel gibt (VRAM), und Arbeitsspeicher (RAM); auch in den Menüs als FPS-Anzeige, wirkt im laufenden Spiel |
 | `LEONUESEN_HUD=0` | Ohne Steams Performance-Overlay (MangoHud, standardmäßig an, falls installiert; F1: FPS-Anzeige) |
+| `LEONUESEN_FPS_LIMIT=<20\|24\|30>` | Bildratenbegrenzung über MangoHud (F1: Bildratenbegrenzung, ab v0.9.0-test.36; 0 oder leer: keine): gezeigte Bilder pro Sekunde, erzeugte mitgezählt, gleichmäßig verteilt; braucht MangoHuds Layer |
 | `VICTORY_TARGETS_GROWTH_MB=<MB>` | Grafikspeicher, der für Render-Targets freigehalten wird, die nach dem Einschwingen einer Welt erneut wachsen (512; 0: der volle Platz wie bis v0.9.0-test.14) |
 | `VICTORY_CARD_ROOM_FOR_TARGETS_MB=<MB>` | Grafikspeicher, der für die ersten Render-Targets einer Welt freigehalten wird (1.792 mit dem Series-S-Profil, sonst 3.072) |
 | `LEONUESEN_GRAPHICS=maximal\|performance\|game` | Die eigenen Grafikeinstellungen des Titels auf den niedrigsten Werten (`maximal`, Standard), auf den niedrigen Werten des geprüften Series-S-Profils (`performance`) oder wie der Titel sie hatte (`game`); wirkt beim nächsten Start |
@@ -502,7 +506,9 @@ Befehle: `--setup`, `--prebuild`, `--run`, `--capture` (Diagnose-Build: speicher
 | `VICTORY_OWN_READY_ONCE=0` | Jeder Platz der eigenen Tabellen des Titels bei jedem Zeichenbefehl durchgegangen, wie bis v0.9.0-test.24 |
 | `VICTORY_QUICK_GUARD=0` | Jeder Blick auf bewachten Spielspeicher nimmt die Sperre der Wächter für sich allein, auch wenn er nichts ändert, wie bis v0.9.0-test.31 |
 | `VICTORY_GUARD_OUTSIDE=1` | Ein Auffrischen schützt die genommenen Blöcke ohne die Wächter-Sperre (nicht fertig: zwei Wächter-Tests schlagen damit fehl; aus) |
-| `VICTORY_GUARD_BATCH=0` | Jedes Auffrischen bewacht seinen Bereich selbst, wie bis v0.9.0-test.34 (ab test.35 bewacht eine Übergabe sie in einem Durchgang, FoxHound PR #80) |
+| `VICTORY_GUARD_BATCH=1` | Eine Übergabe bewacht den Speicher, den ihre Auffrischungen genommen haben, in einem Durchgang (FoxHound PR #80; nur in v0.9.0-test.35 an, ab test.36 nach einem Lauf, der hing, wieder aus; jedes Auffrischen bewacht seinen Bereich selbst) |
+| `VICTORY_ASK_FIRST=0` | Eine Übergabe fragt die Schreibüberwachung erst, nachdem ihre ersten Schritte an die Karte gegangen sind, wie bis v0.9.0-test.35 (ab test.36 beginnt das Fragen auf einem eigenen Thread daneben, FoxHound 1af17ab, VIctory-NVIDIA edbf86e8) |
+| `VICTORY_STALL_REPORT=0` | Keine Hänger-Meldung (ab v0.9.0-test.36: Kommt 8 s lang kein Bild, und nochmals nach 20 s, listet das Log die noch offene Arbeit der Schicht je Thread) |
 | `VICTORY_FIRST_USE_KEEPS_EPOCH=1` | Die erste Nutzung einer Textur in einer Liste lässt das dort Bereitgemachte, wie es ist (nur in v0.9.0-test.32 an: Flackern und schwarze Texturen in der offenen Welt) |
 | `VICTORY_REST_FRAMES=1` | Die Ruhe bewachter Blöcke, die der Titel immer wieder beschreibt, richtet sich nach seinen Bildern (nur in v0.9.0-test.33 an: viermal so viel kopiert pro Bild) |
 | `LEONUESEN_OWN_WITH_FSR=1` | Mit eigenen Zwischenbildern (2x bis 4x) gestartet, wird auch der FidelityFX-Swapchain eingerichtet, zum Wechsel zu FSR im laufenden Spiel, wie von v0.9.0-test.27 bis test.33 (der Titel skaliert dann mit FidelityFX hoch) |
