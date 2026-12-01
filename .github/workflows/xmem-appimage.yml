@@ -111,7 +111,8 @@ jobs:
           tar -xzf dxvk.tar.gz -C out --strip-components 2 --wildcards '*/x64/dxgi.dll'
           curl -fsSL -o dxc.zip https://github.com/microsoft/DirectXShaderCompiler/releases/download/v1.9.2609/dxc_2026_09_29.zip
           echo "ad31b1fc8443175d204f77a611fdb3ef2ec42759bdc2f1167368de24a4a7e7f1  dxc.zip" | sha256sum -c
-          unzip -q -o -j dxc.zip 'bin?x64?dxcompiler.dll' 'bin?x64?dxil.dll' -d out/dxc
+          unzip -q -o -j dxc.zip 'bin?x64?dxcompiler.dll' 'bin?x64?dxil.dll' -d out/dxc || true
+          test -s out/dxc/dxcompiler.dll && test -s out/dxc/dxil.dll
       - name: Collect
         run: |
           cp vkd3d/build/libs/d3d12/d3d12.dll vkd3d/build/libs/d3d12core/d3d12core.dll out/
