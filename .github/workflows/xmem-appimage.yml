@@ -75,6 +75,9 @@ jobs:
     runs-on: ubuntu-latest
     container: debian:trixie
     timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
     env:
       VKD3D_COMMIT: 71cae091b06571e51446cf2a937f0b04c237c04d
       DEBIAN_FRONTEND: noninteractive
