@@ -2954,6 +2954,13 @@ fn guard(start: usize, end: usize) -> Option<Vec<usize>> {
             // in beside the guard: it stays.)
             if let Some((from, to)) = run.take() {
                 g = protect_outside(g, from, to);
+                // The lock was let go for that run: a write may have opened
+                // this block meanwhile. Then it is written, told so, and
+                // stays open; noted clean, it would be writable and known by
+                // its bit, and the next write to it lost.
+                if !g.protected.contains(block) {
+                    continue;
+                }
             }
             if g.clean.contains(block) {
                 continue;

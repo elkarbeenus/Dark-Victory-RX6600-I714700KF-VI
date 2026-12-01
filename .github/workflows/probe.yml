@@ -39,7 +39,7 @@ jobs:
             grep -E "^test |test result" "probe-logs/round-$i.log" | grep -v " ok$" || true
             if grep -q "panicked" "probe-logs/round-$i.log"; then
               failed=$((failed+1))
-              grep -A200 "panicked" "probe-logs/round-$i.log" | head -400
+              grep -A200 "panicked" "probe-logs/round-$i.log" | head -400 || true
             fi
           done
           echo "rounds with a failure: $failed of 25"
