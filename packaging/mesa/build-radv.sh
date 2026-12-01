@@ -32,6 +32,18 @@ meson setup "$work/drm/build" "$work/drm" --prefix="$drm_prefix" --libdir=lib --
 	-Dvc4=disabled -Dman-pages=disabled -Dcairo-tests=disabled -Dvalgrind=disabled -Dtests=false
 ninja -C "$work/drm/build" install >/dev/null
 
+# glslang (glslangValidator compiles RADV's meta shaders at build time):
+# Ubuntu 22.04's is too old for Mesa 26, so a release of its own.
+GLSLANG_TAG="${GLSLANG_TAG:-16.6.0}"
+echo "glslang: $GLSLANG_TAG"
+git clone -q --depth 1 -b "$GLSLANG_TAG" https://github.com/KhronosGroup/glslang.git "$work/glslang"
+cmake -S "$work/glslang" -B "$work/glslang/build" -G Ninja -DCMAKE_BUILD_TYPE=Release \
+	-DCMAKE_INSTALL_PREFIX="$work/glslang-inst" -DENABLE_OPT=OFF -DGLSLANG_TESTS=OFF \
+	-DENABLE_GLSLANG_BINARIES=ON -DBUILD_EXTERNAL=OFF >/dev/null
+ninja -C "$work/glslang/build" install >/dev/null
+export PATH="$work/glslang-inst/bin:$PATH"
+glslangValidator --version | head -n 1
+
 # Mesa
 echo "mesa: $MESA_TAG"
 git clone -q --depth 1 -b "$MESA_TAG" "$MESA_URL" "$work/mesa"
