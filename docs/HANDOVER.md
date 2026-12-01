@@ -1,4 +1,4 @@
-# Übergabe für neue Sitzungen (Stand 01.12.2026, v0.9.0-test.37)
+# Übergabe für neue Sitzungen (Stand 01.12.2026, v0.9.0-test.38)
 
 Diese Datei wird bei jedem Build aktualisiert. Eine neue Sitzung liest sie zuerst und setzt hier an: Stand, Messwerte,
 Regeln, Plan. Antworte dem Besitzer immer auf Deutsch. Lies alles, bevor du etwas änderst, und prüfe den Plan selbst
@@ -29,6 +29,23 @@ kritisch – eigene bessere Ideen sind ausdrücklich erwünscht.
 - Das Release immer prüfen: Assets über die REST-API laden, `sha256sum -c`, `--appimage-extract`, mit grep nach neuen Strings suchen.
 - Die Menü-Crate (packaging/menu) hat Edition 2021: keine let-chains dort.
 - Logs: neben dem AppImage `Leonuesen-master.log` (Link aufs neueste), alle unter `~/.local/share/leonuesen/logs/`. Debug-Knopf im Startfenster = Diagnose-Build (victory-diag.exe) mit Teilzeiten.
+
+## Stand v0.9.0-test.38
+- test.38 = test.37 + drei Übernahmen aus darksidexc (Basis-Fork, misst auf RX 6600), von Hand, je abschaltbar:
+  `VICTORY_AHEAD_SMALL` (an; `ask_ahead` kappt einen zusammengelegten Lauf bei `AHEAD_GAP` statt `AHEAD_MAX`, nur der
+  Kern aus 2a8d10b, ohne AHEAD_MEMO/APART und deren Zähler), Series-S-Profil in AppRun `VICTORY_STORE_BESIDE=1` und
+  `VICTORY_OPEN_ONE_VIEW=0` (79defa6, play.ps1 dort). Debug-A/B: `30,VICTORY_GUARD_OUTSIDE,VICTORY_STORE_BESIDE,
+  VICTORY_AHEAD_SMALL` (8 Phasen, 4 min). Ungemessen bei uns; test.37 wurde vor dem Test durch test.38 ersetzt.
+- Achtung STORE_BESIDE + GUARD_OUTSIDE: Ein Store im Fault-Handler kann `put_beside` auf einen Block machen, der gerade
+  gearmt wird (PROTECTED gesetzt, noch nicht clean). Analyse: BESIDE bleibt gesetzt, der Block gilt danach als
+  geschrieben, die Kopie der armenden Übergabe liegt danach. Der Stresstest deckt `put_beside` direkt ab, den Weg über
+  `titlewrite::store` nur einthreadig. Bei verlorenen Schreibzugriffen (Wachsgesichter, alte Texturen) zuerst
+  `VICTORY_STORE_BESIDE=0` gegenprüfen.
+- Weitere Kandidaten (01.12. gesichtet): darksidexc cf6c116 `VICTORY_TEXTURE_SMOOTH` (Kernel-Texturlesen pro Bild
+  begrenzt, Median 58 → 52,6 ms), d3037d9 Speicher-Hebel aus victory-amd; Upstream-PRs #3916 (Auffrisch-Kopien über
+  den Pool, adaptive Kopierpolitik), #3913/#3915 (Indirect-Klemme), #3909 (Mark-Tabelle vor Page-Owner freigeben),
+  #3922 (Bericht 8-GB-Karte ohne ReBAR), #3935 (Wächter-Entschärfung, bewusst nicht); FoxHound effe3e3 (nur Wartende
+  der fertigen Pipeline wecken), c4a74c1.
 
 ## Stand v0.9.0-test.37
 - **`VICTORY_GUARD_OUTSIDE` standardmäßig an** (=0 aus), Tests laufen standardmäßig damit (`OUTSIDE_IN_TEST` = true),

@@ -1009,6 +1009,13 @@ dark_profile() {
 	# world's first 40 seconds (the cutscene before the boat mission:
 	# untextured, flat people where the scenes cut).
 	series_s+=(VICTORY_CARD_ROOM_FOR_TARGETS_MB=1792)
+	# test.38, from darksidexc (79defa6, A/B in the run on an RX 6600): a
+	# write fault's store is done beside the guard instead of opening the
+	# block (VICTORY_STORE_BESIDE=1: some 72 % fewer pages written, median
+	# frame about 3 % better, a smoother tail), and a write opens every view
+	# of its page, not one (VICTORY_OPEN_ONE_VIEW=0: the one-view way cost
+	# 19 to 22 % more per draw from faults again). Either =0/=1 as before.
+	series_s+=(VICTORY_STORE_BESIDE=1 VICTORY_OPEN_ONE_VIEW=0)
 	local -a series_x=(VICTORY_WINDOW_MAX=1600x900)
 	# A window by default (screenshots, other programs beside it); the
 	# picture stays 1920x1080 and is scaled into it. play.ps1's borderless
@@ -1143,8 +1150,11 @@ run_title() {
 		# here with the asking begun beside the first steps (VICTORY_ASK_FIRST).
 		# test.37: protections changed with the guards' lock let go
 		# (VICTORY_GUARD_OUTSIDE, on by default) against under it, with
-		# VICTORY_ASK_FIRST: four phases of 30 s. VICTORY_GUARD_BATCH stays off.
-		local ab="${VICTORY_AB:-30,VICTORY_GUARD_OUTSIDE,VICTORY_ASK_FIRST}"
+		# VICTORY_ASK_FIRST. VICTORY_GUARD_BATCH stays off.
+		# test.38: that with darksidexc's stores beside the guard
+		# (VICTORY_STORE_BESIDE) and capped ahead askings (VICTORY_AHEAD_SMALL):
+		# eight phases of 30 s, four minutes.
+		local ab="${VICTORY_AB:-30,VICTORY_GUARD_OUTSIDE,VICTORY_STORE_BESIDE,VICTORY_AHEAD_SMALL}"
 		if [[ "$ab" != 0 ]]; then
 			export VICTORY_AB="$ab"
 			log "measuring run with A/B phases: VICTORY_AB=$VICTORY_AB"

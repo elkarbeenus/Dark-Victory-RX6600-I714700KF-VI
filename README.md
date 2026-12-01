@@ -7,7 +7,7 @@
 Leonuesen Dark runs an Xbox Series title on Linux and SteamOS through Proton, packed as a single AppImage with a
 launcher, an in-game settings menu (F1) and updates from inside the program. No game files are included.
 
-### Current state (v0.9.0-test.37)
+### Current state (v0.9.0-test.38)
 
 Test system: Ryzen 7 5800X3D, Radeon RX 6600 XT (8 GB, Resizable BAR off), 32 GB RAM, SteamOS, Proton Experimental.
 Series S profile, 1920×1080, ray tracing off, FSR frame generation 2x:
@@ -25,6 +25,20 @@ descriptor tables above all), the card works about a quarter of the frame.
 These are frames shown: with frame generation 2x every second one is generated. In the open world the title itself
 makes about 9 to 11 frames a second (90 to 100 ms a frame, of it 30 to 40 ms copying the title's memory to the card
 and about 20 ms copying it back), so 2x shows about 20; it looks smoother but answers no faster.
+
+New in v0.9.0-test.38 (three measures from darksidexc, measured there on an RX 6600, each switchable):
+
+- **Capped write-watch askings** (`VICTORY_AHEAD_SMALL=0`: as before): a submission asks the kernel about the memory
+  its refreshes read in merged runs. A run grown over the whole neighbourhood reached memory the kernel does not watch
+  and was refused whole, then asked again by halves. Runs now stop at 8 MB. Measured there: median frame 69 → 62 ms,
+  p90 91 → 74 ms.
+- **The title's faulting stores go beside the guard** (Series S profile, `VICTORY_STORE_BESIDE=0`: as before): the
+  store is done through our own view of the page and the block stays read-only, instead of opening it. Measured there:
+  about 72 % fewer pages written, median frame about 3 % better.
+- **A write opens every view of its page again** (Series S profile, `VICTORY_OPEN_ONE_VIEW=1`: one view, as before):
+  opening only the one view cost 19 to 22 % more per draw there, from faults again.
+- The Debug run switches `VICTORY_GUARD_OUTSIDE`, `VICTORY_STORE_BESIDE` and `VICTORY_AHEAD_SMALL` (eight phases of 30
+  seconds).
 
 New in v0.9.0-test.37:
 
@@ -173,7 +187,7 @@ bundled wineserver is built from Wine (LGPL-2.1-or-later), see [packaging/winese
 Leonuesen Dark startet einen Xbox-Series-Titel unter Linux und SteamOS über Proton, verpackt als ein einziges AppImage
 mit Launcher, Einstellungsmenü im Spiel (F1) und Updates aus dem Programm heraus. Spieldateien sind nicht enthalten.
 
-### Aktueller Stand (v0.9.0-test.37)
+### Aktueller Stand (v0.9.0-test.38)
 
 Testsystem: Ryzen 7 5800X3D, Radeon RX 6600 XT (8 GB, Resizable BAR aus), 32 GB RAM, SteamOS, Proton Experimental.
 Series-S-Profil, 1920×1080, Raytracing aus, FSR-Frame-Generierung 2x:
@@ -191,6 +205,20 @@ Die Grenze ist der Prozessor, nicht die Grafikkarte: Jeder Zeichenbefehl des Tit
 Das sind gezeigte Bilder: Mit Frame-Generierung 2x ist jedes zweite erzeugt. In der offenen Welt macht der Titel selbst
 etwa 9 bis 11 Bilder pro Sekunde (90 bis 100 ms pro Bild, davon 30 bis 40 ms Kopieren des Spielspeichers zur Karte und
 etwa 20 ms Zurückkopieren), 2x zeigt also etwa 20. Das sieht flüssiger aus, reagiert aber nicht schneller.
+
+Neu in v0.9.0-test.38 (drei Maßnahmen aus darksidexc, dort auf einer RX 6600 gemessen, jede abschaltbar):
+
+- **Begrenzte Fragen an die Schreibüberwachung** (`VICTORY_AHEAD_SMALL=0`: wie bisher): Eine Übergabe fragt den Kernel
+  in zusammengelegten Läufen nach dem Speicher, den ihre Auffrischungen lesen. Ein über die ganze Umgebung gewachsener
+  Lauf erreichte Speicher, den der Kernel nicht überwacht, wurde ganz abgelehnt und dann halbiert neu gefragt. Läufe
+  enden jetzt bei 8 MB. Dort gemessen: Bildzeit im Median 69 → 62 ms, p90 91 → 74 ms.
+- **Schreibzugriffe des Spiels gehen am Wächter vorbei** (Series-S-Profil, `VICTORY_STORE_BESIDE=0`: wie bisher): Der
+  Schreibzugriff läuft über unsere eigene Ansicht der Seite, und der Block bleibt geschützt, statt geöffnet zu werden.
+  Dort gemessen: etwa 72 % weniger beschriebene Seiten, Bildzeit im Median etwa 3 % besser.
+- **Ein Schreibzugriff öffnet wieder alle Ansichten seiner Seite** (Series-S-Profil, `VICTORY_OPEN_ONE_VIEW=1`: nur
+  eine, wie bisher): Nur eine zu öffnen kostete dort 19 bis 22 % mehr pro Zeichenbefehl durch erneute Schreibfehler.
+- Der Debug-Lauf schaltet `VICTORY_GUARD_OUTSIDE`, `VICTORY_STORE_BESIDE` und `VICTORY_AHEAD_SMALL` (acht Phasen à 30
+  Sekunden).
 
 Neu in v0.9.0-test.37:
 

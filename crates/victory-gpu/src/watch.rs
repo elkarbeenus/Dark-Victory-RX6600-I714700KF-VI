@@ -595,7 +595,7 @@ pub(crate) fn ask_ahead(ranges: &[(usize, usize)]) {
         let mut k = i + 1;
         while k < pieces.len()
             && pieces[k].0 <= last + AHEAD_GAP
-            && last.max(pieces[k].1) - first <= AHEAD_MAX
+            && last.max(pieces[k].1) - first <= ahead_small()
         {
             last = last.max(pieces[k].1);
             k += 1;
@@ -612,6 +612,20 @@ pub(crate) fn ask_ahead(ranges: &[(usize, usize)]) {
     for (page, parts) in written {
         j.note(page, parts, now);
     }
+}
+
+/// The most pages a merged ahead asking spans ([`ask_ahead`]): [`AHEAD_GAP`]
+/// from v0.9.0-test.38 (`VICTORY_AHEAD_SMALL=0`: [`AHEAD_MAX`], as before).
+///
+/// Ported by hand from darksidexc (2a8d10b, 01.12.2026, measured on an RX
+/// 6600): a run merged across the submission's whole neighbourhood reached
+/// memory the kernel keeps no write watch of and was refused whole
+/// (`ERROR_INVALID_PARAMETER`), then bisected into halves refused again: 377
+/// of a frame's 517 callings refused, 722 MB of asking. Capped at the gap a
+/// merge may bridge at all: median frame 69.1 -> 62.0 ms, p90 90.8 -> 73.8,
+/// the flush's copies 10.1 -> 7.1 ms, the kernel askings 5.4 -> 4.5 ms.
+fn ahead_small() -> usize {
+    if crate::toggled!("VICTORY_AHEAD_SMALL") { AHEAD_GAP } else { AHEAD_MAX }
 }
 
 /// Since the last frame line: the kernel askings that took a millisecond
