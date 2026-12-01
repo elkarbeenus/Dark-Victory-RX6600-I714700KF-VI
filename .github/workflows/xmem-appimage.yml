@@ -72,15 +72,19 @@ jobs:
     # d3d12core.dll; DXVK's dxgi.dll and Microsoft's DXC as its setup.sh
     # fetches them, their checksums checked.
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 45
     env:
       VKD3D_COMMIT: 71cae091b06571e51446cf2a937f0b04c237c04d
     steps:
       - uses: actions/checkout@v5
       - name: Tools
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq --no-install-recommends mingw-w64 mingw-w64-tools glslang-tools ninja-build python3-pip unzip
+          # No man-db trigger (minutes on these runners) and no questions.
+          echo 'set man-db/auto-update false' | sudo debconf-communicate >/dev/null 2>&1 || true
+          sudo rm -f /var/lib/man-db/auto-update
+          export DEBIAN_FRONTEND=noninteractive
+          sudo -E apt-get update -qq
+          sudo -E apt-get install -y -qq --no-install-recommends gcc-mingw-w64-x86-64-posix g++-mingw-w64-x86-64-posix mingw-w64-tools glslang-tools ninja-build python3-pip unzip
           sudo update-alternatives --set x86_64-w64-mingw32-gcc /usr/bin/x86_64-w64-mingw32-gcc-posix
           sudo update-alternatives --set x86_64-w64-mingw32-g++ /usr/bin/x86_64-w64-mingw32-g++-posix
           pip3 install --user -q --break-system-packages meson
