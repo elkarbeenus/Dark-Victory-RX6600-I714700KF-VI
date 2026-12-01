@@ -1,0 +1,267 @@
+name: xmem AppImage
+
+# The xmem line (branch xmem): VIctory-xmem's layer (lobomfz/VIctory-xmem)
+# with its patched RADV and vkd3d-proton, packed with the Leonuesen launcher
+# into Leonuesen-xmem-x86_64.AppImage for SteamOS. A push to a branch
+# xmem-release/xmem-vX.Y.Z-test.N publishes a pre-release with that tag
+# (pre-release: the Dark line's updater, which asks for the latest release,
+# never sees it; the xmem launcher looks for the newest xmem- tag).
+on:
+  push:
+    branches: ['xmem', 'xmem-release/**']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    env:
+      # As VIctory-xmem's build.sh.
+      RUSTFLAGS: -C target-cpu=x86-64-v3
+    steps:
+      - uses: actions/checkout@v5
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      - name: Build victory.exe
+        run: cargo build --release -p victory --locked
+      - name: Build the diagnostics victory.exe
+        run: cargo build --profile diag -p victory --features diagnostics --locked
+      - name: Collect
+        shell: bash
+        run: |
+          mkdir -p exe
+          cp target/release/victory.exe exe/victory.exe
+          cp target/diag/victory.exe exe/victory-diag.exe
+          dll="$(find "/c/Program Files (x86)/Windows Kits/10" -ipath '*redist*/d3d/x64/d3dcompiler_47.dll' 2>/dev/null | head -n 1)"
+          if [[ -n "$dll" ]]; then cp "$dll" exe/d3dcompiler_47.dll; else echo "::warning::no d3dcompiler_47.dll"; fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: victory-exe
+          path: exe/
+
+  mesa:
+    # RADV from Mesa 26.3.1 with VIctory-xmem's patch (patches/mesa.patch:
+    # the title's memory mapped into the card). Ubuntu 22.04: no newer
+    # glibc than SteamOS's.
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - name: Tools and headers
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends cmake ninja-build pkg-config flex bison patchelf python3-pip \
+            libexpat1-dev zlib1g-dev libzstd-dev libx11-dev libx11-xcb-dev libxext-dev libxfixes-dev libxrandr-dev \
+            libxcb1-dev libxcb-dri2-0-dev libxcb-dri3-dev libxcb-present-dev libxcb-sync-dev libxcb-xfixes0-dev \
+            libxcb-randr0-dev libxcb-shm0-dev libxcb-glx0-dev libxshmfence-dev libxxf86vm-dev libpciaccess-dev
+          pip3 install --user -q meson mako pyyaml packaging
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: Build the patched RADV
+        run: packaging/mesa/build-radv.sh dist-mesa patches/mesa.patch
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mesa
+          path: dist-mesa/
+
+  vkd3d:
+    # vkd3d-proton at VIctory-xmem's commit with its two patches (large
+    # descriptor heaps without ReBAR; dxil-spirv), d3d12.dll and
+    # d3d12core.dll; DXVK's dxgi.dll and Microsoft's DXC as its setup.sh
+    # fetches them, their checksums checked.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      VKD3D_COMMIT: 71cae091b06571e51446cf2a937f0b04c237c04d
+    steps:
+      - uses: actions/checkout@v5
+      - name: Tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends mingw-w64 mingw-w64-tools glslang-tools ninja-build python3-pip unzip
+          sudo update-alternatives --set x86_64-w64-mingw32-gcc /usr/bin/x86_64-w64-mingw32-gcc-posix
+          sudo update-alternatives --set x86_64-w64-mingw32-g++ /usr/bin/x86_64-w64-mingw32-g++-posix
+          pip3 install --user -q --break-system-packages meson
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: Source with the patches
+        run: |
+          git init -q vkd3d
+          git -C vkd3d fetch -q --depth 1 https://github.com/HansKristian-Work/vkd3d-proton "$VKD3D_COMMIT"
+          git -C vkd3d checkout -q FETCH_HEAD
+          git -C vkd3d submodule update -q --init --recursive --depth 1
+          git -C vkd3d apply "$PWD/patches/vkd3d.patch"
+          git -C vkd3d/subprojects/dxil-spirv apply "$PWD/patches/vkd3d.dxil-spirv.patch"
+          git -C vkd3d diff --stat; git -C vkd3d/subprojects/dxil-spirv diff --stat
+      - name: Build
+        run: |
+          cd vkd3d
+          meson setup build --cross-file build-win64.txt --buildtype release --strip -Denable_tests=false -Denable_extras=false
+          ninja -C build
+      - name: DXVK's dxgi and DXC
+        run: |
+          mkdir -p out/dxc
+          curl -fsSL -o dxvk.tar.gz https://github.com/doitsujin/dxvk/releases/download/v3.1.1/dxvk-3.1.1.tar.gz
+          echo "40565b4a724aadc4433fa4e010b4b23916d9b1f1baeee64e17186db94f54e608  dxvk.tar.gz" | sha256sum -c
+          tar -xzf dxvk.tar.gz -C out --strip-components 2 --wildcards '*/x64/dxgi.dll'
+          curl -fsSL -o dxc.zip https://github.com/microsoft/DirectXShaderCompiler/releases/download/v1.9.2609/dxc_2026_09_29.zip
+          echo "ad31b1fc8443175d204f77a611fdb3ef2ec42759bdc2f1167368de24a4a7e7f1  dxc.zip" | sha256sum -c
+          unzip -q -o -j dxc.zip 'bin?x64?dxcompiler.dll' 'bin?x64?dxil.dll' -d out/dxc
+      - name: Collect
+        run: |
+          cp vkd3d/build/libs/d3d12/d3d12.dll vkd3d/build/libs/d3d12core/d3d12core.dll out/
+          echo "vkd3d-proton ${VKD3D_COMMIT:0:8} + VIctory-xmem's patches" > out/VKD3D.info
+          ls -la out out/dxc
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vkd3d
+          path: out/
+
+  wineserver:
+    # Proton's wineserver with the view tree (packaging/wineserver). If this
+    # job fails, the AppImage is packed without it and Proton's own is used.
+    runs-on: ubuntu-latest
+    # Debian 12's glibc (2.36) is older than SteamOS's, so the binary runs there.
+    container: debian:bookworm
+    timeout-minutes: 30
+    env:
+      # ValveSoftware/wine experimental_11.0, the Wine of Proton Experimental
+      # (ValveSoftware/Proton experimental_11.0 at 4ec46bc, 2026-11-26).
+      WINE_COMMIT: 5b557605b4e51f0853ec8e0e4f0eb536c669fae3
+    steps:
+      - name: Tools
+        run: apt-get update -qq && apt-get install -y -qq --no-install-recommends ca-certificates git gcc libc6-dev make flex bison autoconf perl binutils python3
+      - uses: actions/checkout@v5
+      - name: Wine source with the view tree
+        run: |
+          git config --global --add safe.directory '*'
+          git init -q wine
+          git -C wine fetch -q --depth 1 https://github.com/ValveSoftware/wine.git "$WINE_COMMIT"
+          git -C wine checkout -q FETCH_HEAD
+          # The view-tree change itself, from its own commit (ajsem1337,
+          # CachyOS/wine-cachyos#50), applied as a diff onto Proton's Wine.
+          git -C wine fetch -q --depth 2 https://github.com/ajsem1337/wine-cachyos.git fd66dbca8eb0754839ca974e45b5ea446ca62d2f
+          git -C wine diff FETCH_HEAD^ FETCH_HEAD -- server >view-tree.patch
+          git -C wine apply "$PWD/view-tree.patch"
+          # As Proton's own build does (make/rules-wine-requests.mk and
+          # .wine-post-source): the protocol headers are made from
+          # server/protocol.def, which also settles the protocol version Wine
+          # and the wineserver must share; make_vulkan writes the Vulkan
+          # headers configure's makedep scans (it fetches the Vulkan registry
+          # its VK_XML_VERSION names), then the spec files.
+          (cd wine && tools/make_requests && XDG_CACHE_HOME="$PWD/../xdg" python3 dlls/winevulkan/make_vulkan && { tools/make_specfiles || true; } && autoreconf -if)
+          grep -m1 'define SERVER_PROTOCOL_VERSION' wine/include/wine/server_protocol.h
+      - name: Build
+        run: |
+          mkdir build && cd build
+          ../wine/configure --enable-win64 --without-mingw --without-x --without-freetype --without-wayland --disable-tests >configure.log 2>&1 || { tail -n 40 configure.log; exit 1; }
+          make -j"$(nproc)" server/wineserver
+          strip server/wineserver
+      - name: Check
+        run: |
+          # It starts, makes its server folder for a prefix and serves until
+          # stopped (timeout's 124) or ends on its own (0).
+          # From the build tree it reads its case table from build/nls (in
+          # Proton: files/share/wine/nls beside files/bin, as in the copy the
+          # launcher makes).
+          mkdir -p build/nls && cp wine/nls/l_intl.nls build/nls/
+          pfx="$(mktemp -d)/pfx"; mkdir -p "$pfx"
+          rc=0; WINEPREFIX="$pfx" timeout 5 build/server/wineserver -f -p2 || rc=$?
+          [ "$rc" = 0 ] || [ "$rc" = 124 ] || { echo "wineserver ended with $rc"; exit 1; }
+          ls -d /tmp/.wine-"$(id -u)"/server-*
+      - name: Collect
+        run: |
+          mkdir -p ws
+          cp build/server/wineserver ws/wineserver
+          v="$(sed -n 's/^#define SERVER_PROTOCOL_VERSION \([0-9]*\).*/\1/p' wine/include/wine/server_protocol.h)"
+          echo "ValveSoftware/wine $(echo "$WINE_COMMIT" | cut -c1-7) (Proton Experimental) + view tree, protocol $v" >ws/wineserver.info
+          cp view-tree.patch ws/
+          cp packaging/wineserver/README.md ws/
+          cat ws/wineserver.info
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wineserver
+          path: ws/
+
+
+  menu:
+    # The launcher's settings menu (packaging/menu): a Linux program, built
+    # on an older Ubuntu so that its C library is no newer than SteamOS's.
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - name: Libraries
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libxkbcommon-dev libwayland-dev libx11-dev libxcursor-dev libxrandr-dev libxi-dev libgl1-mesa-dev libegl1-mesa-dev
+      - name: Build
+        working-directory: packaging/menu
+        run: |
+          rustup toolchain install stable --profile minimal
+          cargo build --release
+          ls -la target/release/leonuesen-menu
+      - uses: actions/upload-artifact@v4
+        with:
+          name: menu
+          path: packaging/menu/target/release/leonuesen-menu
+
+
+  appimage:
+    needs: [windows, wineserver, menu, mesa, vkd3d]
+    if: ${{ !cancelled() && needs.windows.result == 'success' && needs.mesa.result == 'success' && needs.vkd3d.result == 'success' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
+        with: { name: victory-exe, path: dist-exe }
+      - uses: actions/download-artifact@v4
+        with: { name: mesa, path: dist-mesa }
+      - uses: actions/download-artifact@v4
+        with: { name: vkd3d, path: dist-vkd3d }
+      - uses: actions/download-artifact@v4
+        if: ${{ needs.wineserver.result == 'success' }}
+        with: { name: wineserver, path: dist-ws }
+      - uses: actions/download-artifact@v4
+        if: ${{ needs.menu.result == 'success' }}
+        with: { name: menu, path: dist-menu }
+      - name: Version
+        id: v
+        run: |
+          if [[ "$GITHUB_REF" == refs/heads/xmem-release/* ]]; then
+            v="${GITHUB_REF#refs/heads/xmem-release/}"
+          else
+            v="xmem-v0.1.0-dev.${GITHUB_RUN_NUMBER}+$(git rev-parse --short HEAD)"
+          fi
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          echo "Version: $v"
+      - name: Launcher tests
+        run: bash packaging/appimage/test_launcher.sh
+      - name: appimagetool
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq libfuse2
+          curl -fsSL -o appimagetool https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
+          chmod +x appimagetool
+      - name: Pack
+        run: |
+          MESA_DIR="$PWD/dist-mesa" VKD3D_DIR="$PWD/dist-vkd3d" DXGI_DLL="$PWD/dist-vkd3d/dxgi.dll" DXC_DIR="$PWD/dist-vkd3d/dxc" \
+          MENU_BIN="$PWD/dist-menu/leonuesen-menu" WINESERVER_DIR="$PWD/dist-ws" APPIMAGETOOL="$PWD/appimagetool" \
+            packaging/appimage/build.sh dist-exe/victory.exe "${{ steps.v.outputs.version }}" dist dist-exe/victory-diag.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Leonuesen-xmem-AppImage
+          path: dist/*
+      - name: Release (pre-release)
+        if: startsWith(github.ref, 'refs/heads/xmem-release/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.v.outputs.version }}
+        run: |
+          printf -v notes '**xmem line, test build** - VIctory-xmem (lobomfz) with its patched RADV, packed for SteamOS. Not offered by the normal Leonuesen updater.\n\n%s (%s)' "$TAG" "${GITHUB_SHA:0:7}"
+          files=(dist/Leonuesen-xmem-x86_64.AppImage dist/Leonuesen-xmem-x86_64.AppImage.sha256)
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "${files[@]}" --clobber
+          else
+            gh release create "$TAG" "${files[@]}" --target "$GITHUB_SHA" --title "$TAG (xmem test build)" --notes "$notes" --prerelease --latest=false
+          fi
