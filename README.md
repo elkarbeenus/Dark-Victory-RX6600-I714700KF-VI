@@ -7,7 +7,7 @@
 Leonuesen Dark runs an Xbox Series title on Linux and SteamOS through Proton, packed as a single AppImage with a
 launcher, an in-game settings menu (F1) and updates from inside the program. No game files are included.
 
-### Current state (v0.9.0-test.36)
+### Current state (v0.9.0-test.37)
 
 Test system: Ryzen 7 5800X3D, Radeon RX 6600 XT (8 GB, Resizable BAR off), 32 GB RAM, SteamOS, Proton Experimental.
 Series S profile, 1920×1080, ray tracing off, FSR frame generation 2x:
@@ -25,6 +25,16 @@ descriptor tables above all), the card works about a quarter of the frame.
 These are frames shown: with frame generation 2x every second one is generated. In the open world the title itself
 makes about 9 to 11 frames a second (90 to 100 ms a frame, of it 30 to 40 ms copying the title's memory to the card
 and about 20 ms copying it back), so 2x shows about 20; it looks smoother but answers no faster.
+
+New in v0.9.0-test.37:
+
+- **The guards change protections with their lock let go** (`VICTORY_GUARD_OUTSIDE=0`: under the lock, as before):
+  making the memory a refresh took read-only is a call into Wine's memory manager, and every write fault of the
+  title's, every write of ours and every other refresh waited for the guards' lock meanwhile, 145 to 183 ms a frame of
+  all threads' time in a measuring run. The switch was there since test.34 but off, as two tests of the guards lost a
+  write with it. A trace of the order of events found why: a block opened by a write while the lock was let go could
+  be noted unwritten and stay writable. That is fixed, and the guards' tests run with it on. The Debug run switches it
+  on and off every 30 seconds, with `VICTORY_ASK_FIRST`; how many frames it brings is still to be measured.
 
 New in v0.9.0-test.36:
 
@@ -163,7 +173,7 @@ bundled wineserver is built from Wine (LGPL-2.1-or-later), see [packaging/winese
 Leonuesen Dark startet einen Xbox-Series-Titel unter Linux und SteamOS über Proton, verpackt als ein einziges AppImage
 mit Launcher, Einstellungsmenü im Spiel (F1) und Updates aus dem Programm heraus. Spieldateien sind nicht enthalten.
 
-### Aktueller Stand (v0.9.0-test.36)
+### Aktueller Stand (v0.9.0-test.37)
 
 Testsystem: Ryzen 7 5800X3D, Radeon RX 6600 XT (8 GB, Resizable BAR aus), 32 GB RAM, SteamOS, Proton Experimental.
 Series-S-Profil, 1920×1080, Raytracing aus, FSR-Frame-Generierung 2x:
@@ -181,6 +191,17 @@ Die Grenze ist der Prozessor, nicht die Grafikkarte: Jeder Zeichenbefehl des Tit
 Das sind gezeigte Bilder: Mit Frame-Generierung 2x ist jedes zweite erzeugt. In der offenen Welt macht der Titel selbst
 etwa 9 bis 11 Bilder pro Sekunde (90 bis 100 ms pro Bild, davon 30 bis 40 ms Kopieren des Spielspeichers zur Karte und
 etwa 20 ms Zurückkopieren), 2x zeigt also etwa 20. Das sieht flüssiger aus, reagiert aber nicht schneller.
+
+Neu in v0.9.0-test.37:
+
+- **Die Wächter ändern den Speicherschutz ohne ihre Sperre** (`VICTORY_GUARD_OUTSIDE=0`: unter der Sperre, wie bisher):
+  Den Speicher, den ein Auffrischen genommen hat, schreibgeschützt zu machen, ist ein Aufruf in Wines Speicherverwaltung,
+  und währenddessen warteten jeder Schreibfehler des Spiels, jedes eigene Schreiben und jedes andere Auffrischen auf die
+  Sperre der Wächter, in einem Messlauf 145 bis 183 ms pro Bild über alle Threads. Den Schalter gab es seit test.34, aber
+  aus, weil zwei Wächter-Tests damit einen Schreibzugriff verloren. Ein Mitschnitt der Reihenfolge zeigte den Grund: Ein
+  Block, den ein Schreibzugriff öffnete, während die Sperre los war, konnte als unbeschrieben gelten und beschreibbar
+  bleiben. Das ist behoben, und die Wächter-Tests laufen damit. Der Debug-Lauf schaltet ihn alle 30 Sekunden an und aus,
+  zusammen mit `VICTORY_ASK_FIRST`; wie viele Bilder er bringt, ist noch zu messen.
 
 Neu in v0.9.0-test.36:
 

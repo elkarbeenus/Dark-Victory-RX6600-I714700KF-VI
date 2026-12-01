@@ -1,4 +1,4 @@
-# Übergabe für neue Sitzungen (Stand 30.11.2026, v0.9.0-test.35)
+# Übergabe für neue Sitzungen (Stand 01.12.2026, v0.9.0-test.37)
 
 Diese Datei wird bei jedem Build aktualisiert. Eine neue Sitzung liest sie zuerst und setzt hier an: Stand, Messwerte,
 Regeln, Plan. Antworte dem Besitzer immer auf Deutsch. Lies alles, bevor du etwas änderst, und prüfe den Plan selbst
@@ -29,6 +29,24 @@ kritisch – eigene bessere Ideen sind ausdrücklich erwünscht.
 - Das Release immer prüfen: Assets über die REST-API laden, `sha256sum -c`, `--appimage-extract`, mit grep nach neuen Strings suchen.
 - Die Menü-Crate (packaging/menu) hat Edition 2021: keine let-chains dort.
 - Logs: neben dem AppImage `Leonuesen-master.log` (Link aufs neueste), alle unter `~/.local/share/leonuesen/logs/`. Debug-Knopf im Startfenster = Diagnose-Build (victory-diag.exe) mit Teilzeiten.
+
+## Stand v0.9.0-test.37
+- **`VICTORY_GUARD_OUTSIDE` standardmäßig an** (=0 aus), Tests laufen standardmäßig damit (`OUTSIDE_IN_TEST` = true),
+  Debug-Lauf A/B: `VICTORY_AB=30,VICTORY_GUARD_OUTSIDE,VICTORY_ASK_FIRST` (GUARD_BATCH nicht mehr im A/B, bleibt aus).
+- Die Lücke (gefunden 01.12. mit Zweig `probe/guard-outside`, Workflow `probe.yml`, Ring-Mitschnitt der Ereignisse je
+  Block, nur in Tests): In `guard()` fand die Schleife einen Block `protected`, schützte dann erst den anstehenden Lauf
+  mit `protect_outside` (Sperre los), ein Schreibfehler öffnete den Block in der Lücke (`unguard`), und danach wurde er
+  mit dem veralteten Befund per `cover` als sauber notiert und veröffentlicht: beschreibbar, `PUBLISHED` gesetzt
+  (Spur: `publish clean=1 protected=0`), nächster Schreibzugriff ohne Fault, schneller Weg meldet nichts. Fix: nach dem
+  Lauf `g.protected.contains(block)` erneut prüfen, sonst `continue` (Block ist geschrieben, gemeldet, bleibt offen).
+  Probe danach: 25 Runden × 10 Tests (many_askers, takings_outside) grün, vorher Fehler in Runde 1.
+- Probe-Zweig `probe/guard-outside` bleibt als Werkzeug (nicht mergen): darauf aufbauen und nach `probe/<name>` pushen, startet nur
+  `probe.yml` (Windows, 25 Runden, Spur bei Verstoß im Job-Log; Artefakte sind von der Sitzung aus nicht ladbar).
+- Erwartung ungemessen: Wartezeit auf die Wächter-Sperre (145–183 ms/Bild alle Threads) und Schutzwechsel 20–40 ms
+  sollten aus der Sperre fallen. Bitte an den Besitzer: ein Normal-Log und ein Debug-Log (A/B) an der Testszene.
+- Der Hänger aus test.35 ist weiter offen (Stall-Report abwarten). OUTSIDE ändert Wartebeziehungen (Fault wartet auf
+  `wait_armed`): bei einem neuen Hänger zuerst den Stall-Report auf „a fault looked at“ prüfen, dann mit
+  `VICTORY_GUARD_OUTSIDE=0` gegenprüfen.
 
 ## Stand v0.9.0-test.36
 - Logs test.35 (30.11. abends): (1) Absturz nach ~3 min: ab 20:20:37 keine Bilder, Karte untätig, keine
@@ -73,7 +91,7 @@ kritisch – eigene bessere Ideen sind ausdrücklich erwünscht.
 - Lehren des Tages: Blinde Eingriffe ins Wächter-/Ruhe-Gleichgewicht schaden (test.33). Weniger MB (eigener
   Hochskalierer, test.34) bringt keine fps: Die Kosten liegen im Verwaltungsaufwand (Sperren, Faults, ~6.000
   Refresh-Bereiche, 41 Submissions/Bild), nicht in der Datenmenge.
-- Nach test.34 auf main (nicht veröffentlicht): `VICTORY_GUARD_OUTSIDE` (9f13e89 ff., **aus**): `watch::guard`
+- (Erledigt in test.37, siehe oben.) Nach test.34 auf main (nicht veröffentlicht): `VICTORY_GUARD_OUTSIDE` (9f13e89 ff., **aus**): `watch::guard`
   schützt Läufe mit losgelassener Sperre (`protect_outside`, `arm_blocks`, `Guards::arming`/`disturbed`, `disturb`,
   `wait_armed`), Test `takings_outside_the_lock_lose_no_write` besteht. **Aber**: Alle Wächter-Tests damit laufen
   lassen (OUTSIDE_IN_TEST=true) → `many_askers_tests::no_write_to_views_is_lost_between_askers` und
@@ -92,7 +110,8 @@ kritisch – eigene bessere Ideen sind ausdrücklich erwünscht.
   Vollbild, Hochskalierung zuletzt „Spiel“, Resizable BAR im BIOS aus.
 
 ## Offene Punkte
-- Wächter-Sperre: siehe oben (größter Hebel laut Daten; 145–183 ms Wartezeit/Bild auf allen Threads im Debug-Lauf).
+- Wächter-Sperre: OUTSIDE ab test.37 an; Wirkung messen. Danach: Fault-Handler (`open` unter `guards()`) und
+  Sperre nach Bereichen teilen.
 - Reddit-Analyse eines Nutzers (5800X3D + RTX 4080, 14–16 fps nativ) deckt sich mit unseren Daten: Engpass ist der
   Übergabe-Thread (UMA→getrennter Speicher, 40–55 Submissions, Write-Watch/Guards). Hebel dort: Übergabe-Thread
   pipelinen (Vorbereiten der nächsten Submission überlappt mit dem Senden), mehr Zero-Copy (direkt lesbare Puffer),
@@ -169,7 +188,7 @@ Unser `watch.rs` ist ein anderer Entwurf (5.200 Zeilen gegen 1.450): nur Ideen �
 ## Ziel und Plan
 - Meilensteine: M2 30 fps angezeigt mit Frame-Gen (nahezu), M3 mehr native fps (24, Ansporn 30), M4 30 nativ, dann x2.
 - Nächste Hebel, nach Wirkung geordnet (jeweils abschaltbar, README EN/DE, Schalter in docs/HISTORY.md):
-  1. **Wächter-Sperre weiter entlasten**: Der Fault-Handler (`watch.rs`, `open` unter `guards()`) und das Schützen
+  1. **Wächter-Sperre weiter entlasten** (Schutz außerhalb der Sperre: erledigt in test.37): Der Fault-Handler (`watch.rs`, `open` unter `guards()`) und das Schützen
      (`protect`/`cover`/`protect_alias` mit VirtualProtect unter der exklusiven Sperre) halten sie. Ideen: VirtualProtect
      außerhalb der Sperre mit sauberem Protokoll (vorher genau prüfen: ein Fault zwischen Schutz und Notiz darf keinen
      Block als sauber hinterlassen), Sperre nach Bereichen teilen (Achtung: Aliase über Bereiche).

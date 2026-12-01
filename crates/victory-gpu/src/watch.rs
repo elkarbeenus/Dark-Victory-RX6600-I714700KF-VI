@@ -2367,12 +2367,16 @@ pub(crate) fn written_since_taken(at: usize, len: usize) -> bool {
 /// they were last guarded (all of a block's pages), guarding them again
 /// before the caller copies them. `None` if the memory is not a view.
 /// Whether a taking makes the blocks it guards read-only with the guards'
-/// lock let go (`VICTORY_GUARD_OUTSIDE=1`; off: not ready).
+/// lock let go (on from v0.9.0-test.37; `VICTORY_GUARD_OUTSIDE=0`: under the
+/// lock, as before; the Debug run's A/B switches it).
 ///
-/// Not ready: with it, `many_askers_tests::no_write_to_views_is_lost_between_askers`
-/// and its resting variant fail (a thread that wrote a page and then asked
-/// was not told of its write). The gap is not found yet; until it is, the
-/// guards change protections under their lock.
+/// Up to test.36 off: with it, `many_askers_tests::no_write_to_views_is_lost_between_askers`
+/// and its resting variant failed. The gap, found with a trace of the order
+/// of events: [`guard`] found a block protected, then armed the run before
+/// it with the lock let go, and a write fault opened the block meanwhile;
+/// the taking noted it clean and published it, writable, and the next write
+/// to it was told to nobody. The block is looked at again after the run.
+/// The guards' tests run with it on (25 rounds of the stress tests clean).
 ///
 /// Every taking held the lock while it changed the protection of its runs
 /// (a call into Wine's memory manager each, under its own lock), and the
@@ -2395,21 +2399,14 @@ pub(crate) fn written_since_taken(at: usize, len: usize) -> bool {
 fn guard_outside() -> bool {
     #[cfg(test)]
     return OUTSIDE_IN_TEST.get();
-    #[cfg(all(feature = "diagnostics", not(test)))]
-    if let Some(on) = crate::ab::pick("VICTORY_GUARD_OUTSIDE") {
-        return on;
-    }
     #[cfg(not(test))]
-    {
-        static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-        *ON.get_or_init(|| crate::switch::on("VICTORY_GUARD_OUTSIDE"))
-    }
+    crate::toggled!("VICTORY_GUARD_OUTSIDE")
 }
 
 #[cfg(test)]
 thread_local! {
-    /// [`guard_outside`], for what this thread takes (off, as by default).
-    static OUTSIDE_IN_TEST: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// [`guard_outside`], for what this thread takes (on, as by default).
+    static OUTSIDE_IN_TEST: std::cell::Cell<bool> = const { std::cell::Cell::new(true) };
 }
 
 /// Runs made read-only with the lock let go, since the start.
@@ -2796,6 +2793,13 @@ fn guard(start: usize, end: usize) -> Option<Vec<usize>> {
             // in beside the guard: it stays.)
             if let Some((from, to)) = run.take() {
                 g = protect_outside(g, from, to);
+                // The lock was let go for that run: a write may have opened
+                // this block meanwhile. Then it is written, told so, and
+                // stays open; noted clean, it would be writable and known by
+                // its bit, and the next write to it lost.
+                if !g.protected.contains(block) {
+                    continue;
+                }
             }
             if g.clean.contains(block) {
                 continue;
@@ -4959,7 +4963,7 @@ mod tests {
             }
             drop_views(section, &views, bytes);
         }
-        OUTSIDE_IN_TEST.set(false);
+        OUTSIDE_IN_TEST.set(true);
     }
 
     /// What is put in beside a guard is told at every view, once, and the

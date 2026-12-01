@@ -1139,10 +1139,12 @@ run_title() {
 		# (test.14 and test.15 measured VICTORY_REST_CALM and VICTORY_REST_HOT:
 		# both stay on; from test.19 the run measures steady by default.)
 		# test.35: a submission's guards in one go (VICTORY_GUARD_BATCH), on
-		# and off every 30 s. test.36: off by default after a hang, still
-		# switched here, with the asking begun beside the first steps
-		# (VICTORY_ASK_FIRST): four phases of 30 s.
-		local ab="${VICTORY_AB:-30,VICTORY_GUARD_BATCH,VICTORY_ASK_FIRST}"
+		# and off every 30 s. test.36: off by default after a hang, switched
+		# here with the asking begun beside the first steps (VICTORY_ASK_FIRST).
+		# test.37: protections changed with the guards' lock let go
+		# (VICTORY_GUARD_OUTSIDE, on by default) against under it, with
+		# VICTORY_ASK_FIRST: four phases of 30 s. VICTORY_GUARD_BATCH stays off.
+		local ab="${VICTORY_AB:-30,VICTORY_GUARD_OUTSIDE,VICTORY_ASK_FIRST}"
 		if [[ "$ab" != 0 ]]; then
 			export VICTORY_AB="$ab"
 			log "measuring run with A/B phases: VICTORY_AB=$VICTORY_AB"

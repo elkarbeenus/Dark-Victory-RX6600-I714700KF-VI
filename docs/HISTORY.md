@@ -222,7 +222,7 @@ Commands: `--setup`, `--prebuild`, `--run`, `--capture` (diagnostics build: save
 | `VICTORY_TEXTURE_CHURN=1` | Textures let go from 88 % of the video memory budget down to 85 %, past 95 % after 1.5 s idle, as up to v0.9.0-test.24 |
 | `VICTORY_OWN_READY_ONCE=0` | Every slot of the title's own tables gone through at every draw, as up to v0.9.0-test.24 |
 | `VICTORY_QUICK_GUARD=0` | Every look at guarded title memory takes the guards' lock for itself, also when it changes nothing, as up to v0.9.0-test.31 |
-| `VICTORY_GUARD_OUTSIDE=1` | A refresh makes the blocks it took read-only with the guards' lock let go (not ready: two tests of the guards fail with it; off) |
+| `VICTORY_GUARD_OUTSIDE=0` | A refresh makes the blocks it took read-only under the guards' lock, as up to v0.9.0-test.36 (from test.37 with the lock let go, after the gap that lost a write with it was found: a block opened meanwhile was noted clean) |
 | `VICTORY_GUARD_BATCH=1` | A submission guards the view memory its refreshes took in one go (FoxHound PR #80; on in v0.9.0-test.35 only, off again from test.36 after a run that hung; each refresh guards its own range) |
 | `VICTORY_ASK_FIRST=0` | A submission asks the write watch only after its first steps are given to the card, as up to v0.9.0-test.35 (from test.36 the asking begins on a thread of its own beside them, FoxHound 1af17ab, VIctory-NVIDIA edbf86e8) |
 | `VICTORY_STALL_REPORT=0` | No stall report (from v0.9.0-test.36: when no picture came for 8 s, and again at 20 s, the log lists the layer's work still open, by thread) |
@@ -505,7 +505,7 @@ Befehle: `--setup`, `--prebuild`, `--run`, `--capture` (Diagnose-Build: speicher
 | `VICTORY_TEXTURE_CHURN=1` | Texturen ab 88 % des Grafikspeicher-Budgets bis 85 % freigeben, über 95 % nach 1,5 s ohne Nutzung, wie bis v0.9.0-test.24 |
 | `VICTORY_OWN_READY_ONCE=0` | Jeder Platz der eigenen Tabellen des Titels bei jedem Zeichenbefehl durchgegangen, wie bis v0.9.0-test.24 |
 | `VICTORY_QUICK_GUARD=0` | Jeder Blick auf bewachten Spielspeicher nimmt die Sperre der Wächter für sich allein, auch wenn er nichts ändert, wie bis v0.9.0-test.31 |
-| `VICTORY_GUARD_OUTSIDE=1` | Ein Auffrischen schützt die genommenen Blöcke ohne die Wächter-Sperre (nicht fertig: zwei Wächter-Tests schlagen damit fehl; aus) |
+| `VICTORY_GUARD_OUTSIDE=0` | Ein Auffrischen schützt die genommenen Blöcke unter der Wächter-Sperre, wie bis v0.9.0-test.36 (ab test.37 ohne die Sperre, nachdem die Lücke gefunden war, die damit einen Schreibzugriff verlor: ein zwischendurch geöffneter Block galt als sauber) |
 | `VICTORY_GUARD_BATCH=1` | Eine Übergabe bewacht den Speicher, den ihre Auffrischungen genommen haben, in einem Durchgang (FoxHound PR #80; nur in v0.9.0-test.35 an, ab test.36 nach einem Lauf, der hing, wieder aus; jedes Auffrischen bewacht seinen Bereich selbst) |
 | `VICTORY_ASK_FIRST=0` | Eine Übergabe fragt die Schreibüberwachung erst, nachdem ihre ersten Schritte an die Karte gegangen sind, wie bis v0.9.0-test.35 (ab test.36 beginnt das Fragen auf einem eigenen Thread daneben, FoxHound 1af17ab, VIctory-NVIDIA edbf86e8) |
 | `VICTORY_STALL_REPORT=0` | Keine Hänger-Meldung (ab v0.9.0-test.36: Kommt 8 s lang kein Bild, und nochmals nach 20 s, listet das Log die noch offene Arbeit der Schicht je Thread) |
