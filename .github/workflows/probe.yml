@@ -1,0 +1,50 @@
+# Probe branches only (`probe/**`): runs the guards' stress tests on Windows
+# with VICTORY_GUARD_OUTSIDE on (OUTSIDE_IN_TEST defaults to true there) and
+# keeps the logs, which print the order of events before a lost write.
+name: Probe
+
+on:
+  push:
+    branches: ['probe/**']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: probe-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: never
+  RUST_BACKTRACE: '0'
+
+jobs:
+  guards:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v5
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      - name: Build the tests
+        run: cargo test -p victory-gpu --lib --locked --no-run
+      - name: Stress the guards, round after round
+        shell: bash
+        run: |
+          mkdir -p probe-logs
+          failed=0
+          for i in $(seq 1 25); do
+            echo "=== round $i"
+            cargo test -p victory-gpu --lib --locked -- many_askers takings_outside > "probe-logs/round-$i.log" 2>&1 || true
+            grep -E "^test |test result" "probe-logs/round-$i.log" | grep -v " ok$" || true
+            if grep -q "panicked" "probe-logs/round-$i.log"; then
+              failed=$((failed+1))
+              grep -A200 "panicked" "probe-logs/round-$i.log" | head -400
+            fi
+          done
+          echo "rounds with a failure: $failed of 25"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: probe-logs
+          path: probe-logs/

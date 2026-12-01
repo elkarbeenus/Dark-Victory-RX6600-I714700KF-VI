@@ -30,6 +30,19 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::ops::{Bound, RangeBounds};
 use std::sync::{Condvar, Mutex, RwLock};
 
+#[cfg(test)]
+macro_rules! probe {
+    ($what:ident, $block:expr, $a:expr, $b:expr) => {
+        crate::watch::trace::note(crate::watch::trace::$what, $block as usize, $a as u64, $b as u64)
+    };
+}
+#[cfg(not(test))]
+macro_rules! probe {
+    ($what:ident, $block:expr, $a:expr, $b:expr) => {{
+        let _ = (&$block, &$a, &$b);
+    }};
+}
+
 /// The unit tracked and copied: 64 KiB, the console's page (the kernel's
 /// 4 KiB pages fold into it). Finer units made the checks of the world's
 /// big buffers cost more than the copies they saved.
@@ -114,6 +127,7 @@ impl PageNotes {
     /// Page `page` was found written by asking `now`: the parts in `parts`
     /// (a bit each). The asking that found it written before (0: none).
     fn note(&mut self, page: usize, parts: u16, now: u64) -> u64 {
+        probe!(NOTE, page, now, parts);
         let before = self.written.insert(page, now).unwrap_or(0);
         let latest = self.latest.entry(page / JOURNAL_REGION_PAGES).or_default();
         *latest = (*latest).max(now);
@@ -437,6 +451,7 @@ impl Asking {
             });
         }
         held.push((first, last));
+        probe!(HOLD_GOT, first, first, last);
         Asking(first, last)
     }
 
@@ -448,6 +463,7 @@ impl Asking {
 
 impl Drop for Asking {
     fn drop(&mut self) {
+        probe!(HOLD_LET, self.0, self.0, self.1);
         let mut held = ASKING.0.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(i) = held.iter().position(|&r| r == (self.0, self.1)) {
             held.swap_remove(i);
@@ -1074,6 +1090,7 @@ pub(crate) fn writes_after(start: usize, end: usize, guarded: bool, after: u64) 
     // Asked ahead with the submission's other ranges: the journal has it.
     let ahead = |j: &Journal| Journal::covers_ahead(&j.ahead, first, last).then(|| (j.ahead_asked, of(j)));
     if let Some(known) = ahead(&journal()) {
+        probe!(ASK_AHEAD, first, known.0, last);
         return Some(known);
     }
     // Read-only since an asking noted it: the bits first, then the journal.
@@ -1084,12 +1101,15 @@ pub(crate) fn writes_after(start: usize, end: usize, guarded: bool, after: u64) 
             crate::faultbook::note(crate::faultbook::What::Known, first, last, 0);
         }
         let j = journal();
-        return Some(if partition_journal() { j.notes.ask(first, last, after, &[]) } else { (next_asking(), of(&j)) });
+        let answer = if partition_journal() { j.notes.ask(first, last, after, &[]) } else { (next_asking(), of(&j)) };
+        probe!(ASK_FAST, first, answer.0, last);
+        return Some(answer);
     }
     // Asked, and the answer noted, with the range held: nothing else asks
     // about any of it in between.
     let _range = Asking::hold(first, last);
     if let Some(known) = ahead(&journal()) {
+        probe!(ASK_AHEAD, first, known.0, last);
         return Some(known);
     }
     let mut guards_asked = false;
@@ -1122,7 +1142,9 @@ pub(crate) fn writes_after(start: usize, end: usize, guarded: bool, after: u64) 
     if pages.is_empty() {
         // Nothing to note: the others may go on reading.
         let j = journal();
-        return Some(if partition_journal() { j.notes.ask(first, last, after, &[]) } else { (next_asking(), of(&j)) });
+        let answer = if partition_journal() { j.notes.ask(first, last, after, &[]) } else { (next_asking(), of(&j)) };
+        probe!(ASK_EMPTY, first, answer.0, last);
+        return Some(answer);
     }
     let answer = if partition_journal() {
         journal().notes.ask(first, last, after, &pages)
@@ -1140,6 +1162,7 @@ pub(crate) fn writes_after(start: usize, end: usize, guarded: bool, after: u64) 
     if guards_asked && light() {
         publish(&pages.iter().map(|p| p.0).collect::<Vec<_>>());
     }
+    probe!(ASK_HOLD, first, answer.0, last);
     Some(answer)
 }
 
@@ -1399,6 +1422,7 @@ static PUBLISHED: Bits = Bits::new();
 /// before this must not be reused afterwards.
 #[inline]
 fn published_clear(block: usize) {
+    probe!(PCLEAR, block, 0, 0);
     // Before: a proof that sees this epoch falls back and cannot store the
     // still-set bit. After: that fallback's proof is invalidated by the clear.
     state_changed();
@@ -1513,6 +1537,7 @@ fn publish(pages: &[usize]) {
 fn publish_with(g: &Guards, pages: &[usize]) {
     for &page in pages {
         if g.clean.contains(page) || g.held.contains(page) {
+            probe!(PUBLISH, page, u64::from(g.clean.contains(page)), u64::from(g.protected.contains(page)));
             PUBLISHED.set(page);
             // (Put there since: whoever did clears the bit after this is
             // set, or its own bit is found here.)
@@ -2408,9 +2433,127 @@ fn guard_outside() -> bool {
 
 #[cfg(test)]
 thread_local! {
-    /// [`guard_outside`], for what this thread takes (off, as by default).
-    static OUTSIDE_IN_TEST: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// [`guard_outside`], for what this thread takes (probe branch: on, to
+    /// find the gap that loses a write with it).
+    static OUTSIDE_IN_TEST: std::cell::Cell<bool> = const { std::cell::Cell::new(true) };
 }
+
+/// Probe (tests only): the order of what happens to blocks, kept in a ring,
+/// so that a lost write can be shown with what led to it.
+#[cfg(test)]
+pub(crate) mod trace {
+    use std::sync::atomic::{AtomicU64, Ordering::{Acquire, Relaxed, Release}};
+
+    const N: usize = 1 << 20;
+    static SEQ: AtomicU64 = AtomicU64::new(1);
+    static NEXT_TID: AtomicU64 = AtomicU64::new(1);
+    static RING: std::sync::OnceLock<Box<[[AtomicU64; 5]]>> = std::sync::OnceLock::new();
+
+    thread_local! {
+        static TID: u64 = NEXT_TID.fetch_add(1, Relaxed);
+    }
+
+    pub(crate) const ARM_START: u64 = 1;
+    pub(crate) const ARM_DONE: u64 = 2;
+    pub(crate) const FAULT: u64 = 3;
+    pub(crate) const FAULT_FREE: u64 = 4;
+    pub(crate) const FAULT_OPENED: u64 = 5;
+    pub(crate) const FAULT_WAIT: u64 = 6;
+    pub(crate) const FAULT_WAITED: u64 = 7;
+    pub(crate) const UNGUARD: u64 = 8;
+    pub(crate) const PUBLISH: u64 = 9;
+    pub(crate) const PCLEAR: u64 = 10;
+    pub(crate) const NOTE: u64 = 11;
+    pub(crate) const ASK_FAST: u64 = 12;
+    pub(crate) const ASK_HOLD: u64 = 13;
+    pub(crate) const TEST_WRITE: u64 = 14;
+    pub(crate) const TEST_WROTE: u64 = 15;
+    pub(crate) const DISTURB: u64 = 16;
+    pub(crate) const QUICK_WRITTEN: u64 = 17;
+    pub(crate) const SLOW_WRITTEN: u64 = 18;
+    pub(crate) const PROTECT_IN_LOCK: u64 = 19;
+    pub(crate) const COVER_CLEAN: u64 = 20;
+    pub(crate) const TEST_ASKED: u64 = 21;
+    pub(crate) const FAULT_LOOP_END: u64 = 22;
+    pub(crate) const ASK_AHEAD: u64 = 23;
+    pub(crate) const ASK_EMPTY: u64 = 24;
+    pub(crate) const HOLD_GOT: u64 = 25;
+    pub(crate) const HOLD_LET: u64 = 26;
+
+    fn name(what: u64) -> &'static str {
+        [
+            "?", "arm start", "arm done (armed*10+disturbed)", "FAULT", "fault: free already", "fault: opened (n)",
+            "fault: wait armed", "fault: waited", "unguard", "publish", "published clear", "journal note (number)",
+            "ask fast/published (now, last)", "ask hold answer (now, last)", "test write begins (how)", "test wrote",
+            "disturb", "quick guard: written", "slow guard: written", "protect in lock", "clean by cover",
+            "test asked (number found, last)", "fault: loop ended", "ask ahead (now, last)", "ask: nothing to note (now, last)",
+            "hold got (first, last)", "hold let go (first, last)",
+        ]
+        .get(what as usize)
+        .copied()
+        .unwrap_or("?")
+    }
+
+    pub(crate) fn init() {
+        RING.get_or_init(|| (0..N).map(|_| [const { AtomicU64::new(0) }; 5]).collect());
+    }
+
+    /// `block` is a 64 KiB block (= journal page) number; `b` an end, if any.
+    pub(crate) fn note(what: u64, block: usize, a: u64, b: u64) {
+        let Some(ring) = RING.get() else { return };
+        let seq = SEQ.fetch_add(1, Relaxed);
+        let tid = TID.try_with(|t| *t).unwrap_or(0);
+        let slot = &ring[seq as usize % N];
+        slot[0].store(0, Relaxed);
+        slot[1].store(tid << 8 | what, Relaxed);
+        slot[2].store(block as u64, Relaxed);
+        slot[3].store(a, Relaxed);
+        slot[4].store(b, Relaxed);
+        slot[0].store(seq, Release);
+    }
+
+    pub(crate) fn tid() -> u64 {
+        TID.with(|t| *t)
+    }
+
+    /// The last events that touch `block` (ranges `[block, b)` included for asks).
+    pub(crate) fn dump(block: usize) -> String {
+        let Some(ring) = RING.get() else { return String::new() };
+        let mut events: Vec<[u64; 5]> = ring
+            .iter()
+            .filter_map(|s| {
+                let seq = s[0].load(Acquire);
+                let e = [seq, s[1].load(Relaxed), s[2].load(Relaxed), s[3].load(Relaxed), s[4].load(Relaxed)];
+                (seq != 0 && s[0].load(Acquire) == seq).then_some(e)
+            })
+            .filter(|e| {
+                let what = e[1] & 0xff;
+                let b = e[2] as usize;
+                if matches!(what, ASK_FAST | ASK_HOLD | ASK_AHEAD | ASK_EMPTY | HOLD_GOT | HOLD_LET) {
+                    (b..e[4] as usize).contains(&block)
+                } else {
+                    b == block
+                }
+            })
+            .collect();
+        events.sort_unstable_by_key(|e| e[0]);
+        let skip = events.len().saturating_sub(160);
+        let mut out = format!("\n--- trace of block {block:#x} (last {} of {}) ---\n", events.len() - skip, events.len());
+        for e in &events[skip..] {
+            out += &format!(
+                "{:>9} t{:<3} {:<44} block {:#x} a={} b={}\n",
+                e[0],
+                e[1] >> 8,
+                name(e[1] & 0xff),
+                e[2],
+                e[3],
+                e[4]
+            );
+        }
+        out
+    }
+}
+
 
 /// Runs made read-only with the lock let go, since the start.
 static OUTSIDE_RUNS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
@@ -2426,6 +2569,7 @@ fn disturb(g: &mut Guards, first: usize, last: usize) {
     }
     let arming: Vec<usize> = g.arming.range(first..last).collect();
     for block in arming {
+        probe!(DISTURB, block, 0, 0);
         g.disturbed.insert(block);
     }
 }
@@ -2505,6 +2649,7 @@ fn protect_outside(
     crate::faultbook::note(crate::faultbook::What::Taken, from, to, 0);
     OUTSIDE_RUNS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     g.arming.insert_all(from..to);
+    (from..to).for_each(|block| probe!(ARM_START, block, from, to));
     // Ahead of the protection (`PROTECTED`).
     (from..to).for_each(|block| PROTECTED.set(block));
     drop(g);
@@ -2519,6 +2664,17 @@ fn protect_outside(
     let mut g = guards_timed();
     for (block, armed) in (from..to).zip(armed) {
         g.arming.remove(block);
+        probe!(
+            ARM_DONE,
+            block,
+            match armed {
+                Armed::Done => 1u64,
+                Armed::Absent(_) => 2,
+                Armed::Failed => 3,
+            } * 10
+                + u64::from(g.disturbed.contains(block)),
+            0
+        );
         if g.disturbed.remove(block) {
             // Opened meanwhile: as by its write fault.
             if armed == Armed::Done {
@@ -2759,6 +2915,7 @@ fn guard(start: usize, end: usize) -> Option<Vec<usize>> {
                 put_count(block).store(0, std::sync::atomic::Ordering::Relaxed);
             }
         }
+        written.iter().for_each(|&block| probe!(QUICK_WRITTEN, block, first, last));
         QUICK_GUARDS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         #[cfg(feature = "diagnostics")]
         crate::faultbook::note(crate::faultbook::What::Asked, first, last, written.len() as u64);
@@ -2774,6 +2931,7 @@ fn guard(start: usize, end: usize) -> Option<Vec<usize>> {
         }
     }
     let written = not_clean(&g, first, last);
+    written.iter().for_each(|&block| probe!(SLOW_WRITTEN, block, first, last));
     let mut run: Option<(usize, usize)> = None;
     for &block in &written {
         if let Some((from, to)) = run
@@ -2801,6 +2959,7 @@ fn guard(start: usize, end: usize) -> Option<Vec<usize>> {
                 continue;
             }
             if cover(&mut g, block, block + 1) {
+                probe!(COVER_CLEAN, block, 0, 0);
                 g.clean.insert(block);
             }
         } else if !g.foreign.contains(&block)
@@ -3005,6 +3164,7 @@ fn protect_here(g: &mut Guards, from: usize, to: usize) {
         done
     };
     let note = |g: &mut Guards, from: usize, to: usize| {
+        (from..to).for_each(|block| probe!(PROTECT_IN_LOCK, block, from, to));
         RESTS[0].fetch_add((to - from) as u64, std::sync::atomic::Ordering::Relaxed);
         g.protected.insert_all(from..to);
         g.clean.insert_all(from..to);
@@ -3101,6 +3261,7 @@ fn unguard(g: &mut Guards, blocks: &[usize]) {
     // All of them before the first can be written: a write through one is a
     // write of the others' bytes.
     for &block in blocks {
+        probe!(UNGUARD, block, 0, 0);
         g.protected.remove(block);
         g.clean.remove(block);
         published_clear(block);
@@ -3819,6 +3980,7 @@ pub(crate) fn install() {
         }
         let at = r.ExceptionInformation[1];
         let block = at / BLOCK;
+        probe!(FAULT, block, at % BLOCK, 0);
         if ours.is_none()
             && PROTECTED.any(block, block + 1)
             // SAFETY: the context the system passes, to go on from.
@@ -3832,6 +3994,7 @@ pub(crate) fn install() {
         // other reason).
         for _ in 0..3 {
             if !PROTECTED.any(block, block + 1) && writable(at) {
+                probe!(FAULT_FREE, block, 0, 0);
                 #[cfg(feature = "diagnostics")]
                 crate::faultbook::note(crate::faultbook::What::Open, block, 0, 0);
                 return EXCEPTION_CONTINUE_EXECUTION;
@@ -3849,10 +4012,13 @@ pub(crate) fn install() {
                 // (noted disturbed by `open`): it is made writable again
                 // when the taking is done, and the write goes on then.
                 drop(g);
+                probe!(FAULT_WAIT, block, 0, 0);
                 wait_armed(&[block]);
+                probe!(FAULT_WAITED, block, 0, 0);
                 return EXCEPTION_CONTINUE_EXECUTION;
             }
             if opened != 0 {
+                probe!(FAULT_OPENED, block, opened, 0);
                 g.opened(block);
                 drop(g);
                 #[cfg(feature = "diagnostics")]
@@ -3866,6 +4032,7 @@ pub(crate) fn install() {
                 return EXCEPTION_CONTINUE_EXECUTION;
             }
         }
+        probe!(FAULT_LOOP_END, block, u64::from(writable(at)), 0);
         if writable(at) {
             return EXCEPTION_CONTINUE_EXECUTION;
         }
@@ -5433,6 +5600,7 @@ mod many_askers_tests {
     /// [`writes_to_views_are_not_lost`], with a submission's batch
     /// ([`super::guard_ahead`]) before half the askings when `batched`.
     fn views_stress<const VIEWS: usize>(rest: u64, batched: bool) {
+        super::trace::init();
         let rest = std::time::Duration::from_micros(rest);
         const PAGES: usize = 12;
         const THREADS: usize = 8;
@@ -5540,11 +5708,14 @@ mod many_askers_tests {
                                 assert_eq!(unsafe { (word as *const u64).read_volatile() }, 2, "put elsewhere");
                             } else {
                                 how += 2;
-                                if next(4) == 0 {
+                                let w4 = next(4) == 0;
+                                super::trace::note(super::trace::TEST_WRITE, word / PAGE, how as u64 + if w4 { 4 } else { 0 }, t as u64);
+                                if w4 {
                                     super::writing(word, 8);
                                     how += 4;
                                 }
                                 unsafe { (word as *mut u64).write_volatile(1) };
+                                super::trace::note(super::trace::TEST_WROTE, word / PAGE, how as u64, t as u64);
                             }
                         } else {
                             // Nothing written: what is asked counts as before.
@@ -5565,12 +5736,15 @@ mod many_askers_tests {
                         }
                         let (now, written) = writes(at + from * PAGE, at + to * PAGE, true).expect("a view");
                         let number = written.iter().find(|w| w.0 == at / PAGE + page).map_or(0, |w| w.1);
+                        super::trace::note(super::trace::TEST_ASKED, at / PAGE + page, number, last[page]);
                         assert!(
                             number > last[page],
-                            "{VIEWS} views, page {page}, through {:x} ({how}), asked at {:x}: {number} is not after {}",
+                            "{VIEWS} views, page {page}, through {:x} ({how}), asked at {:x}: {number} is not after {} (thread t{}, now {now}, rest {rest:?}, batched {batched}){}",
                             through / PAGE + page,
                             at / PAGE + page,
-                            last[page]
+                            last[page],
+                            super::trace::tid(),
+                            super::trace::dump(at / PAGE + page)
                         );
                         for l in &mut last[from..to] {
                             *l = now;
