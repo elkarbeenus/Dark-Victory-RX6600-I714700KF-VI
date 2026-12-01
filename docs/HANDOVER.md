@@ -1,4 +1,4 @@
-# Übergabe für neue Sitzungen (Stand 01.12.2026, v0.9.0-test.38)
+# Übergabe für neue Sitzungen (Stand 01.12.2026, v0.9.0-test.39)
 
 Diese Datei wird bei jedem Build aktualisiert. Eine neue Sitzung liest sie zuerst und setzt hier an: Stand, Messwerte,
 Regeln, Plan. Antworte dem Besitzer immer auf Deutsch. Lies alles, bevor du etwas änderst, und prüfe den Plan selbst
@@ -29,6 +29,19 @@ kritisch – eigene bessere Ideen sind ausdrücklich erwünscht.
 - Das Release immer prüfen: Assets über die REST-API laden, `sha256sum -c`, `--appimage-extract`, mit grep nach neuen Strings suchen.
 - Die Menü-Crate (packaging/menu) hat Edition 2021: keine let-chains dort.
 - Logs: neben dem AppImage `Leonuesen-master.log` (Link aufs neueste), alle unter `~/.local/share/leonuesen/logs/`. Debug-Knopf im Startfenster = Diagnose-Build (victory-diag.exe) mit Teilzeiten.
+
+## Stand v0.9.0-test.39
+- AppImage bringt **RADV aus Mesa 26.3.1** mit (`packaging/mesa/build-radv.sh`, Job `mesa` in appimage.yml: Ubuntu
+  22.04, glslang 16.6.0 und libdrm 2.4.134 selbst gebaut, nur RADV ohne LLVM/OpenGL, Plattform X11, höchstens
+  GLIBC_2.34; `lib/mesa` im AppImage, `VK_DRIVER_FILES` in `setup_proton`, `LEONUESEN_SYSTEM_MESA=1` = System).
+  Grund: SlaktarnVI (Linux/Proton/AMD-Fork) maß auf einem 5800X mit 9070 XT Mesa main 30 % schneller als 26.2.6;
+  der Besitzer hat 26.2.0-devel. Erster Start: Pipelines neu (Mesa-Cache gilt pro Treiberbau).
+- Log nennt THP (`/sys/kernel/mm/transparent_hugepage/enabled`), SlaktarnVI: +10 % mit `always` (userptr,
+  `hmm_range_fault` pro Übergabe). Nur Hinweis, keine Änderung am System.
+- Zweig **`xmem`** (eigene Linie, nicht mergen): VIctory-xmem (lobomfz, 37bb30f) unverändert + Leonuesen-Launcher
+  im xmem-Modus (`docs/LEONUESEN-XMEM.md` dort, Workflow `xmem-appimage.yml`). Releases als Vorabversion
+  `xmem-vX.Y.Z-test.N` über Zweig `xmem-release/<tag>`; der Updater von main fragt `releases/latest` und sieht sie
+  nie. xmem braucht Resizable BAR für den Spielspeicher auf der Karte (ohne: im RAM).
 
 ## Stand v0.9.0-test.38
 - test.38 = test.37 + drei Übernahmen aus darksidexc (Basis-Fork, misst auf RX 6600), von Hand, je abschaltbar:

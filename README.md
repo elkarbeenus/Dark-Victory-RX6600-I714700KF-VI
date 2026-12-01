@@ -7,7 +7,7 @@
 Leonuesen Dark runs an Xbox Series title on Linux and SteamOS through Proton, packed as a single AppImage with a
 launcher, an in-game settings menu (F1) and updates from inside the program. No game files are included.
 
-### Current state (v0.9.0-test.38)
+### Current state (v0.9.0-test.39)
 
 Test system: Ryzen 7 5800X3D, Radeon RX 6600 XT (8 GB, Resizable BAR off), 32 GB RAM, SteamOS, Proton Experimental.
 Series S profile, 1920×1080, ray tracing off, FSR frame generation 2x:
@@ -25,6 +25,16 @@ descriptor tables above all), the card works about a quarter of the frame.
 These are frames shown: with frame generation 2x every second one is generated. In the open world the title itself
 makes about 9 to 11 frames a second (90 to 100 ms a frame, of it 30 to 40 ms copying the title's memory to the card
 and about 20 ms copying it back), so 2x shows about 20; it looks smoother but answers no faster.
+
+New in v0.9.0-test.39:
+
+- **The AppImage carries its own Vulkan driver: RADV from Mesa 26.3.1** (SteamOS 3.9 has 26.2). On a CPU-bound Ryzen
+  7 5800X a newer Mesa gave 30 % more frames (10.1 → 13.1 fps, measured by SlaktarnVI). Only the AppImage's game uses
+  it; the system is not touched. `LEONUESEN_SYSTEM_MESA=1`: the system's driver. The first start compiles the
+  pipelines again for the new driver.
+- **The log tells of transparent huge pages**: with `always` the kernel walks the title's memory some 8 times quicker
+  at every submission (+10 % frames measured elsewhere). It is a setting for the whole machine, so the launcher only
+  names the command.
 
 New in v0.9.0-test.38 (three measures from darksidexc, measured there on an RX 6600, each switchable):
 
@@ -187,7 +197,7 @@ bundled wineserver is built from Wine (LGPL-2.1-or-later), see [packaging/winese
 Leonuesen Dark startet einen Xbox-Series-Titel unter Linux und SteamOS über Proton, verpackt als ein einziges AppImage
 mit Launcher, Einstellungsmenü im Spiel (F1) und Updates aus dem Programm heraus. Spieldateien sind nicht enthalten.
 
-### Aktueller Stand (v0.9.0-test.38)
+### Aktueller Stand (v0.9.0-test.39)
 
 Testsystem: Ryzen 7 5800X3D, Radeon RX 6600 XT (8 GB, Resizable BAR aus), 32 GB RAM, SteamOS, Proton Experimental.
 Series-S-Profil, 1920×1080, Raytracing aus, FSR-Frame-Generierung 2x:
@@ -205,6 +215,16 @@ Die Grenze ist der Prozessor, nicht die Grafikkarte: Jeder Zeichenbefehl des Tit
 Das sind gezeigte Bilder: Mit Frame-Generierung 2x ist jedes zweite erzeugt. In der offenen Welt macht der Titel selbst
 etwa 9 bis 11 Bilder pro Sekunde (90 bis 100 ms pro Bild, davon 30 bis 40 ms Kopieren des Spielspeichers zur Karte und
 etwa 20 ms Zurückkopieren), 2x zeigt also etwa 20. Das sieht flüssiger aus, reagiert aber nicht schneller.
+
+Neu in v0.9.0-test.39:
+
+- **Das AppImage bringt einen eigenen Vulkan-Treiber mit: RADV aus Mesa 26.3.1** (SteamOS 3.9 hat 26.2). Auf einem
+  CPU-begrenzten Ryzen 7 5800X brachte ein neueres Mesa 30 % mehr Bilder (10,1 → 13,1 fps, gemessen bei SlaktarnVI).
+  Nur das Spiel des AppImages nutzt ihn, das System bleibt unberührt. `LEONUESEN_SYSTEM_MESA=1`: der Treiber des
+  Systems. Der erste Start baut die Pipelines für den neuen Treiber neu.
+- **Das Log nennt den Zustand der Transparent Huge Pages**: Mit `always` geht der Kernel den Spielspeicher bei jeder
+  Übergabe etwa achtmal schneller durch (anderswo +10 % Bilder gemessen). Die Einstellung gilt für den ganzen Rechner,
+  deshalb nennt der Launcher nur den Befehl.
 
 Neu in v0.9.0-test.38 (drei Maßnahmen aus darksidexc, dort auf einer RX 6600 gemessen, jede abschaltbar):
 

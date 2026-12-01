@@ -222,6 +222,7 @@ Commands: `--setup`, `--prebuild`, `--run`, `--capture` (diagnostics build: save
 | `VICTORY_TEXTURE_CHURN=1` | Textures let go from 88 % of the video memory budget down to 85 %, past 95 % after 1.5 s idle, as up to v0.9.0-test.24 |
 | `VICTORY_OWN_READY_ONCE=0` | Every slot of the title's own tables gone through at every draw, as up to v0.9.0-test.24 |
 | `VICTORY_QUICK_GUARD=0` | Every look at guarded title memory takes the guards' lock for itself, also when it changes nothing, as up to v0.9.0-test.31 |
+| `LEONUESEN_SYSTEM_MESA=1` | The system's Vulkan driver, as up to v0.9.0-test.38 (from test.39 the AppImage carries RADV from Mesa 26.3.1, packaging/mesa) |
 | `VICTORY_AHEAD_SMALL=0` | A submission's merged write-watch askings may span up to 1 GB, as up to v0.9.0-test.37 (from test.38 they stop at 8 MB: runs that reached unwatched memory were refused whole; darksidexc 2a8d10b) |
 | `VICTORY_STORE_BESIDE=0` / `VICTORY_OPEN_ONE_VIEW=1` | Series S profile as up to v0.9.0-test.37: a faulting store opens its block, and a write opens one view of its page (from test.38 the store goes beside the guard and a write opens every view; darksidexc 79defa6) |
 | `VICTORY_GUARD_OUTSIDE=0` | A refresh makes the blocks it took read-only under the guards' lock, as up to v0.9.0-test.36 (from test.37 with the lock let go, after the gap that lost a write with it was found: a block opened meanwhile was noted clean) |
@@ -507,6 +508,7 @@ Befehle: `--setup`, `--prebuild`, `--run`, `--capture` (Diagnose-Build: speicher
 | `VICTORY_TEXTURE_CHURN=1` | Texturen ab 88 % des Grafikspeicher-Budgets bis 85 % freigeben, über 95 % nach 1,5 s ohne Nutzung, wie bis v0.9.0-test.24 |
 | `VICTORY_OWN_READY_ONCE=0` | Jeder Platz der eigenen Tabellen des Titels bei jedem Zeichenbefehl durchgegangen, wie bis v0.9.0-test.24 |
 | `VICTORY_QUICK_GUARD=0` | Jeder Blick auf bewachten Spielspeicher nimmt die Sperre der Wächter für sich allein, auch wenn er nichts ändert, wie bis v0.9.0-test.31 |
+| `LEONUESEN_SYSTEM_MESA=1` | Der Vulkan-Treiber des Systems, wie bis v0.9.0-test.38 (ab test.39 bringt das AppImage RADV aus Mesa 26.3.1 mit, packaging/mesa) |
 | `VICTORY_AHEAD_SMALL=0` | Zusammengelegte Fragen einer Übergabe an die Schreibüberwachung dürfen bis 1 GB umfassen, wie bis v0.9.0-test.37 (ab test.38 enden sie bei 8 MB: Läufe, die nicht überwachten Speicher erreichten, wurden ganz abgelehnt; darksidexc 2a8d10b) |
 | `VICTORY_STORE_BESIDE=0` / `VICTORY_OPEN_ONE_VIEW=1` | Series-S-Profil wie bis v0.9.0-test.37: Ein Schreibfehler öffnet seinen Block, und ein Schreibzugriff öffnet nur eine Ansicht seiner Seite (ab test.38 geht der Schreibzugriff am Wächter vorbei und öffnet alle Ansichten; darksidexc 79defa6) |
 | `VICTORY_GUARD_OUTSIDE=0` | Ein Auffrischen schützt die genommenen Blöcke unter der Wächter-Sperre, wie bis v0.9.0-test.36 (ab test.37 ohne die Sperre, nachdem die Lücke gefunden war, die damit einen Schreibzugriff verlor: ein zwischendurch geöffneter Block galt als sauber) |

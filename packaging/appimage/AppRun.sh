@@ -421,6 +421,26 @@ system_report() {
 	else
 		log "vulkan: vulkaninfo not installed (no driver details)"
 	fi
+	# The bundled RADV (setup_proton) against the system's: the same
+	# summary through the driver the title will use.
+	local icd="$HERE/lib/mesa/share/vulkan/icd.d/radeon_icd.x86_64.json"
+	if have vulkaninfo && [[ -f "$icd" && -z "${LEONUESEN_SYSTEM_MESA:-}" ]]; then
+		VK_DRIVER_FILES="$icd" vulkaninfo --summary 2>/dev/null | grep -E 'driverInfo' | sed 's/^[[:space:]]*//' | while read -r l; do log "vulkan (AppImage's RADV): $l"; done
+	fi
+	# Transparent huge pages: title memory the card reads in place is a
+	# userptr buffer, whose pages the kernel walks at every submission of
+	# vkd3d-proton's queue thread; with 2 MiB pages that is some 8 times
+	# quicker (SlaktarnVI: +10 % frames with a Ryzen 7 5800X). A setting for
+	# the whole machine, so the launcher only tells of it.
+	if [[ -r /sys/kernel/mm/transparent_hugepage/enabled ]]; then
+		local thp
+		thp="$(sed -n 's/.*\[\(.*\)\].*/\1/p' /sys/kernel/mm/transparent_hugepage/enabled)"
+		if [[ "$thp" == always ]]; then
+			log "memory: transparent huge pages always"
+		else
+			log "memory: transparent huge pages $thp (for every program on this machine until the next boot: echo always | sudo tee /sys/kernel/mm/transparent_hugepage/enabled; measured +10 % frames elsewhere)"
+		fi
+	fi
 	log "disk: $(df -h "$DATA_ROOT" | awk 'NR==2{print $4" free on "$6}')"
 }
 
@@ -486,6 +506,21 @@ setup_proton() {
 	export MESA_SHADER_CACHE_DIR="${MESA_SHADER_CACHE_DIR:-$CACHE/mesa}"
 	export MESA_SHADER_CACHE_MAX_SIZE="${MESA_SHADER_CACHE_MAX_SIZE:-16G}"
 	log "Mesa shader cache: $MESA_SHADER_CACHE_DIR (up to $MESA_SHADER_CACHE_MAX_SIZE)"
+	# RADV from Mesa 26.3.1, carried in the AppImage (packaging/mesa): a
+	# newer driver than SteamOS 3.9's 26.2, measured 30 % more frames on a
+	# CPU-bound Ryzen 7 5800X (SlaktarnVI). LEONUESEN_SYSTEM_MESA=1, or a
+	# VK_DRIVER_FILES / VK_ICD_FILENAMES of one's own: the system's driver.
+	local icd="$HERE/lib/mesa/share/vulkan/icd.d/radeon_icd.x86_64.json"
+	if [[ -n "${LEONUESEN_SYSTEM_MESA:-}" ]]; then
+		log "Vulkan driver: the system's (LEONUESEN_SYSTEM_MESA)"
+	elif [[ -n "${VK_DRIVER_FILES:-}${VK_ICD_FILENAMES:-}" ]]; then
+		log "Vulkan driver: as given (VK_DRIVER_FILES=${VK_DRIVER_FILES:-} VK_ICD_FILENAMES=${VK_ICD_FILENAMES:-})"
+	elif [[ -f "$icd" ]]; then
+		export VK_DRIVER_FILES="$icd"
+		log "Vulkan driver: RADV from the AppImage ($(head -n 1 "$HERE/lib/mesa/MESA.info" 2>/dev/null)); LEONUESEN_SYSTEM_MESA=1: the system's"
+	else
+		log "Vulkan driver: the system's (no RADV in this AppImage)"
+	fi
 	# The layer compiles a few helper shaders of its own when it starts
 	# (indirect-argument clamp, depth planes, ...). Wine's built-in
 	# d3dcompiler_47 refuses parts of them, so the AppImage carries
