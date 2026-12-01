@@ -128,6 +128,32 @@ jobs:
           name: wineserver
           path: ws/
 
+  mesa:
+    # RADV from Mesa 26.3.1 (packaging/mesa): a newer driver than SteamOS
+    # 3.9's 26.2 (30 % more frames measured with a Ryzen 7 5800X by
+    # SlaktarnVI). Built on Ubuntu 22.04 so that its C library is no newer
+    # than SteamOS's. If this job fails, the AppImage is packed without it
+    # and the system's driver is used.
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - name: Tools and headers
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends ninja-build pkg-config flex bison patchelf python3-pip \
+            libexpat1-dev zlib1g-dev libzstd-dev libx11-dev libx11-xcb-dev libxext-dev libxfixes-dev libxrandr-dev \
+            libxcb1-dev libxcb-dri2-0-dev libxcb-dri3-dev libxcb-present-dev libxcb-sync-dev libxcb-xfixes0-dev \
+            libxcb-randr0-dev libxcb-shm0-dev libxcb-glx0-dev libxshmfence-dev libxxf86vm-dev libpciaccess-dev
+          pip3 install --user -q meson mako pyyaml packaging
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: Build RADV
+        run: packaging/mesa/build-radv.sh dist-mesa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mesa
+          path: dist-mesa/
+
   menu:
     # The launcher's settings menu (packaging/menu): a Linux program, built
     # on an older Ubuntu so that its C library is no newer than SteamOS's.
@@ -151,7 +177,7 @@ jobs:
           path: packaging/menu/target/release/leonuesen-menu
 
   appimage:
-    needs: [windows, wineserver, menu]
+    needs: [windows, wineserver, menu, mesa]
     # Packed whenever victory.exe was built, with or without the wineserver.
     if: ${{ !cancelled() && needs.windows.result == 'success' }}
     runs-on: ubuntu-latest
@@ -173,6 +199,11 @@ jobs:
         with:
           name: menu
           path: dist-menu
+      - uses: actions/download-artifact@v4
+        if: ${{ needs.mesa.result == 'success' }}
+        with:
+          name: mesa
+          path: dist-mesa
       - name: Version
         id: v
         run: |
@@ -194,7 +225,7 @@ jobs:
           curl -fsSL -o appimagetool https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
           chmod +x appimagetool
       - name: Pack
-        run: MENU_BIN="$PWD/dist-menu/leonuesen-menu" WINESERVER_DIR="$PWD/dist-ws" APPIMAGETOOL="$PWD/appimagetool" packaging/appimage/build.sh dist-exe/victory.exe "${{ steps.v.outputs.version }}" dist dist-exe/victory-diag.exe
+        run: MESA_DIR="$PWD/dist-mesa" MENU_BIN="$PWD/dist-menu/leonuesen-menu" WINESERVER_DIR="$PWD/dist-ws" APPIMAGETOOL="$PWD/appimagetool" packaging/appimage/build.sh dist-exe/victory.exe "${{ steps.v.outputs.version }}" dist dist-exe/victory-diag.exe
       - uses: actions/upload-artifact@v4
         with:
           name: Leonuesen-AppImage

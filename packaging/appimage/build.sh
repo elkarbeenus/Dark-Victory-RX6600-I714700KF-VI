@@ -63,6 +63,17 @@ if [[ -n "${MENU_BIN:-}" && -f "$MENU_BIN" ]]; then
 elif [[ -n "${MENU_BIN:-}" ]]; then
 	echo "warning: no menu at $MENU_BIN; packed without it" >&2
 fi
+# RADV from a newer Mesa (packaging/mesa), if the workflow built it; the
+# launcher points the Vulkan loader at it (LEONUESEN_SYSTEM_MESA=1: the
+# system's driver).
+if [[ -n "${MESA_DIR:-}" && -f "$MESA_DIR/share/vulkan/icd.d/radeon_icd.x86_64.json" ]]; then
+	mkdir -p "$dir/lib/mesa"
+	cp -r "$MESA_DIR"/. "$dir/lib/mesa/"
+	chmod 755 "$dir/lib/mesa/lib/"*
+	echo "mesa: $(head -n 1 "$dir/lib/mesa/MESA.info" 2>/dev/null)"
+elif [[ -n "${MESA_DIR:-}" ]]; then
+	echo "warning: no RADV in $MESA_DIR; packed without it" >&2
+fi
 mkdir -p "$dir/lib"
 # The repository the AppImage updates from: where it is built
 # (GITHUB_REPOSITORY in the workflow), else the Dark fork.
