@@ -20,17 +20,22 @@ MESA_URL="${MESA_URL:-https://gitlab.freedesktop.org/mesa/mesa.git}"
 MESA_TAG="${MESA_TAG:-mesa-26.3.1}"
 DRM_URL="${DRM_URL:-https://gitlab.freedesktop.org/mesa/drm.git}"
 work="$(mktemp -d)"
-drm_prefix="$work/drm-inst"
+# libdrm is built for /usr, where it looks for its data at run time (the
+# system's amdgpu.ids, the names of the cards), and staged under drm-root;
+# its pkg-config files point the build there.
+drm_root="$work/drm-root"
+drm_prefix="$drm_root/usr"
 
 # libdrm: the newest 2.4.x, Mesa wants a recent one for amdgpu.
 DRM_TAG="${DRM_TAG:-$(git ls-remote --tags "$DRM_URL" 'refs/tags/libdrm-2.4.*' | sed -n 's#.*refs/tags/\(libdrm-2\.4\.[0-9]*\)$#\1#p' | sort -V | tail -n 1)}"
 echo "libdrm: $DRM_TAG"
 git clone -q --depth 1 -b "$DRM_TAG" "$DRM_URL" "$work/drm"
-meson setup "$work/drm/build" "$work/drm" --prefix="$drm_prefix" --libdir=lib --buildtype=release \
+meson setup "$work/drm/build" "$work/drm" --prefix=/usr --libdir=lib --buildtype=release \
 	-Damdgpu=enabled -Dradeon=disabled -Dintel=disabled -Dnouveau=disabled -Dvmwgfx=disabled \
 	-Dfreedreno=disabled -Detnaviv=disabled -Dexynos=disabled -Domap=disabled -Dtegra=disabled \
 	-Dvc4=disabled -Dman-pages=disabled -Dcairo-tests=disabled -Dvalgrind=disabled -Dtests=false
-ninja -C "$work/drm/build" install >/dev/null
+DESTDIR="$drm_root" ninja -C "$work/drm/build" install >/dev/null
+sed -i "s#^prefix=/usr\$#prefix=$drm_prefix#" "$drm_prefix"/lib/pkgconfig/*.pc
 
 # glslang (glslangValidator compiles RADV's meta shaders at build time):
 # Ubuntu 22.04's is too old for Mesa 26, so a release of its own.

@@ -27,6 +27,12 @@ in RAM and the card reads it over the bus.
 
 ## Versions
 
+- `xmem-v0.1.0-test.3` (02.12.2026): Valve's pads (Steam Controller, Steam Input) left to XInput: read
+  as generic HID pads they had the DirectInput layout (the left trigger opened the weapon wheel, B the
+  phone); `VICTORY_PAD_VALVE_HID=1` reads them too, `VICTORY_PAD_GENERIC=0` leaves every pad but Sony's to
+  XInput. The screen found with xrandr: full screen at its size, the picture at it when smaller than
+  1920x1080, black bars when not 16:9. libdrm finds the system's amdgpu.ids. The log beside the AppImage
+  is `Leonuesen-xmem-master.log`.
 - `xmem-v0.1.0-test.2` (02.12.2026): VIctory-xmem `241c79e` (a copy count that only grew sent every copy
   to the PC's memory after 4 GiB; LOD and cull switches `VICTORY_LOD_SCALE`, `VICTORY_SMALL_CULL`,
   `VICTORY_VEHICLE_LOD_BIAS`; frame generation with the interface plane; updated RADV and vkd3d patches).

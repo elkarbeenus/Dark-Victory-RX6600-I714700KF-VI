@@ -12,6 +12,8 @@ use super::{
 };
 
 const SONY: u16 = 0x054C;
+/// Valve's USB vendor id: its pads are left to XInput (`open`).
+const VALVE: u16 = 0x28DE;
 
 /// A pad whose reports we read ourselves.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -587,6 +589,20 @@ mod host {
             return None;
         }
         let preparsed = Preparsed(raw);
+        // Valve's controllers (the Steam Controller, its dongle, the Steam
+        // Deck's and Steam Input's virtual pads) are XInput's: Steam and
+        // Proton give them to XInput with their layout, and read here by
+        // their HID usages they came out with the DirectInput one (the left
+        // trigger as a shoulder, B as another button). `VICTORY_PAD_VALVE_HID=1`
+        // reads them here too; `VICTORY_PAD_GENERIC=0` leaves every pad but
+        // Sony's to XInput.
+        let generic_off = std::env::var("VICTORY_PAD_GENERIC").is_ok_and(|v| v.trim() == "0");
+        if (attributes.VendorID == VALVE
+            && !std::env::var("VICTORY_PAD_VALVE_HID").is_ok_and(|v| v.trim() == "1"))
+            || (generic_off && attributes.VendorID != SONY)
+        {
+            return None;
+        }
         let mut caps = HIDP_CAPS::default();
         // SAFETY: this device's preparsed data.
         if unsafe { HidP_GetCaps(preparsed.0, &mut caps) } != HIDP_STATUS_SUCCESS

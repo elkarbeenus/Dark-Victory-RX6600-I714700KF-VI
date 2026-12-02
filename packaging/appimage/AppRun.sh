@@ -209,8 +209,8 @@ NEXT_TO=""
 LOG_COPY=""
 if [[ -n "${APPIMAGE:-}" && -w "$(dirname "$APPIMAGE")" ]]; then
 	NEXT_TO="$(dirname "$APPIMAGE")"
-	rm -f "$NEXT_TO/Leonuesen-master.log" 2>/dev/null
-	if ! ln -sfn "$LOG" "$NEXT_TO/Leonuesen-master.log" 2>/dev/null; then
+	rm -f "$NEXT_TO/Leonuesen-xmem-master.log" 2>/dev/null
+	if ! ln -sfn "$LOG" "$NEXT_TO/Leonuesen-xmem-master.log" 2>/dev/null; then
 		LOG_COPY=1
 	fi
 	ln -sfn "$LOG_DIR" "$NEXT_TO/Leonuesen-logs" 2>/dev/null || true
@@ -219,7 +219,7 @@ fi
 # Copies the master log next to the AppImage where links are not possible.
 publish_log() {
 	keep_log
-	[[ -n "$LOG_COPY" && -n "$NEXT_TO" ]] && cp -f "$LOG" "$NEXT_TO/Leonuesen-master.log" 2>/dev/null
+	[[ -n "$LOG_COPY" && -n "$NEXT_TO" ]] && cp -f "$LOG" "$NEXT_TO/Leonuesen-xmem-master.log" 2>/dev/null
 	return 0
 }
 
@@ -375,9 +375,9 @@ system_report() {
 	log "AppImage: ${APPIMAGE:-not run as AppImage ($HERE)}"
 	log "master log: $LOG (launcher process $$, parent $PPID)"
 	if [[ -n "$NEXT_TO" && -z "$LOG_COPY" ]]; then
-		log "also next to the AppImage: Leonuesen-master.log (link to the current log) and Leonuesen-logs/ (all)"
+		log "also next to the AppImage: Leonuesen-xmem-master.log (link to the current log) and Leonuesen-logs/ (all)"
 	elif [[ -n "$NEXT_TO" ]]; then
-		log "also next to the AppImage: Leonuesen-master.log (a copy; this drive cannot hold links), written when the launcher ends"
+		log "also next to the AppImage: Leonuesen-xmem-master.log (a copy; this drive cannot hold links), written when the launcher ends"
 	fi
 	log "update source: github.com/$REPO"
 	section "System"
@@ -1070,8 +1070,31 @@ dark_profile() {
 		done <"$XMEM_MENU_DIR/menu.conf"
 		log "in-game menu (F1) settings: $(grep -E '^[A-Za-z0-9_]+=' "$XMEM_MENU_DIR/menu.conf" | tr '\n' ' ')"
 	fi
-	local -a all=(VICTORY_OUTPUT=1920x1080 VICTORY_BVH_BUILDER=0)
-	if [[ -n "${LEONUESEN_FULLSCREEN:-}" ]]; then all+=(VICTORY_FULLSCREEN=1); fi
+	# The screen as X (Xwayland, gamescope) gives it: the window covers it
+	# in full screen, and the picture is drawn at it when it is smaller than
+	# 1920x1080 (a bigger output in a smaller window was cut off: test.1).
+	local screen="" sw=0 sh=0 output=1920x1080
+	if have xrandr; then
+		screen="$(xrandr --current 2>/dev/null | awk '/\*/{print $1; exit}')"
+	fi
+	if [[ -z "$screen" ]] && have xdpyinfo; then
+		screen="$(xdpyinfo 2>/dev/null | awk '/dimensions:/{print $2; exit}')"
+	fi
+	if [[ "$screen" =~ ^([0-9]+)x([0-9]+)$ ]]; then
+		sw="${BASH_REMATCH[1]}" sh="${BASH_REMATCH[2]}"
+		if (( sw < 1920 || sh < 1080 )); then output="$screen"; fi
+		log "screen: ${screen} (as X gives it; desktop scaling shows here as a smaller size)"
+	else
+		log "screen: not found (xrandr, xdpyinfo); the picture at 1920x1080"
+	fi
+	local -a all=(VICTORY_OUTPUT="$output" VICTORY_BVH_BUILDER=0)
+	if [[ -n "${LEONUESEN_FULLSCREEN:-}" ]]; then
+		all+=(VICTORY_FULLSCREEN=1)
+		if (( sw > 0 )); then all+=(VICTORY_FULLSCREEN_RES="$screen"); fi
+		# Black bars on a screen not 16:9 (16:10, ultrawide) instead of a
+		# stretched picture.
+		if (( sw > 0 && sw * 9 != sh * 16 )); then all+=(VICTORY_PILLARBOX=1); fi
+	fi
 	# FidelityFX from the AppImage (the SDK's signed DLLs): FSR 3.1 upscaling
 	# on this RDNA2 card (FSR 4 needs RDNA 4: no FSR4_UPGRADE here) and its
 	# frame generation, which the launcher menu's frame generation turns on.
@@ -1088,7 +1111,8 @@ dark_profile() {
 		fi
 	done
 	log "settings of the xmem line ($console; VIctory-xmem's run.sh): ${set[*]}"
-	log "display: output ${VICTORY_OUTPUT}, $([[ "${VICTORY_FULLSCREEN:-0}" == 1 ]] && echo "borderless fullscreen" || echo "a window (LEONUESEN_FULLSCREEN=1: borderless fullscreen)")"
+	log "display: output ${VICTORY_OUTPUT}, $([[ "${VICTORY_FULLSCREEN:-0}" == 1 ]] && echo "borderless fullscreen ${VICTORY_FULLSCREEN_RES:-at the size of the screen}${VICTORY_PILLARBOX:+, black bars}" || echo "a window (LEONUESEN_FULLSCREEN=1: borderless fullscreen)"); the title draws its scene smaller and scales it up itself (its own upscaler)"
+	log "pads: XInput, and Sony's and other HID pads read by the layer; Valve's (Steam Controller, Steam Input) left to XInput (VICTORY_PAD_VALVE_HID=1: read too; VICTORY_PAD_GENERIC=0: only Sony's besides XInput)"
 	log "ray tracing: $([[ "${VICTORY_BVH_BUILDER:-0}" == 1 ]] && echo on || echo "off (VICTORY_BVH_BUILDER=1: on)")"
 	log "FidelityFX: ${VICTORY_FIDELITYFX_DIR:-none}; frame generation $([[ "${VICTORY_FIDELITYFX_FRAMEGEN:-0}" == 1 ]] && echo on || echo "off (launcher menu: frame generation, or F1)")"
 	log "LOD and culling (xmem): VICTORY_LOD_SCALE=${VICTORY_LOD_SCALE:-unset} VICTORY_SMALL_CULL=${VICTORY_SMALL_CULL:-unset} VICTORY_VEHICLE_LOD_BIAS=${VICTORY_VEHICLE_LOD_BIAS:-unset}"
