@@ -116,6 +116,13 @@ jobs:
           echo "ad31b1fc8443175d204f77a611fdb3ef2ec42759bdc2f1167368de24a4a7e7f1  dxc.zip" | sha256sum -c
           unzip -q -o -j dxc.zip 'bin?x64?dxcompiler.dll' 'bin?x64?dxil.dll' -d out/dxc || true
           test -s out/dxc/dxcompiler.dll && test -s out/dxc/dxil.dll
+          # FidelityFX SDK 2.4.0's signed DLLs, as xmem's setup.sh fetches them.
+          mkdir -p out/fidelityfx
+          base=https://raw.githubusercontent.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/v2.4.0/Kits/FidelityFX/signedbin
+          curl -fsSL -o out/fidelityfx/amd_fidelityfx_upscaler_dx12.dll "$base/amd_fidelityfx_upscaler_dx12.dll"
+          curl -fsSL -o out/fidelityfx/amd_fidelityfx_framegeneration_dx12.dll "$base/amd_fidelityfx_framegeneration_dx12.dll"
+          echo "aad4fccccb29084a655f9a4f9f613bd22c8c03fb4a0f8840148cc6543b4ccace  out/fidelityfx/amd_fidelityfx_upscaler_dx12.dll" | sha256sum -c
+          echo "e6843252f58b0341a0d80f6a20bc0d840643ee95bc48c22cac08745344577bb6  out/fidelityfx/amd_fidelityfx_framegeneration_dx12.dll" | sha256sum -c
       - name: Collect
         run: |
           cp vkd3d/build/libs/d3d12/d3d12.dll vkd3d/build/libs/d3d12core/d3d12core.dll out/
@@ -253,7 +260,7 @@ jobs:
           chmod +x appimagetool
       - name: Pack
         run: |
-          MESA_DIR="$PWD/dist-mesa" VKD3D_DIR="$PWD/dist-vkd3d" DXGI_DLL="$PWD/dist-vkd3d/dxgi.dll" DXC_DIR="$PWD/dist-vkd3d/dxc" \
+          MESA_DIR="$PWD/dist-mesa" FIDELITYFX_DIR="$PWD/dist-vkd3d/fidelityfx" VKD3D_DIR="$PWD/dist-vkd3d" DXGI_DLL="$PWD/dist-vkd3d/dxgi.dll" DXC_DIR="$PWD/dist-vkd3d/dxc" \
           MENU_BIN="$PWD/dist-menu/leonuesen-menu" WINESERVER_DIR="$PWD/dist-ws" APPIMAGETOOL="$PWD/appimagetool" \
             packaging/appimage/build.sh dist-exe/victory.exe "${{ steps.v.outputs.version }}" dist dist-exe/victory-diag.exe
       - uses: actions/upload-artifact@v4

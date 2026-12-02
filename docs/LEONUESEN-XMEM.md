@@ -25,6 +25,16 @@ Settings of this line (from xmem's `run.sh`, changed for an RX 6600 XT): ray tra
 with `LEONUESEN_FULLSCREEN=1`. **Resizable BAR** should be on: without it the title's memory stays
 in RAM and the card reads it over the bus.
 
+## Versions
+
+- `xmem-v0.1.0-test.2` (02.12.2026): VIctory-xmem `241c79e` (a copy count that only grew sent every copy
+  to the PC's memory after 4 GiB; LOD and cull switches `VICTORY_LOD_SCALE`, `VICTORY_SMALL_CULL`,
+  `VICTORY_VEHICLE_LOD_BIAS`; frame generation with the interface plane; updated RADV and vkd3d patches).
+  The launcher: xmem's in-game menu (F1) with its restart, FidelityFX SDK 2.4.0's upscaler and frame
+  generation (FSR 3.1 on RDNA 2; the launcher menu's frame generation turns it on), Wine's and
+  vkd3d-proton's own log lines off (`LEONUESEN_VERBOSE=1`), a warning below 12 GiB of free RAM.
+- `xmem-v0.1.0-test.1` (01.12.2026): VIctory-xmem `37bb30f`, first package.
+
 ## Deutsch
 
 Dieser Zweig ist **VIctory-xmem** von lobomfz und Mitwirkenden, unverändert übernommen, und mit

@@ -53,6 +53,17 @@ if [[ -d "${DXC_DIR:-/nonexistent}" ]]; then
 	mkdir -p "$dir/bin/dxc"
 	cp "$DXC_DIR"/dxcompiler.dll "$DXC_DIR"/dxil.dll "$dir/bin/dxc/"
 fi
+# FidelityFX (the SDK's signed upscaler and frame generation DLLs).
+if [[ -d "${FIDELITYFX_DIR:-/nonexistent}" ]]; then
+	mkdir -p "$dir/bin/fidelityfx"
+	cp "$FIDELITYFX_DIR"/amd_fidelityfx_*.dll "$dir/bin/fidelityfx/"
+fi
+# The in-game menu's definitions (xmem's run.conf.default).
+root="$(cd "$(dirname "$0")/../.." && pwd)"
+if [[ -f "$root/run.conf.default" ]]; then
+	mkdir -p "$dir/share/xmem"
+	cp "$root/run.conf.default" "$dir/share/xmem/run.conf.default"
+fi
 for f in d3d12.dll d3d12core.dll dxgi.dll dxc/dxcompiler.dll dxc/dxil.dll; do
 	[[ -f "$dir/bin/$f" ]] || { echo "error: $f missing for the xmem line" >&2; exit 1; }
 done

@@ -536,7 +536,13 @@ setup_proton() {
 	# dxgi and Microsoft's DXC beside victory.exe, where Wine looks first.
 	export RADV_PERFTEST="${RADV_PERFTEST:+$RADV_PERFTEST,}nosam"
 	export GLIBC_TUNABLES="${GLIBC_TUNABLES:-glibc.pthread.rseq=0}"
-	export WINEDLLOVERRIDES="d3d12,d3d12core,dxgi=n${WINEDLLOVERRIDES:+;$WINEDLLOVERRIDES}"
+	export WINEDLLOVERRIDES="mmdevapi=b;d3d12,d3d12core,dxgi=n;winemenubuilder.exe=d${WINEDLLOVERRIDES:+;$WINEDLLOVERRIDES}"
+	# As run.sh: Wine's, vkd3d-proton's and DXVK's own lines off
+	# (LEONUESEN_VERBOSE=1: on).
+	if [[ -z "${LEONUESEN_VERBOSE:-}" ]]; then
+		export WINEDEBUG="${WINEDEBUG:--all}" VKD3D_DEBUG="${VKD3D_DEBUG:-none}" VKD3D_SHADER_DEBUG="${VKD3D_SHADER_DEBUG:-none}" DXVK_LOG_LEVEL="${DXVK_LOG_LEVEL:-none}"
+	fi
+	export DISABLE_LSFGVK="${DISABLE_LSFGVK:-1}" DISABLE_LSFG="${DISABLE_LSFG:-1}"
 	export VICTORY_DXC VICTORY_DXIL
 	VICTORY_DXC="$(winpath "$HERE/bin/dxc")"
 	VICTORY_DXIL="$(winpath "$HERE/bin/dxc/dxil.dll")"
@@ -1051,9 +1057,29 @@ dark_profile() {
 	# line by default (run.sh turns it on: on an RX 6600 XT its cost is
 	# too high; VICTORY_BVH_BUILDER=1 turns it on), 1920x1080 output
 	# (the layer's default is 2560x1440; VICTORY_OUTPUT wins).
-	local console="$1" kv set=()
+	local console="$1" kv set=() line
+	# The in-game menu (F1): its definitions from xmem's run.conf.default,
+	# its saved settings applied over everything (as run.sh does).
+	mkdir -p "$XMEM_MENU_DIR"
+	export VICTORY_MENU="${VICTORY_MENU:-1}" VICTORY_MENU_FILE VICTORY_MENU_DEFS
+	VICTORY_MENU_FILE="$(winpath "$XMEM_MENU_DIR/menu.conf")"
+	VICTORY_MENU_DEFS="$(winpath "$HERE/share/xmem/run.conf.default")"
+	if [[ -f "$XMEM_MENU_DIR/menu.conf" ]]; then
+		while IFS= read -r line; do
+			[[ $line =~ ^[A-Za-z0-9_]+=[A-Za-z0-9._-]+$ ]] && export "$line"
+		done <"$XMEM_MENU_DIR/menu.conf"
+		log "in-game menu (F1) settings: $(grep -E '^[A-Za-z0-9_]+=' "$XMEM_MENU_DIR/menu.conf" | tr '\n' ' ')"
+	fi
 	local -a all=(VICTORY_OUTPUT=1920x1080 VICTORY_BVH_BUILDER=0)
 	if [[ -n "${LEONUESEN_FULLSCREEN:-}" ]]; then all+=(VICTORY_FULLSCREEN=1); fi
+	# FidelityFX from the AppImage (the SDK's signed DLLs): FSR 3.1 upscaling
+	# on this RDNA2 card (FSR 4 needs RDNA 4: no FSR4_UPGRADE here) and its
+	# frame generation, which the launcher menu's frame generation turns on.
+	if [[ -f "$HERE/bin/fidelityfx/amd_fidelityfx_upscaler_dx12.dll" ]]; then
+		export VICTORY_FIDELITYFX_DIR
+		VICTORY_FIDELITYFX_DIR="$(winpath "$HERE/bin/fidelityfx")"
+		if [[ "${LEONUESEN_FRAMEGEN:-0}" =~ ^[1-9] ]]; then all+=(VICTORY_FIDELITYFX_FRAMEGEN=1); fi
+	fi
 	if [[ "${VICTORY_BVH_BUILDER:-0}" == 1 ]]; then all+=(VICTORY_BVH_IN_PLACE=1); fi
 	for kv in "${all[@]}"; do
 		if [[ -z "$(printenv "${kv%%=*}")" ]]; then
@@ -1064,6 +1090,14 @@ dark_profile() {
 	log "settings of the xmem line ($console; VIctory-xmem's run.sh): ${set[*]}"
 	log "display: output ${VICTORY_OUTPUT}, $([[ "${VICTORY_FULLSCREEN:-0}" == 1 ]] && echo "borderless fullscreen" || echo "a window (LEONUESEN_FULLSCREEN=1: borderless fullscreen)")"
 	log "ray tracing: $([[ "${VICTORY_BVH_BUILDER:-0}" == 1 ]] && echo on || echo "off (VICTORY_BVH_BUILDER=1: on)")"
+	log "FidelityFX: ${VICTORY_FIDELITYFX_DIR:-none}; frame generation $([[ "${VICTORY_FIDELITYFX_FRAMEGEN:-0}" == 1 ]] && echo on || echo "off (launcher menu: frame generation, or F1)")"
+	log "LOD and culling (xmem): VICTORY_LOD_SCALE=${VICTORY_LOD_SCALE:-unset} VICTORY_SMALL_CULL=${VICTORY_SMALL_CULL:-unset} VICTORY_VEHICLE_LOD_BIAS=${VICTORY_VEHICLE_LOD_BIAS:-unset}"
+	# As run.sh: play in the world takes 10 GiB and more of RAM of its own.
+	local avail
+	avail="$(awk '/MemAvailable/{print int($2/1024)}' /proc/meminfo)"
+	if (( avail < 12288 )); then
+		log "warning: only $avail MiB of RAM available; xmem's game wants some 12 GiB free, below that it swaps and stutters"
+	fi
 	log "title memory: mapped into the card by the patched RADV (unified memory; VICTORY_PAGES=0: each pool stays where it starts). Without Resizable BAR it stays in RAM and the card reads it over the bus."
 	hud
 }
@@ -1479,6 +1513,10 @@ gpu_monitor_stop() {
 
 # Starts the title, and again as long as the menu asks for a restart.
 MENU_RESTART="$DATA_ROOT/run/restart-$$"
+# xmem's in-game menu (F1, VICTORY_MENU=1) keeps its settings in a file of
+# its own and asks for a restart with a file "restart" beside it.
+XMEM_MENU_DIR="$CONFIG_DIR/xmem"
+XMEM_RESTART="$XMEM_MENU_DIR/restart"
 # Another game folder, from the start window: the folder, and the title's
 # executable in it (the only one, else asked for). Nothing chosen: the folder
 # stays as it was.
@@ -1691,8 +1729,13 @@ play() {
 	while :; do
 		mkdir -p "$DATA_ROOT/run"
 		rm -f "$MENU_RESTART"
+		rm -f "$XMEM_RESTART"
 		( menu_apply; graphics_preset; run_title ${mode:+"$mode"} )
 		rc=$?
+		if [[ -f "$XMEM_RESTART" ]]; then
+			log "xmem's in-game menu asked for a restart with its settings"
+			mv -f "$XMEM_RESTART" "$MENU_RESTART"
+		fi
 		[[ -f "$MENU_RESTART" ]] || break
 		# A restart asked for as a measuring run says "diag" in the file.
 		mode="$(head -c 16 "$MENU_RESTART" 2>/dev/null | tr -cd 'a-z')"
