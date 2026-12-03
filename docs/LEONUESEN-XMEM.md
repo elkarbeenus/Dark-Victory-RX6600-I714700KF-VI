@@ -27,6 +27,14 @@ in RAM and the card reads it over the bus.
 
 ## Versions
 
+- `xmem-v0.1.0-test.4` (03.12.2026): VIctory-xmem `842767a` (Proton input fixes and one pad by default,
+  presets potato to ultra, RAGE 9 shadow, volumetric, foliage and LOD switches, the menu editing its file in
+  place). The launcher: presets from F1 or `VICTORY_PRESET` under the menu's own settings; the menu's state
+  (restart, settings it turned off) in `~/.config/leonuesen/xmem/`; the layer's own FSR (`VICTORY_FSR_4K`,
+  `VICTORY_FSR_HOST`, frame generation) with AMD's provider in the prefix (Proton's amdxc64.dll, AMD's
+  amdxcffx64.dll fetched once with its checksum, FSR4_UPGRADE=1), or turned off for the run when those are
+  missing (test.3 stopped at the start with FSR_4K set); the launcher menu's frame generation takes the host
+  FSR at the title's own sizes.
 - `xmem-v0.1.0-test.3` (02.12.2026): Valve's pads (Steam Controller, Steam Input) left to XInput: read
   as generic HID pads they had the DirectInput layout (the left trigger opened the weapon wheel, B the
   phone); `VICTORY_PAD_VALVE_HID=1` reads them too, `VICTORY_PAD_GENERIC=0` leaves every pad but Sony's to

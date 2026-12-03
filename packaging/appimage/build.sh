@@ -64,6 +64,10 @@ if [[ -f "$root/run.conf.default" ]]; then
 	mkdir -p "$dir/share/xmem"
 	cp "$root/run.conf.default" "$dir/share/xmem/run.conf.default"
 fi
+if [[ -d "$root/presets" ]]; then
+	mkdir -p "$dir/share/xmem/presets"
+	cp "$root/presets/"*.conf "$dir/share/xmem/presets/"
+fi
 for f in d3d12.dll d3d12core.dll dxgi.dll dxc/dxcompiler.dll dxc/dxil.dll; do
 	[[ -f "$dir/bin/$f" ]] || { echo "error: $f missing for the xmem line" >&2; exit 1; }
 done

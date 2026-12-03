@@ -1051,6 +1051,51 @@ hud() {
 	fi
 }
 
+# The layer's own FSR (VICTORY_FSR_4K, VICTORY_FSR_HOST, and the frame
+# generation on it) goes through AMD's FSR provider: Proton's amdxc64.dll
+# bridge and AMD's amdxcffx64.dll in the prefix's system32, as xmem's
+# setup.sh fsr4 puts them (FSR4_UPGRADE=1 as its run.sh). The latter is
+# fetched once (proton-upscalers, checksum checked). Without both, those
+# settings are turned off for the run: started without them the title
+# stopped at the start (test.3).
+XMEM_FSR4_URL="https://loathingKernel.github.io/proton-upscalers/amdxcffx64_v4.1.1_398EA93C15D554EFB7ECE1F4CD057554.xz"
+XMEM_FSR4_SHA="4e7dc37aebea3a90e3d3cc43e24cb2b54176b2535315f20dbe63b3b7cfc56b1e"
+xmem_fsr4() {
+	[[ -n "${VICTORY_FSR_4K:-}${VICTORY_FSR_HOST:-}${VICTORY_FIDELITYFX_FRAMEGEN:-}" ]] || return 0
+	local dir="$DATA_ROOT/fsr4" sys="$PREFIX/pfx/drive_c/windows/system32" bridge ok=1
+	bridge="$(dirname "$PROTON")/files/lib/wine/x86_64-windows/amdxc64.dll"
+	mkdir -p "$dir"
+	if ! echo "$XMEM_FSR4_SHA  $dir/amdxcffx64.dll" | sha256sum -c --status 2>/dev/null; then
+		log "FSR: fetching AMD's amdxcffx64.dll (once)"
+		if curl -fsSL -m 120 "$XMEM_FSR4_URL" 2>/dev/null | xz -d >"$dir/amdxcffx64.dll.part" 2>/dev/null \
+			&& echo "$XMEM_FSR4_SHA  $dir/amdxcffx64.dll.part" | sha256sum -c --status; then
+			mv -f "$dir/amdxcffx64.dll.part" "$dir/amdxcffx64.dll"
+		else
+			rm -f "$dir/amdxcffx64.dll.part"
+			log "FSR: amdxcffx64.dll could not be fetched (no network?)"
+			ok=0
+		fi
+	fi
+	if [[ ! -f "$bridge" ]]; then
+		log "FSR: no amdxc64.dll in this Proton ($bridge)"
+		ok=0
+	fi
+	if [[ ! -d "$sys" ]]; then
+		log "FSR: the prefix has no system32 yet ($sys)"
+		ok=0
+	fi
+	if (( ok )); then
+		install -m 644 "$bridge" "$sys/amdxc64.dll" && install -m 644 "$dir/amdxcffx64.dll" "$sys/amdxcffx64.dll" || ok=0
+	fi
+	if (( ok )); then
+		export FSR4_UPGRADE=1
+		log "FSR: AMD's provider in the prefix (amdxc64.dll from Proton, amdxcffx64.dll v4.1.1); FSR4_UPGRADE=1"
+	else
+		log "warning: the layer's own FSR is off for this run (VICTORY_FSR_4K=${VICTORY_FSR_4K:-} VICTORY_FSR_HOST=${VICTORY_FSR_HOST:-} VICTORY_FIDELITYFX_FRAMEGEN=${VICTORY_FIDELITYFX_FRAMEGEN:-}): its parts are missing"
+		unset VICTORY_FSR_4K VICTORY_FSR_HOST VICTORY_FIDELITYFX_FRAMEGEN
+	fi
+}
+
 dark_profile() {
 	# xmem: VIctory-xmem's own settings (run.sh), not the Dark line's (most
 	# of whose switches this layer does not have). Ray tracing off on this
@@ -1061,9 +1106,33 @@ dark_profile() {
 	# The in-game menu (F1): its definitions from xmem's run.conf.default,
 	# its saved settings applied over everything (as run.sh does).
 	mkdir -p "$XMEM_MENU_DIR"
-	export VICTORY_MENU="${VICTORY_MENU:-1}" VICTORY_MENU_FILE VICTORY_MENU_DEFS
+	# The menu edits its file in place (run.conf's form: comments and other
+	# lines kept) and writes its restart flag and the settings it had to turn
+	# off into VICTORY_MENU_STATE.
+	export VICTORY_MENU="${VICTORY_MENU:-1}" VICTORY_MENU_FILE VICTORY_MENU_DEFS VICTORY_MENU_STATE
 	VICTORY_MENU_FILE="$(winpath "$XMEM_MENU_DIR/menu.conf")"
 	VICTORY_MENU_DEFS="$(winpath "$HERE/share/xmem/run.conf.default")"
+	VICTORY_MENU_STATE="$(winpath "$XMEM_MENU_DIR")"
+	if [[ -s "$XMEM_MENU_DIR/attention" ]]; then
+		log "the last start turned off: $(tr '\n' ' ' <"$XMEM_MENU_DIR/attention")"
+	fi
+	# A preset (potato, low, medium, high, ultra; F1 or VICTORY_PRESET) is a
+	# base: the menu's own lines and the environment go over it.
+	local preset="${VICTORY_PRESET:-}"
+	if [[ -z "$preset" && -f "$XMEM_MENU_DIR/menu.conf" ]]; then
+		preset="$(sed -n 's/^VICTORY_PRESET=//p' "$XMEM_MENU_DIR/menu.conf" | tail -n 1)"
+	fi
+	if [[ -n "$preset" ]]; then
+		if [[ "$preset" =~ ^(potato|low|medium|high|ultra)$ && -f "$HERE/share/xmem/presets/$preset.conf" ]]; then
+			while IFS= read -r line; do
+				[[ $line =~ ^([A-Za-z0-9_]+)=([A-Za-z0-9._x-]*)$ ]] || continue
+				[[ -z "$(printenv "${BASH_REMATCH[1]}")" ]] && export "$line"
+			done <"$HERE/share/xmem/presets/$preset.conf"
+			log "preset: $preset (F1, or VICTORY_PRESET; the menu's own settings go over it)"
+		else
+			log "warning: unknown preset '$preset' (potato, low, medium, high, ultra)"
+		fi
+	fi
 	if [[ -f "$XMEM_MENU_DIR/menu.conf" ]]; then
 		while IFS= read -r line; do
 			[[ $line =~ ^[A-Za-z0-9_]+=[A-Za-z0-9._-]+$ ]] && export "$line"
@@ -1101,7 +1170,13 @@ dark_profile() {
 	if [[ -f "$HERE/bin/fidelityfx/amd_fidelityfx_upscaler_dx12.dll" ]]; then
 		export VICTORY_FIDELITYFX_DIR
 		VICTORY_FIDELITYFX_DIR="$(winpath "$HERE/bin/fidelityfx")"
-		if [[ "${LEONUESEN_FRAMEGEN:-0}" =~ ^[1-9] ]]; then all+=(VICTORY_FIDELITYFX_FRAMEGEN=1); fi
+		# Frame generation rides on the layer's own FSR (FSR_4K or FSR_HOST),
+		# not on the title's built-in upscaler: on from the launcher menu, it
+		# takes the host FSR at the title's own sizes when neither is set.
+		if [[ "${LEONUESEN_FRAMEGEN:-0}" =~ ^[1-9] ]]; then
+			all+=(VICTORY_FIDELITYFX_FRAMEGEN=1)
+			if [[ -z "${VICTORY_FSR_4K:-}${VICTORY_FSR_HOST:-}" ]]; then all+=(VICTORY_FSR_HOST=1); fi
+		fi
 	fi
 	if [[ "${VICTORY_BVH_BUILDER:-0}" == 1 ]]; then all+=(VICTORY_BVH_IN_PLACE=1); fi
 	for kv in "${all[@]}"; do
@@ -1114,6 +1189,7 @@ dark_profile() {
 	log "display: output ${VICTORY_OUTPUT}, $([[ "${VICTORY_FULLSCREEN:-0}" == 1 ]] && echo "borderless fullscreen ${VICTORY_FULLSCREEN_RES:-at the size of the screen}${VICTORY_PILLARBOX:+, black bars}" || echo "a window (LEONUESEN_FULLSCREEN=1: borderless fullscreen)"); the title draws its scene smaller and scales it up itself (its own upscaler)"
 	log "pads: XInput, and Sony's and other HID pads read by the layer; Valve's (Steam Controller, Steam Input) left to XInput (VICTORY_PAD_VALVE_HID=1: read too; VICTORY_PAD_GENERIC=0: only Sony's besides XInput)"
 	log "ray tracing: $([[ "${VICTORY_BVH_BUILDER:-0}" == 1 ]] && echo on || echo "off (VICTORY_BVH_BUILDER=1: on)")"
+	xmem_fsr4
 	log "FidelityFX: ${VICTORY_FIDELITYFX_DIR:-none}; frame generation $([[ "${VICTORY_FIDELITYFX_FRAMEGEN:-0}" == 1 ]] && echo on || echo "off (launcher menu: frame generation, or F1)")"
 	log "LOD and culling (xmem): VICTORY_LOD_SCALE=${VICTORY_LOD_SCALE:-unset} VICTORY_SMALL_CULL=${VICTORY_SMALL_CULL:-unset} VICTORY_VEHICLE_LOD_BIAS=${VICTORY_VEHICLE_LOD_BIAS:-unset}"
 	# As run.sh: play in the world takes 10 GiB and more of RAM of its own.
