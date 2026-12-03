@@ -1139,6 +1139,14 @@ dark_profile() {
 		done <"$XMEM_MENU_DIR/menu.conf"
 		log "in-game menu (F1) settings: $(grep -E '^[A-Za-z0-9_]+=' "$XMEM_MENU_DIR/menu.conf" | tr '\n' ' ')"
 	fi
+	# LEONUESEN_WAVE32=1 (F1 or the environment): pixel and geometry shaders
+	# in waves of 32 (RADV_PERFTEST pswave32,gewave32; compute stays as the
+	# layer asks for it). clankerVI runs those two on RDNA.
+	if [[ "${LEONUESEN_WAVE32:-0}" == 1 ]]; then
+		export RADV_PERFTEST="${RADV_PERFTEST:+$RADV_PERFTEST,}pswave32,gewave32"
+		log "RADV: pixel and geometry shaders in waves of 32 (LEONUESEN_WAVE32=1): RADV_PERFTEST=$RADV_PERFTEST"
+	fi
+	log "pipelines wait per frame: ${VICTORY_PSO_WAIT_MS:-500} ms, textures per frame: ${VICTORY_TEXTURE_BUDGET_MS:-250} ms (F1: VICTORY_PSO_WAIT_MS, VICTORY_TEXTURE_BUDGET_MS)"
 	# The screen as X (Xwayland, gamescope) gives it: the window covers it
 	# in full screen, and the picture is drawn at it when it is smaller than
 	# 1920x1080 (a bigger output in a smaller window was cut off: test.1).

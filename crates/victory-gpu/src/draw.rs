@@ -3407,11 +3407,21 @@ impl State {
         let span = std::time::Duration::from_millis(250);
         // A backlog (a scene's first minutes: 22,000 slots due, 2-3 minutes of black
         // surfaces at 192 MB a frame) gets three times the bytes and the time until it
-        // drains.
+        // drains. Past it, `VICTORY_TEXTURE_BUDGET_MS` (1 to 250, default 250 as
+        // before) caps the time a frame spends making textures, so a burst while
+        // driving spreads over frames (clankerVI found 25 ms keeps the distant
+        // buildings filled in; 3 ms left them black).
         let (per_frame, span) = if on_time >= 1024 {
             (per_frame * 3, span * 3)
         } else {
-            (per_frame, span)
+            static BUDGET: std::sync::OnceLock<std::time::Duration> = std::sync::OnceLock::new();
+            let steady = *BUDGET.get_or_init(|| {
+                std::env::var("VICTORY_TEXTURE_BUDGET_MS")
+                    .ok()
+                    .and_then(|v| v.trim().parse::<u64>().ok())
+                    .map_or(span, |ms| std::time::Duration::from_millis(ms.clamp(1, 250)))
+            });
+            (per_frame, steady)
         };
         // A run made early (`State::early_textures`) has a budget of its
         // own: its bytes on top of what the frame has spent so far.

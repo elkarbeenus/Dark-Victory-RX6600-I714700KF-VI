@@ -234,3 +234,19 @@ VICTORY_KILL_CONTINUE=
 
 # No sound.
 MUTE=
+
+# Leonuesen AppImage: hitches while driving into new scenery. Time a frame may
+# wait for pipelines still being made (ms; less: a draw waits for a later frame
+# instead). Restart to apply.
+# choices: 500|100|25
+VICTORY_PSO_WAIT_MS=500
+
+# Leonuesen AppImage: time a frame may spend making textures once the start's
+# backlog is through (ms; less: bursts spread over frames). Restart to apply.
+# choices: 250|50|25
+VICTORY_TEXTURE_BUDGET_MS=250
+
+# Leonuesen AppImage: RADV runs pixel and geometry shaders in waves of 32 on
+# RDNA (RADV_PERFTEST=pswave32,gewave32). Can be faster on a GPU-bound RX 6000;
+# compare the frame times. Restart to apply.
+LEONUESEN_WAVE32=

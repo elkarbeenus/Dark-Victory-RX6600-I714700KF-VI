@@ -27,6 +27,11 @@ in RAM and the card reads it over the bus.
 
 ## Versions
 
+- `xmem-v0.1.0-test.5` (03.12.2026): three new F1 switches (restart to apply), all off or as before by default:
+  `VICTORY_PSO_WAIT_MS` (500|100|25: time a frame waits for pipelines still being made), `VICTORY_TEXTURE_BUDGET_MS`
+  (250|50|25: time a frame makes textures once the start's backlog is through), both after clankerVI (which settled
+  on 25 ms for hitches while driving), and `LEONUESEN_WAVE32` (RADV's pixel and geometry shaders in waves of 32 on
+  RDNA, as clankerVI runs them). VIctory-xmem unchanged since `842767a`.
 - `xmem-v0.1.0-test.4` (03.12.2026): VIctory-xmem `842767a` (Proton input fixes and one pad by default,
   presets potato to ultra, RAGE 9 shadow, volumetric, foliage and LOD switches, the menu editing its file in
   place). The launcher: presets from F1 or `VICTORY_PRESET` under the menu's own settings; the menu's state

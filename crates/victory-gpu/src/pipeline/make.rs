@@ -360,9 +360,19 @@ pub(crate) fn hashes(p: &Pending) -> String {
 /// Signalled whenever a worker has made a pipeline.
 static DONE: (Mutex<()>, Condvar) = (Mutex::new(()), Condvar::new());
 
-/// Waiting allowed per title frame, over all threads.
+/// Waiting allowed per title frame, over all threads: `VICTORY_PSO_WAIT_MS`
+/// (0 to 500, default 500 as before). Less lets a draw whose pipeline is still
+/// being made wait for a later frame instead of holding this one (a hitch while
+/// driving into new scenery); clankerVI settled on 25 ms.
 fn wait_budget() -> Duration {
-    std::time::Duration::from_millis(500)
+    static BUDGET: OnceLock<Duration> = OnceLock::new();
+    *BUDGET.get_or_init(|| {
+        let ms = std::env::var("VICTORY_PSO_WAIT_MS")
+            .ok()
+            .and_then(|v| v.trim().parse::<u64>().ok())
+            .map_or(500, |ms| ms.min(500));
+        Duration::from_millis(ms)
+    })
 }
 
 /// As [`wait_budget`], for passes over the screen. Below the title's 30 s
