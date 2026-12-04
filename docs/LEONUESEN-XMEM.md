@@ -27,6 +27,11 @@ in RAM and the card reads it over the bus.
 
 ## Versions
 
+- `xmem-v0.1.0-test.7` (04.12.2026): VIctory-xmem `b2449c4` (textures with tight alignment: less VRAM lost,
+  upload buffers reused, an allocator race fixed, the title's own 30 fps world rate kept when no frame limit is
+  set). Controller only (`VICTORY_PAD_ONLY=1`, on by the launcher, F1 under Misc): while a pad is connected,
+  keyboard and mouse do not reach the game; Steam's desktop layout for a Steam Controller sends B as Esc, which
+  the one pad turned into the pause menu. F1 also lists `VICTORY_PAD_GENERIC` (0: XInput and Sony pads only).
 - `xmem-v0.1.0-test.6` (04.12.2026): VIctory-xmem `0fd7614`: the window glass's blinking dark bands fixed (#189),
   shorter guard holds while memory is remapped (fewer long frames), as many streaming workers as cores (shorter
   waits for reads), card copies turned off early when slower, a first run that learns the pipelines and restarts
