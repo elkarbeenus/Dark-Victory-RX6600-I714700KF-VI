@@ -364,6 +364,17 @@ LEONUESEN_WAVE32=
 # label: PC keyboard and mouse
 VICTORY_KBM_PC=
 
+# Leonuesen AppImage: while a controller is connected, keyboard and mouse do
+# not reach the game. Steam's desktop layout for a Steam Controller also sends
+# keys (B as Esc: the pause menu). Restart to apply.
+# label: Controller only (Leonuesen)
+VICTORY_PAD_ONLY=1
+
+# 0: only XInput pads (and Sony's) are read; other pads' raw HID buttons can
+# come out in another order. Restart to apply.
+# label: Generic HID pads
+VICTORY_PAD_GENERIC=
+
 # A DualSense on USB: the PS5 build's light bar, adaptive triggers and haptics
 # (see Controls in the README).
 # label: DualSense features

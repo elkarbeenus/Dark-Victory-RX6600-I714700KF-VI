@@ -1139,6 +1139,10 @@ dark_profile() {
 		done <"$XMEM_MENU_DIR/menu.conf"
 		log "in-game menu (F1) settings: $(grep -E '^[A-Za-z0-9_]+=' "$XMEM_MENU_DIR/menu.conf" | tr '\n' ' ')"
 	fi
+	# Controller only (test.7): while a pad is there, keyboard and mouse do
+	# not reach the title (VICTORY_PAD_ONLY=0 in F1: they do, as before).
+	export VICTORY_PAD_ONLY="${VICTORY_PAD_ONLY:-1}"
+	log "controller: XInput pads$( [[ "${VICTORY_PAD_GENERIC:-}" == 0 ]] || echo ", generic HID pads"), Sony pads; one pad: ${VICTORY_ONE_PAD:-1}; keyboard and mouse while a pad is there: $( [[ "$VICTORY_PAD_ONLY" == 1 ]] && echo ignored || echo read)"
 	# LEONUESEN_WAVE32=1 (F1 or the environment): pixel and geometry shaders
 	# in waves of 32 (RADV_PERFTEST pswave32,gewave32; compute stays as the
 	# layer asks for it). clankerVI runs those two on RDNA.

@@ -502,6 +502,19 @@ fn one_pad() -> bool {
     parse_one_pad(std::env::var_os("VICTORY_ONE_PAD").as_deref())
 }
 
+/// Whether a host pad, while there, keeps the keyboard and mouse from the
+/// title (`VICTORY_PAD_ONLY=1`; off by default).
+fn pad_only() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| {
+        let on = std::env::var("VICTORY_PAD_ONLY").is_ok_and(|v| v.trim() == "1");
+        if on {
+            tracing::info!("keyboard and mouse ignored while a pad is connected (VICTORY_PAD_ONLY=1)");
+        }
+        on
+    })
+}
+
 /// `pad` with the sticks and triggers the keys hold (`keyboard_events::held_axes`):
 /// each the one further from rest, the mouse's or the keys'.
 #[cfg_attr(not(windows), allow(dead_code))]
@@ -1040,13 +1053,20 @@ impl State {
         let stand_in = self
             .steer
             .smooth(merged(fallback(&keys), mouse), now, key_steer_ms());
+        let any_pad = pads.iter().any(Option::is_some);
+        // `VICTORY_PAD_ONLY=1`: while a host pad is there, the keyboard and the
+        // mouse reach the title neither as keys nor as the pad. Steam's desktop
+        // layout for a Steam Controller sends keys beside the pad (B as Esc, the
+        // pad's menu button; A as Enter; the triggers as mouse buttons).
+        let pad_only = any_pad && pad_only();
+        let keys = if pad_only { Vec::new() } else { keys };
+        let stand_in = if pad_only { PadState::default() } else { stand_in };
         if one_pad {
             let pad = pads.into_iter().flatten().fold(stand_in, merged);
             self.update(devices, FALLBACK, Some(Value::Pad(pad)), now, &mut events);
             self.update(devices, KEYBOARD, Some(Value::Keys(keys)), now, &mut events);
             return events;
         }
-        let any_pad = pads.iter().any(Option::is_some);
         for (slot, pad) in pads.into_iter().enumerate() {
             self.update(devices, slot, pad.map(Value::Pad), now, &mut events);
         }
