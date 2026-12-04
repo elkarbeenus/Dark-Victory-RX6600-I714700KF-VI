@@ -27,6 +27,11 @@ in RAM and the card reads it over the bus.
 
 ## Versions
 
+- `xmem-v0.1.0-test.6` (04.12.2026): VIctory-xmem `0fd7614`: the window glass's blinking dark bands fixed (#189),
+  shorter guard holds while memory is remapped (fewer long frames), as many streaming workers as cores (shorter
+  waits for reads), card copies turned off early when slower, a first run that learns the pipelines and restarts
+  by itself to prepare them (the launcher's restart loop answers it), the F1 menu in sections. Our three switches
+  sit in F1's Performance section; `LEONUESEN_WAVE32` is marked experimental.
 - `xmem-v0.1.0-test.5` (03.12.2026): three new F1 switches (restart to apply), all off or as before by default:
   `VICTORY_PSO_WAIT_MS` (500|100|25: time a frame waits for pipelines still being made), `VICTORY_TEXTURE_BUDGET_MS`
   (250|50|25: time a frame makes textures once the start's backlog is through), both after clankerVI (which settled
