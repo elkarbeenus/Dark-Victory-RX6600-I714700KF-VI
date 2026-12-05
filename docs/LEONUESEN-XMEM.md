@@ -34,7 +34,9 @@ in RAM and the card reads it over the bus.
   updater says whether an update remakes the pipelines; Lossless Scaling FG through xmem's own lsfg-vk support
   (`LSFGVK_PROFILE`, so victory.exe sets `VICTORY_LSFG=1`, keeps the layer out of its pipeline workers and the
   prepared pipelines keep their key; test.11's `LSFGVK_ENV` alone remade every pipeline). VIctory-xmem updates
-  gathered, about one a day.
+  gathered, about one a day. The updater takes the newest xmem release by its version, not the first in GitHub's
+  list (which orders one day's releases by tag name: test.9 before test.11, so test.10 and test.11 were not
+  offered); the next release is xmem-v0.1.1-test.1, which test.10 and test.11's updaters also find first.
 - `xmem-v0.1.0-test.11` (05.12.2026): console profile Auto in the start window (`LEONUESEN_CONSOLE=auto`, the
   default when none is saved): Series X from 12 GB of card memory, Series S below. Lossless Scaling's frame
   generation (`LEONUESEN_LSFG=2|3|4`, start window): lsfg-vk's Vulkan layer on for the run with the user's own

@@ -861,8 +861,14 @@ find_update() {
 		python3 - "$json" <<'PY' 2>/dev/null || true
 import json, sys
 path = sys.argv[1]
-releases = [r for r in json.load(open(path)) if r.get("tag_name", "").startswith("xmem-")]
-json.dump(releases[0] if releases else {}, open(path, "w"), indent=1)
+import re
+# The newest by its version, not by the list's order: GitHub lists the
+# releases of one day by tag name (test.9 before test.11), so test.10 and
+# test.11 were never offered.
+def key(r):
+    return [int(n) for n in re.findall(r"\d+", r.get("tag_name", ""))]
+releases = [r for r in json.load(open(path)) if r.get("tag_name", "").startswith("xmem-") and not r.get("draft")]
+json.dump(max(releases, key=key) if releases else {}, open(path, "w"), indent=1)
 PY
 	fi
 	if [[ "$code" != 200 ]]; then
