@@ -27,6 +27,12 @@ in RAM and the card reads it over the bus.
 
 ## Versions
 
+- `xmem-v0.1.0-test.11` (05.12.2026): console profile Auto in the start window (`LEONUESEN_CONSOLE=auto`, the
+  default when none is saved): Series X from 12 GB of card memory, Series S below. Lossless Scaling's frame
+  generation (`LEONUESEN_LSFG=2|3|4`, start window): lsfg-vk's Vulkan layer on for the run with the user's own
+  Lossless Scaling DLL from a Steam library (`LSFGVK_ENV`/`LSFGVK_MULTIPLIER`/`LSFGVK_DLL_PATH`, and the older
+  `ENABLE_LSFG`/`LSFG_*`), AMD's frame generation off meanwhile; without the layer the log says so. test.8 measured
+  on Series X with FSR 4 Quality and frame generation: 14-22 fps, 28-40 shown.
 - `xmem-v0.1.0-test.10` (05.12.2026): frame generation also from the host FSR at the title's own sizes
   (`VICTORY_FSR_HOST=1`; run.rs loads the generator there too, every host upscale already hands it depth and
   motion). On Series S, frame generation from the start window sets `VICTORY_FSR_HOST=1 VICTORY_UPSCALER=7` (the

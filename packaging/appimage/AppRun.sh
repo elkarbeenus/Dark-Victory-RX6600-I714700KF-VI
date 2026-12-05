@@ -345,7 +345,7 @@ RUN_PROTON=""
 # The settings the F1 menu changes (menu.conf). One the environment set at
 # the start wins until the menu restarts the game.
 MENU_CONF="$CONFIG_DIR/menu.conf"
-MENU_KEYS=(LEONUESEN_QUALITY LEONUESEN_FULLSCREEN LEONUESEN_CONSOLE LEONUESEN_FRAMEGEN VICTORY_AMBIENT LEONUESEN_BUFFERS LEONUESEN_UPSCALER LEONUESEN_UPLOAD VICTORY_SHARPEN VICTORY_AMBIENT_REFLECT VICTORY_FPS LEONUESEN_GRAPHICS LEONUESEN_HUD LEONUESEN_CUSTOM LEONUESEN_LOD LEONUESEN_GRASS LEONUESEN_CULL LEONUESEN_TEXSPEED LEONUESEN_SSRO LEONUESEN_WATER LEONUESEN_ANISO LEONUESEN_FPS_LIMIT)
+MENU_KEYS=(LEONUESEN_QUALITY LEONUESEN_LSFG LEONUESEN_FULLSCREEN LEONUESEN_CONSOLE LEONUESEN_FRAMEGEN VICTORY_AMBIENT LEONUESEN_BUFFERS LEONUESEN_UPSCALER LEONUESEN_UPLOAD VICTORY_SHARPEN VICTORY_AMBIENT_REFLECT VICTORY_FPS LEONUESEN_GRAPHICS LEONUESEN_HUD LEONUESEN_CUSTOM LEONUESEN_LOD LEONUESEN_GRASS LEONUESEN_CULL LEONUESEN_TEXSPEED LEONUESEN_SSRO LEONUESEN_WATER LEONUESEN_ANISO LEONUESEN_FPS_LIMIT)
 # Of those, the ones the running game takes from live.conf (the layer looks
 # at VICTORY_LIVE_FILE twice a second): no restart for them.
 LIVE_KEYS=(VICTORY_AMBIENT VICTORY_SHARPEN VICTORY_AMBIENT_REFLECT VICTORY_FPS VICTORY_INTERP)
@@ -542,6 +542,8 @@ setup_proton() {
 	if [[ -z "${LEONUESEN_VERBOSE:-}" ]]; then
 		export WINEDEBUG="${WINEDEBUG:--all}" VKD3D_DEBUG="${VKD3D_DEBUG:-none}" VKD3D_SHADER_DEBUG="${VKD3D_SHADER_DEBUG:-none}" DXVK_LOG_LEVEL="${DXVK_LOG_LEVEL:-none}"
 	fi
+	# lsfg-vk (Lossless Scaling's frame generation as a Vulkan layer) stays
+	# off unless the start window asks for it (LEONUESEN_LSFG, dark_profile).
 	export DISABLE_LSFGVK="${DISABLE_LSFGVK:-1}" DISABLE_LSFG="${DISABLE_LSFG:-1}"
 	export VICTORY_DXC VICTORY_DXIL
 	VICTORY_DXC="$(winpath "$HERE/bin/dxc")"
@@ -960,7 +962,17 @@ report() {
 console_choice() {
 	case "${LEONUESEN_CONSOLE:-}" in
 	series-x | series-s) echo "$LEONUESEN_CONSOLE"; return ;;
-	"") ;;
+	"" | auto)
+		# Auto (test.11): Series X from 12 GB of card memory (the title's
+		# memory, about 12 GB as a Series X, fits), Series S below.
+		local card vram=0 v
+		for card in /sys/class/drm/card[0-9]; do
+			v=$(cat "$card/device/mem_info_vram_total" 2>/dev/null || echo 0)
+			((v > vram)) && vram=$v
+		done
+		if ((vram >= 12 * 1073741824 - 536870912)); then echo series-x; else echo series-s; fi
+		return
+		;;
 	*) log "LEONUESEN_CONSOLE=$LEONUESEN_CONSOLE is neither series-x nor series-s; ignored" ;;
 	esac
 	# Series S: the profile this fork validated on an RX 6600 (8 GB), with
@@ -1126,6 +1138,39 @@ xmem_auto_quality() {
 	XMEM_AUTO_PICK="$pick"
 }
 
+# Lossless Scaling's frame generation (test.11): lsfg-vk, a Vulkan layer,
+# with the user's own Lossless Scaling (Steam) DLL. LEONUESEN_LSFG=2|3|4:
+# the layer on for the game's run with that multiplier (lsfg-vk 2's
+# LSFGVK_ENV variables and the older LSFG_ ones), AMD's frame generation off.
+xmem_lsfg() {
+	local n="${LEONUESEN_LSFG:-0}" layer="" dll="" lib f
+	[[ "$n" =~ ^[234]$ ]] || return 0
+	for f in "$HOME/.local/share/vulkan/implicit_layer.d" "/usr/share/vulkan/implicit_layer.d" "/etc/vulkan/implicit_layer.d" "$HOME/.local/share/vulkan/explicit_layer.d"; do
+		layer="$(grep -lis lsfg "$f"/*.json 2>/dev/null | head -n 1)"
+		[[ -n "$layer" ]] && break
+	done
+	for lib in "$HOME/.local/share/Steam" $(sed -n 's/^[[:space:]]*"path"[[:space:]]*"\(.*\)"/\1/p' "$HOME/.local/share/Steam/steamapps/libraryfolders.vdf" 2>/dev/null); do
+		for f in "$lib/steamapps/common/Lossless Scaling/Lossless.dll" "$lib/steamapps/common/Lossless Scaling/lsfg-vk.dll"; do
+			[[ -f "$f" ]] && { dll="$f"; break 2; }
+		done
+	done
+	if [[ -z "$layer" ]]; then
+		log "Lossless Scaling FG: lsfg-vk is not installed (no Vulkan layer with lsfg in its name); off. Install lsfg-vk (lsfg-vk.dev, or the Decky plugin) and run again"
+		return 0
+	fi
+	if [[ -z "$dll" ]]; then
+		log "Lossless Scaling FG: no Lossless.dll in a Steam library (Lossless Scaling from Steam, installed?); lsfg-vk may still find it itself"
+	fi
+	unset DISABLE_LSFGVK DISABLE_LSFG
+	export LSFGVK_ENV=1 LSFGVK_MULTIPLIER="$n" ENABLE_LSFG=1 LSFG_MULTIPLIER="$n"
+	[[ -n "$dll" ]] && export LSFGVK_DLL_PATH="$dll" LSFG_DLL_PATH="$dll"
+	if [[ -n "${VICTORY_FIDELITYFX_FRAMEGEN:-}" ]]; then
+		unset VICTORY_FIDELITYFX_FRAMEGEN
+		log "Lossless Scaling FG: AMD's frame generation off for this run (one generator at a time)"
+	fi
+	log "Lossless Scaling FG: on, ${n}x (lsfg-vk layer $layer; DLL ${dll:-its own search})"
+}
+
 dark_profile() {
 	# xmem: VIctory-xmem's own settings (run.sh), not the Dark line's (most
 	# of whose switches this layer does not have). Ray tracing off on this
@@ -1179,6 +1224,7 @@ dark_profile() {
 		done <"$XMEM_MENU_DIR/menu.conf"
 		log "in-game menu (F1) settings: $(grep -E '^[A-Za-z0-9_]+=' "$XMEM_MENU_DIR/menu.conf" | tr '\n' ' ')"
 	fi
+	xmem_lsfg
 	# Controller only (test.7): while a pad is there, keyboard and mouse do
 	# not reach the title (VICTORY_PAD_ONLY=0 in F1: they do, as before).
 	export VICTORY_PAD_ONLY="${VICTORY_PAD_ONLY:-1}"
@@ -1226,7 +1272,7 @@ dark_profile() {
 		# FSR 4 to the output on Series X (VICTORY_FSR_4K, the preset's mode or
 		# balanced), the title's own FSR on the host on Series S (test.10; VIctory-
 		# xmem starts it on the FSR_4K path only, our run.rs on FSR_HOST too).
-		if [[ "${LEONUESEN_FRAMEGEN:-0}" =~ ^[1-9] ]]; then
+		if [[ "${LEONUESEN_FRAMEGEN:-0}" =~ ^[1-9] && -z "${LSFGVK_ENV:-}" ]]; then
 			if [[ "$console" == series-x ]]; then
 				all+=(VICTORY_FIDELITYFX_FRAMEGEN=1)
 				if [[ ! "${VICTORY_FSR_4K:-}" =~ ^(quality|balanced|performance)$ ]]; then

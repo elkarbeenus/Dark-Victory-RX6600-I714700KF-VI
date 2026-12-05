@@ -54,7 +54,12 @@ struct Values {
     sharpen: f32,
     /// How much of the light around reflections may hold (0: the game's).
     reflect: f32,
-    series_x: bool,
+    /// The console profile (`LEONUESEN_CONSOLE`): 0 auto (by the card's
+    /// memory: Series X from 12 GB), 1 Series S, 2 Series X.
+    console: usize,
+    /// Lossless Scaling's frame generation through lsfg-vk
+    /// (`LEONUESEN_LSFG`): 0 off, 1 to 3 for 2x to 4x.
+    lsfg: usize,
     /// Where the card reads the title's memory: 0 copies on the card (the
     /// default), 1 copies in the PC's memory, 2 in place (play.ps1).
     memory: usize,
@@ -155,7 +160,17 @@ impl Values {
             ambient: (ambient.clamp(0.0, 2.0) * 10.0).round() / 10.0,
             sharpen: (sharpen.clamp(0.0, 1.0) * 10.0).round() / 10.0,
             reflect: (reflect.clamp(0.0, 1.5) * 10.0).round() / 10.0,
-            series_x: get("LEONUESEN_CONSOLE") == "series-x",
+            console: match get("LEONUESEN_CONSOLE") {
+                "series-s" => 1,
+                "series-x" => 2,
+                _ => 0,
+            },
+            lsfg: match get("LEONUESEN_LSFG") {
+                "2" => 1,
+                "3" => 2,
+                "4" => 3,
+                _ => 0,
+            },
             memory: match get("LEONUESEN_BUFFERS") {
                 "copies" => 1,
                 "ps1" | "pc" => 2,
@@ -201,7 +216,8 @@ impl Values {
             ("VICTORY_AMBIENT", format!("{:.1}", self.ambient)),
             ("VICTORY_SHARPEN", format!("{:.1}", self.sharpen)),
             ("VICTORY_AMBIENT_REFLECT", format!("{:.1}", self.reflect)),
-            ("LEONUESEN_CONSOLE", if self.series_x { "series-x" } else { "series-s" }.to_owned()),
+            ("LEONUESEN_CONSOLE", ["auto", "series-s", "series-x"][self.console.min(2)].to_owned()),
+            ("LEONUESEN_LSFG", ["0", "2", "3", "4"][self.lsfg.min(3)].to_owned()),
             ("LEONUESEN_BUFFERS", MEMORY[self.memory.min(2)].to_owned()),
             ("LEONUESEN_UPSCALER", if self.fsr { "fsr" } else { "game" }.to_owned()),
             ("LEONUESEN_UPLOAD", if self.whole_uploads { "whole" } else { "diff" }.to_owned()),
@@ -471,8 +487,8 @@ fn tabs(ui: &mut egui::Ui, tab: &mut usize, labels: &[&str]) {
 /// The settings of speed, in the F1 menu and in the launcher.
 fn performance_rows(ui: &mut egui::Ui, now: &mut Values) {
     ui.label(RichText::new("LEISTUNG").size(11.5).strong().color(INK_FAINT));
-    row(ui, "Konsolenprofil", "Series S = mehr fps auf 8-GB-Karten · Series X = schärfer · nach Neustart", |ui| {
-        choice(ui, &mut now.series_x, ["Series S", "Series X"]);
+    row(ui, "Konsolenprofil", "Auto: Series X ab 12 GB VRAM, sonst Series S · Series S = mehr fps auf 8-GB-Karten · Series X = schärfer · nach Neustart", |ui| {
+        choices(ui, &mut now.console, &["Auto", "Series S", "Series X"]);
     });
     ui.separator();
     row(ui, "Speicher des Spiels", "Grafikkarte = schnell · Kopien, direkt = zum Vergleich", |ui| {
@@ -489,6 +505,10 @@ fn performance_rows(ui: &mut egui::Ui, now: &mut Values) {
     ui.separator();
     row(ui, "Frame-Generierung", "AMD FSR 2x · Series X: mit FSR 4 · Series S: experimentell (bleibt das Bild schwarz: aus) · nach Neustart", |ui| {
         choices(ui, &mut now.framegen, &["Aus", "2x"]);
+    });
+    ui.separator();
+    row(ui, "Lossless Scaling FG", "Deine Lossless-Scaling-Kopie über lsfg-vk (muss installiert sein) · statt AMD-Frame-Gen, jedes Profil · nach Neustart", |ui| {
+        choices(ui, &mut now.lsfg, &["Aus", "2x", "3x", "4x"]);
     });
     ui.separator();
     row(ui, "Bildratenbegrenzung", "Gleichmäßigere Bilder (Frame-Gen mitgezählt) · Aus = so schnell es geht · nach Neustart", |ui| {
