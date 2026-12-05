@@ -196,6 +196,16 @@ pub fn run(
             victory_hle::modules::fidelityfx::use_host_dir(dir)
                 .map_err(anyhow::Error::msg)
                 .with_context(|| format!("loading FSR 4.1 from {}", dir.display()))?;
+            // Frame generation from the host upscales here too (Leonuesen
+            // AppImage): every host upscale hands its depth and motion to it,
+            // FSR to the output or the title's own sizes alike; on Series S
+            // that is the title's 720p -> 1080p FSR (VICTORY_UPSCALER=7).
+            if std::env::var_os("VICTORY_FIDELITYFX_FRAMEGEN").is_some_and(|v| v == "1" || v == "4") {
+                match victory_hle::modules::fidelityfx::use_frame_generation(dir) {
+                    Ok(dll) => println!("frame gen      {dll} (host FSR at the title's sizes)"),
+                    Err(why) => eprintln!("VIctory: no frame generation: {why}"),
+                }
+            }
         }
         victory_loader::load(&prepared, &images)?
     };

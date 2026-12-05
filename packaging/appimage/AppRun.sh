@@ -1222,11 +1222,10 @@ dark_profile() {
 	if [[ -f "$HERE/bin/fidelityfx/amd_fidelityfx_upscaler_dx12.dll" ]]; then
 		export VICTORY_FIDELITYFX_DIR
 		VICTORY_FIDELITYFX_DIR="$(winpath "$HERE/bin/fidelityfx")"
-		# Frame generation comes only with FSR 4 to the output
-		# (VICTORY_FSR_4K, which needs the Series X profile): FSR_HOST serves
-		# the title's own upscaler without it (test.8: no frame generation on
-		# Series S, none with FSR_HOST on Series X). On from the start window,
-		# it takes FSR 4 balanced when no preset or setting chose a mode.
+		# Frame generation takes the depth and motion of the layer's host FSR:
+		# FSR 4 to the output on Series X (VICTORY_FSR_4K, the preset's mode or
+		# balanced), the title's own FSR on the host on Series S (test.10; VIctory-
+		# xmem starts it on the FSR_4K path only, our run.rs on FSR_HOST too).
 		if [[ "${LEONUESEN_FRAMEGEN:-0}" =~ ^[1-9] ]]; then
 			if [[ "$console" == series-x ]]; then
 				all+=(VICTORY_FIDELITYFX_FRAMEGEN=1)
@@ -1236,7 +1235,12 @@ dark_profile() {
 				fi
 				log "frame generation: on, with FSR 4 $VICTORY_FSR_4K to the output"
 			else
-				log "frame generation: off for this run: it needs the Series X profile (FSR 4 to the output); start window: Konsolenprofil Series X"
+				# Series S (test.10, experimental): the title's own FSR
+				# (720p -> 1080p, upscaler 7) served on the host, whose
+				# depth and motion feed frame generation. If the scene stays
+				# black, frame generation off (or Series X).
+				all+=(VICTORY_FIDELITYFX_FRAMEGEN=1 VICTORY_FSR_HOST=1 VICTORY_UPSCALER=7)
+				log "frame generation: on (Series S, experimental): the title's FSR on the host (VICTORY_FSR_HOST=1, VICTORY_UPSCALER=7) feeds it; a black scene: frame generation off"
 			fi
 		fi
 	fi

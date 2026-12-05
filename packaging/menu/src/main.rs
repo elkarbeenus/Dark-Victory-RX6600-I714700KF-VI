@@ -471,7 +471,7 @@ fn tabs(ui: &mut egui::Ui, tab: &mut usize, labels: &[&str]) {
 /// The settings of speed, in the F1 menu and in the launcher.
 fn performance_rows(ui: &mut egui::Ui, now: &mut Values) {
     ui.label(RichText::new("LEISTUNG").size(11.5).strong().color(INK_FAINT));
-    row(ui, "Konsolenprofil", "Series S = mehr fps auf 8-GB-Karten · Series X = schärfer, nötig für Frame-Gen · nach Neustart", |ui| {
+    row(ui, "Konsolenprofil", "Series S = mehr fps auf 8-GB-Karten · Series X = schärfer · nach Neustart", |ui| {
         choice(ui, &mut now.series_x, ["Series S", "Series X"]);
     });
     ui.separator();
@@ -487,7 +487,7 @@ fn performance_rows(ui: &mut egui::Ui, now: &mut Values) {
         choice(ui, &mut now.whole_uploads, ["Änderungen", "Ganze Blöcke"]);
     });
     ui.separator();
-    row(ui, "Frame-Generierung", "AMD FSR 2x · nur mit Konsolenprofil Series X (FSR 4 bis zur Ausgabe) · nach Neustart", |ui| {
+    row(ui, "Frame-Generierung", "AMD FSR 2x · Series X: mit FSR 4 · Series S: experimentell (bleibt das Bild schwarz: aus) · nach Neustart", |ui| {
         choices(ui, &mut now.framegen, &["Aus", "2x"]);
     });
     ui.separator();

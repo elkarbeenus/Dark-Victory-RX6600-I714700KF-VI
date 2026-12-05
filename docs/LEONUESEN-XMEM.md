@@ -27,6 +27,10 @@ in RAM and the card reads it over the bus.
 
 ## Versions
 
+- `xmem-v0.1.0-test.10` (05.12.2026): frame generation also from the host FSR at the title's own sizes
+  (`VICTORY_FSR_HOST=1`; run.rs loads the generator there too, every host upscale already hands it depth and
+  motion). On Series S, frame generation from the start window sets `VICTORY_FSR_HOST=1 VICTORY_UPSCALER=7` (the
+  title's 720p -> 1080p FSR on the host), experimental: a black scene means frame generation off.
 - `xmem-v0.1.0-test.9` (05.12.2026): frame generation from the start window comes with FSR 4 to the output
   (`VICTORY_FSR_4K`, the preset's mode or balanced), which needs the Series X profile; on Series S the log says it
   is off for the run (test.8 measured on Series S: 18-25 fps, VRAM 5.4-6.2 GB and 9 GB in RAM, against 14-20 fps
