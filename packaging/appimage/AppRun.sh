@@ -345,7 +345,7 @@ RUN_PROTON=""
 # The settings the F1 menu changes (menu.conf). One the environment set at
 # the start wins until the menu restarts the game.
 MENU_CONF="$CONFIG_DIR/menu.conf"
-MENU_KEYS=(LEONUESEN_QUALITY LEONUESEN_LSFG LEONUESEN_FULLSCREEN LEONUESEN_CONSOLE LEONUESEN_FRAMEGEN VICTORY_AMBIENT LEONUESEN_BUFFERS LEONUESEN_UPSCALER LEONUESEN_UPLOAD VICTORY_SHARPEN VICTORY_AMBIENT_REFLECT VICTORY_FPS LEONUESEN_GRAPHICS LEONUESEN_HUD LEONUESEN_CUSTOM LEONUESEN_LOD LEONUESEN_GRASS LEONUESEN_CULL LEONUESEN_TEXSPEED LEONUESEN_SSRO LEONUESEN_WATER LEONUESEN_ANISO LEONUESEN_FPS_LIMIT)
+MENU_KEYS=(LEONUESEN_QUALITY LEONUESEN_LSFG LEONUESEN_PAGING LEONUESEN_VRS LEONUESEN_ASYNC_COMPUTE LEONUESEN_FULLSCREEN LEONUESEN_CONSOLE LEONUESEN_FRAMEGEN VICTORY_AMBIENT LEONUESEN_BUFFERS LEONUESEN_UPSCALER LEONUESEN_UPLOAD VICTORY_SHARPEN VICTORY_AMBIENT_REFLECT VICTORY_FPS LEONUESEN_GRAPHICS LEONUESEN_HUD LEONUESEN_CUSTOM LEONUESEN_LOD LEONUESEN_GRASS LEONUESEN_CULL LEONUESEN_TEXSPEED LEONUESEN_SSRO LEONUESEN_WATER LEONUESEN_ANISO LEONUESEN_FPS_LIMIT)
 # Of those, the ones the running game takes from live.conf (the layer looks
 # at VICTORY_LIVE_FILE twice a second): no restart for them.
 LIVE_KEYS=(VICTORY_AMBIENT VICTORY_SHARPEN VICTORY_AMBIENT_REFLECT VICTORY_FPS VICTORY_INTERP)
@@ -1246,6 +1246,12 @@ dark_profile() {
 		log "in-game menu (F1) settings: $(grep -E '^[A-Za-z0-9_]+=' "$XMEM_MENU_DIR/menu.conf" | tr '\n' ' ')"
 	fi
 	xmem_lsfg
+	# Speicher-Tuning (start window, test.12): VIctory-xmem #596's switches,
+	# no page ping-pong between RAM and card and paging moves in chunks.
+	if [[ "${LEONUESEN_PAGING:-0}" == 1 ]]; then
+		export VICTORY_RESIDENCY_STICKY="${VICTORY_RESIDENCY_STICKY:-1}" VICTORY_KICK_SPLIT="${VICTORY_KICK_SPLIT:-64}"
+		log "paging: sticky (VICTORY_RESIDENCY_STICKY=$VICTORY_RESIDENCY_STICKY), moves in chunks of $VICTORY_KICK_SPLIT pages"
+	fi
 	# Controller only (test.7): while a pad is there, keyboard and mouse do
 	# not reach the title (VICTORY_PAD_ONLY=0 in F1: they do, as before).
 	export VICTORY_PAD_ONLY="${VICTORY_PAD_ONLY:-1}"
@@ -1331,7 +1337,7 @@ dark_profile() {
 	if (( avail < 12288 )); then
 		log "warning: only $avail MiB of RAM available; xmem's game wants some 12 GiB free, below that it swaps and stutters"
 	fi
-	log "title memory: mapped into the card by the patched RADV (unified memory; VICTORY_PAGES=0: each pool stays where it starts). Without Resizable BAR it stays in RAM and the card reads it over the bus."
+	log "title memory: mapped into the card by the patched RADV (unified memory; pages the card reads often move onto it, VICTORY_PAGES=0: each pool stays where it starts). Without Resizable BAR it stays in RAM and the card reads it over the bus."
 	hud
 }
 
@@ -1829,6 +1835,23 @@ launcher() {
 # the next start of the title; before the title has written its settings
 # once there is nothing to change.
 graphics_preset() {
+	# The xmem line (test.12): the start window's quality sets the title's
+	# own settings too, beside xmem's preset. Schön: as the title has them;
+	# Ausgewogen: fewer objects (the old line's "maximal", no own values);
+	# Schnell: fewest (sight 0.3, no grass, small objects culled early).
+	# Eigene: the start window's own rows (LEONUESEN_GRAPHICS, _CUSTOM).
+	# Before, the old line's own values (made against its processor cost)
+	# stayed on under every quality: the picture looked older than it had to.
+	local q="${LEONUESEN_QUALITY:-auto}"
+	if [[ "$q" == auto ]]; then
+		xmem_auto_quality
+		q="$XMEM_AUTO_PICK"
+	fi
+	case "$q" in
+	high) export LEONUESEN_GRAPHICS=game LEONUESEN_CUSTOM=0 ;;
+	medium) export LEONUESEN_GRAPHICS=maximal LEONUESEN_CUSTOM=0 ;;
+	low) export LEONUESEN_GRAPHICS=maximal LEONUESEN_CUSTOM=1 LEONUESEN_LOD=0.30 LEONUESEN_GRASS=0.0 LEONUESEN_CULL=4.0 ;;
+	esac
 	local want="${LEONUESEN_GRAPHICS:-maximal}" file
 	have python3 || { log "graphics preset: python3 is not installed; the title's settings stay as they are"; return 0; }
 	file="$(find "$SAVES" -maxdepth 10 -type f -iname settings.xml 2>/dev/null | while read -r f; do grep -q 'lodScale' "$f" 2>/dev/null && echo "$f"; done | head -n 1)"
@@ -1870,8 +1893,12 @@ low = {
     # second at 15 frames.
     "maxTexUpgradesPerFrame": "10",
 }
+# LEONUESEN_ASYNC_COMPUTE=1 (start window, experiment): the title's compute
+# on a queue of its own. LEONUESEN_VRS=1: its variable rate shading.
 if os.environ.get("LEONUESEN_ASYNC_COMPUTE") == "1":
-    del low["asyncComputeEnabled"]
+    low["asyncComputeEnabled"] = "true"
+if os.environ.get("LEONUESEN_VRS") == "1":
+    low["vrsEnabled"] = "true"
 # LEONUESEN_GRAPHICS=maximal (the default from test.22): fewer objects
 # still. Each draw costs the layer processor time (about 30 ms a frame for
 # 1,000 draws in test.20 and test.21), and the open world had 3,000 to 6,000.
@@ -1917,6 +1944,10 @@ def put(key, v):
     global text
     text = re.sub(r"(<%s\b[^>]*\bvalue=\")([^\"]*)(\")" % key, lambda m: m.group(1) + v + m.group(3), text, count=1)
 changed = []
+if want == "game" and any(os.environ.get(k) == "1" for k in ("LEONUESEN_VRS", "LEONUESEN_ASYNC_COMPUTE")):
+    # As the title has them, but for the experiments.
+    low = {k: v for k, v in low.items() if k in ("asyncComputeEnabled", "vrsEnabled") and os.environ.get({"asyncComputeEnabled": "LEONUESEN_ASYNC_COMPUTE", "vrsEnabled": "LEONUESEN_VRS"}[k]) == "1"}
+    want = "performance"
 if want in ("performance", "maximal"):
     # Keys set by an earlier preset and no longer in it: as the title had them
     # (manualMipBias -0.5 of test.19 read levels of a texture not streamed in

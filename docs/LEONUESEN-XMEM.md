@@ -27,6 +27,15 @@ in RAM and the card reads it over the bus.
 
 ## Versions
 
+- Next, also prepared: VIctory-xmem pull requests #563 (the render-target reserve settles at Series S's 720p: about
+  1.8 GB of VRAM were held back for nothing), #596 (`VICTORY_RESIDENCY_STICKY`, `VICTORY_KICK_SPLIT`), #562
+  (streamed pages and the seen moves), #588 (frame generation keeps the player's vehicle steady). The start window
+  tidied for the xmem line: Grafik has Qualität (which now sets the title's own settings too: Schön as the title
+  has them, Ausgewogen fewer objects, Schnell fewest; Eigene shows the single rows), Anzeige, Dunkle Bereiche,
+  Spiegelungen, FPS-Anzeige; Leistung has the console profile, frame generation, Lossless Scaling, the frame limit
+  and three experiments: Speicher-Tuning (#596's switches), VRS and Async Compute (the title's own switches in
+  settings.xml). The old line's rows that do nothing here (sharpening, the layer's figures, where the card reads
+  the title's memory, the upscaler, uploads) are gone.
 - Next (bundled, prepared on the `xmem` branch, not released yet): the RADV and vkd3d-proton builds cached in CI by
   their inputs (version, patches, build script), so a release whose drivers did not change ships the same binaries
   (test.6/7/8/11 each had new build IDs); a pipelines key in each AppImage and in the release notes (the

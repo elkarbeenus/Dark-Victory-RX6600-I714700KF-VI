@@ -60,6 +60,12 @@ struct Values {
     /// Lossless Scaling's frame generation through lsfg-vk
     /// (`LEONUESEN_LSFG`): 0 off, 1 to 3 for 2x to 4x.
     lsfg: usize,
+    /// `LEONUESEN_PAGING`: VICTORY_RESIDENCY_STICKY and VICTORY_KICK_SPLIT.
+    paging: bool,
+    /// `LEONUESEN_VRS`: the title's variable rate shading.
+    vrs: bool,
+    /// `LEONUESEN_ASYNC_COMPUTE`: the title's compute on a queue of its own.
+    async_compute: bool,
     /// Where the card reads the title's memory: 0 copies on the card (the
     /// default), 1 copies in the PC's memory, 2 in place (play.ps1).
     memory: usize,
@@ -165,6 +171,9 @@ impl Values {
                 "series-x" => 2,
                 _ => 0,
             },
+            paging: on(get("LEONUESEN_PAGING")),
+            vrs: on(get("LEONUESEN_VRS")),
+            async_compute: on(get("LEONUESEN_ASYNC_COMPUTE")),
             lsfg: match get("LEONUESEN_LSFG") {
                 "2" => 1,
                 "3" => 2,
@@ -218,6 +227,9 @@ impl Values {
             ("VICTORY_AMBIENT_REFLECT", format!("{:.1}", self.reflect)),
             ("LEONUESEN_CONSOLE", ["auto", "series-s", "series-x"][self.console.min(2)].to_owned()),
             ("LEONUESEN_LSFG", ["0", "2", "3", "4"][self.lsfg.min(3)].to_owned()),
+            ("LEONUESEN_PAGING", flag(self.paging)),
+            ("LEONUESEN_VRS", flag(self.vrs)),
+            ("LEONUESEN_ASYNC_COMPUTE", flag(self.async_compute)),
             ("LEONUESEN_BUFFERS", MEMORY[self.memory.min(2)].to_owned()),
             ("LEONUESEN_UPSCALER", if self.fsr { "fsr" } else { "game" }.to_owned()),
             ("LEONUESEN_UPLOAD", if self.whole_uploads { "whole" } else { "diff" }.to_owned()),
@@ -400,31 +412,24 @@ fn big_button(text: &str, fill: Color32, ink: Color32, line: Color32) -> egui::B
 
 /// The picture's settings, in the F1 menu and in the launcher.
 fn picture_rows(ui: &mut egui::Ui, now: &mut Values) {
+    // The xmem line (test.12): one choice for the picture; the title's own
+    // settings and xmem's preset follow it. The old line's rows that do
+    // nothing here (sharpening, the layer's figures) are gone.
     ui.label(RichText::new("GRAFIK").size(11.5).strong().color(INK_FAINT));
     row(
         ui,
         "Qualität",
-        "Auto wählt nach Grafikkarte (VRAM, ReBAR) · Schön = FSR Qualität, Ausgewogen = FSR Balanced, Schnell = FSR Leistung · Eigene = deine Regler · nach Neustart",
+        "Auto wählt nach Grafikkarte · Schön = wie das Spiel, FSR Qualität · Ausgewogen = weniger Objekte, FSR Balanced · Schnell = am wenigsten, FSR Leistung · Eigene = deine Regler · nach Neustart",
         |ui| choices(ui, &mut now.quality, &["Auto", "Schön", "Ausgewogen", "Schnell", "Eigene"]),
     );
-    ui.separator();
-    row(ui, "Anzeige", "Fenster bis 1600×900 (verkleinert, weicher) · Vollbild = 1:1, am schärfsten", |ui| {
-        choice(ui, &mut now.fullscreen, ["Fenster", "Vollbild"]);
-    });
-    ui.separator();
-    row(ui, "Spielgrafik", "Weniger Objekte und Gras = mehr fps · nach Neustart", |ui| {
-        // Shown best first: Maximal, Leistung, Spiel.
-        let mut shown = 2 - now.graphics.min(2);
-        choices(ui, &mut shown, &["Maximal", "Leistung", "Spiel"]);
-        now.graphics = 2 - shown.min(2);
-    });
-    ui.separator();
-    row(ui, "Eigene Werte", "Einzelne Stufen statt der Spielgrafik · nach Neustart", |ui| {
-        switch(ui, &mut now.custom);
-    });
-    if now.custom {
-        // Stufen wie in einem PC-Grafikmenü (test.28); dahinter die Werte des
-        // Titels (in Klammern: wie das Spiel sie hat).
+    if now.quality == 4 {
+        // Eigene: the title's own settings, one by one.
+        now.custom = true;
+        row(ui, "Spielgrafik", "Grundstufe der Objekte und des Grases", |ui| {
+            let mut shown = 2 - now.graphics.min(2);
+            choices(ui, &mut shown, &["Maximal", "Leistung", "Spiel"]);
+            now.graphics = 2 - shown.min(2);
+        });
         row(ui, "Sichtweite", "Weniger = mehr fps · Spiel: Ultra", |ui| {
             level(ui, &mut now.lod, &[0.3, 0.4, 0.5, 0.75, 1.0], &["Minimal", "Niedrig", "Mittel", "Hoch", "Ultra"]);
         });
@@ -437,29 +442,24 @@ fn picture_rows(ui: &mut egui::Ui, now: &mut Values) {
         row(ui, "Textur-Streaming", "Höher = schneller scharf · Spiel: Niedrig", |ui| {
             level(ui, &mut now.texspeed, &[5.0, 10.0, 15.0, 20.0], &["Niedrig", "Mittel", "Hoch", "Ultra"]);
         });
-        row(ui, "Bildschirm-Spiegelung", "Spiel: Hoch", |ui| choices(ui, &mut now.ssro, &["Niedrig", "Hoch"]));
         row(ui, "Wasserspiegelung", "Spiel: Hoch", |ui| choices(ui, &mut now.water, &["Niedrig", "Hoch"]));
         row(ui, "Anisotrope Filterung", "Schärfe schräger Flächen", |ui| choices(ui, &mut now.aniso, &["4x", "8x", "16x"]));
     }
     ui.separator();
-    row(ui, "Schärfe", "Nachschärfen des Bildes, 0 = aus · wirkt sofort", |ui| {
-        ui.add(egui::Slider::new(&mut now.sharpen, 0.0..=1.0).step_by(0.1).fixed_decimals(1).show_value(true));
+    row(ui, "Anzeige", "Fenster bis 1600×900 (verkleinert, weicher) · Vollbild = 1:1, am schärfsten", |ui| {
+        choice(ui, &mut now.fullscreen, ["Fenster", "Vollbild"]);
     });
     ui.separator();
-    row(ui, "Dunkle Bereiche", "Stärke der Lichtschätzung (Raytracing ist aus) · wirkt sofort", |ui| {
+    row(ui, "Dunkle Bereiche", "Stärke der Lichtschätzung (Raytracing ist aus) · höher = hellere Schatten · nach Neustart", |ui| {
         ui.add(egui::Slider::new(&mut now.ambient, 0.2..=1.4).step_by(0.1).fixed_decimals(1).show_value(true));
     });
     ui.separator();
-    row(ui, "Spiegelungen", "Glanz auf Augen und Böden · 0 = wie das Spiel · wirkt sofort", |ui| {
+    row(ui, "Spiegelungen", "Glanz auf Augen und Böden · 0 = wie das Spiel · nach Neustart", |ui| {
         ui.add(egui::Slider::new(&mut now.reflect, 0.0..=1.5).step_by(0.1).fixed_decimals(1).show_value(true));
     });
     ui.separator();
-    row(ui, "FPS-Anzeige", "Steam-Overlay (MangoHud): fps, GPU, CPU, VRAM · nach Neustart", |ui| {
+    row(ui, "FPS-Anzeige", "Steam-Overlay (MangoHud) · im Spiel zusätzlich F3: Messwerte von xmem", |ui| {
         switch(ui, &mut now.mango);
-    });
-    ui.separator();
-    row(ui, "Layer-Details", "Messwerte des Layers oben links (ohne Frame-Gen) · wirkt sofort", |ui| {
-        switch(ui, &mut now.hud);
     });
 }
 
@@ -484,35 +484,36 @@ fn tabs(ui: &mut egui::Ui, tab: &mut usize, labels: &[&str]) {
     ui.add_space(4.0);
 }
 
-/// The settings of speed, in the F1 menu and in the launcher.
+/// The settings of speed (the xmem line).
 fn performance_rows(ui: &mut egui::Ui, now: &mut Values) {
     ui.label(RichText::new("LEISTUNG").size(11.5).strong().color(INK_FAINT));
     row(ui, "Konsolenprofil", "Auto: Series X ab 12 GB VRAM, sonst Series S · Series S = mehr fps auf 8-GB-Karten · Series X = schärfer · nach Neustart", |ui| {
         choices(ui, &mut now.console, &["Auto", "Series S", "Series X"]);
     });
     ui.separator();
-    row(ui, "Speicher des Spiels", "Grafikkarte = schnell · Kopien, direkt = zum Vergleich", |ui| {
-        choices(ui, &mut now.memory, &["Grafikkarte", "Kopien", "direkt"]);
-    });
-    ui.separator();
-    row(ui, "Hochskalierung", "Spiel = weniger Kopien, schneller (auch mit eigener 2x–4x) · FSR = schärfer, nötig für FSR-Frame-Gen.", |ui| {
-        choice(ui, &mut now.fsr, ["Spiel", "FSR"]);
-    });
-    ui.separator();
-    row(ui, "Upload zur Karte", "Änderungen = schneller (neu) · Ganze Blöcke = wie bis test.12, falls Licht oder Geometrie spinnen", |ui| {
-        choice(ui, &mut now.whole_uploads, ["Änderungen", "Ganze Blöcke"]);
-    });
-    ui.separator();
-    row(ui, "Frame-Generierung", "AMD FSR 2x · Series X: mit FSR 4 · Series S: experimentell (bleibt das Bild schwarz: aus) · nach Neustart", |ui| {
+    row(ui, "Frame-Generierung", "AMD FSR 2x · Series X: mit FSR 4 · Series S: experimentell · nach Neustart", |ui| {
         choices(ui, &mut now.framegen, &["Aus", "2x"]);
     });
     ui.separator();
-    row(ui, "Lossless Scaling FG", "Deine Lossless-Scaling-Kopie über lsfg-vk (muss installiert sein) · statt AMD-Frame-Gen, jedes Profil · nach Neustart", |ui| {
+    row(ui, "Lossless Scaling FG", "Deine Lossless-Scaling-Kopie über lsfg-vk (muss installiert sein) · statt AMD-Frame-Gen · nach Neustart", |ui| {
         choices(ui, &mut now.lsfg, &["Aus", "2x", "3x", "4x"]);
     });
     ui.separator();
     row(ui, "Bildratenbegrenzung", "Gleichmäßigere Bilder (Frame-Gen mitgezählt) · Aus = so schnell es geht · nach Neustart", |ui| {
         choices(ui, &mut now.fps_limit, &["Aus", "20", "24", "30"]);
+    });
+    ui.add_space(6.0);
+    ui.label(RichText::new("EXPERIMENTE").size(11.5).strong().color(INK_FAINT));
+    row(ui, "Speicher-Tuning", "Weniger Hin und Her zwischen RAM und Karte, Umräumen in kleinen Stücken (gegen Hänger) · nach Neustart", |ui| {
+        switch(ui, &mut now.paging);
+    });
+    ui.separator();
+    row(ui, "VRS", "Variable Rate Shading des Spiels: gröber schattieren, wo man es kaum sieht · nach Neustart", |ui| {
+        switch(ui, &mut now.vrs);
+    });
+    ui.separator();
+    row(ui, "Async Compute", "Rechenarbeit des Spiels parallel zur Grafik · bei Bildfehlern aus · nach Neustart", |ui| {
+        switch(ui, &mut now.async_compute);
     });
 }
 
