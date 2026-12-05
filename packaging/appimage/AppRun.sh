@@ -844,7 +844,7 @@ prebuild_pipelines() {
 
 # A newer release with the AppImage and its checksum: UPDATE_TAG, UPDATE_URL
 # and UPDATE_SUM set, and true; else false.
-UPDATE_TAG="" UPDATE_URL="" UPDATE_SUM=""
+UPDATE_TAG="" UPDATE_URL="" UPDATE_SUM="" UPDATE_NOTE=""
 find_update() {
 	section "Update check"
 	UPDATE_TAG="" UPDATE_URL="" UPDATE_SUM=""
@@ -870,16 +870,25 @@ PY
 		rm -f "$json"
 		return 1
 	fi
-	local tag url sum
+	local tag url sum key mine
 	tag="$(grep -m1 '"tag_name"' "$json" | sed -E 's/.*"tag_name": *"([^"]+)".*/\1/')"
+	# Whether the update remakes the prepared pipelines (test.12): the
+	# release notes carry its pipelines key, the AppImage its own.
+	key="$(grep -o 'pipelines-key: [0-9a-f]*' "$json" | head -n 1 | cut -d' ' -f2)"
+	mine="$(cat "$HERE/share/leonuesen/pipelines.key" 2>/dev/null)"
 	url="$(grep -o "\"browser_download_url\": *\"[^\"]*/$ASSET\"" "$json" | sed -E 's/.*"(https[^"]+)"/\1/')"
 	sum="$(grep -o "\"browser_download_url\": *\"[^\"]*/$ASSET.sha256\"" "$json" | sed -E 's/.*"(https[^"]+)"/\1/')"
 	rm -f "$json"
 	log "installed: $(version_label "$VERSION"), latest release: $(version_label "$tag")"
 	if ! version_newer "$VERSION" "$tag"; then log "up to date"; return 1; fi
 	if [[ -z "$url" || -z "$sum" ]]; then log "release $tag has no $ASSET with checksum; skipped"; return 1; fi
-	UPDATE_TAG="$tag" UPDATE_URL="$url" UPDATE_SUM="$sum"
-	log "update available: $(version_label "$tag")"
+	UPDATE_TAG="$tag" UPDATE_URL="$url" UPDATE_SUM="$sum" UPDATE_NOTE=""
+	if [[ -n "$key" && -n "$mine" && "$key" == "$mine" ]]; then
+		UPDATE_NOTE="ohne Pipeline-Neubau"
+	elif [[ -n "$key" && -n "$mine" ]]; then
+		UPDATE_NOTE="baut die Pipelines neu, ca. 15-20 Min."
+	fi
+	log "update available: $(version_label "$tag")${UPDATE_NOTE:+ ($UPDATE_NOTE; pipelines key $mine -> $key)}"
 }
 
 # The update check with a question (without the start window).
@@ -891,7 +900,7 @@ check_update() {
 offer_update() {
 	local tag="$UPDATE_TAG"
 	[[ -n "$tag" ]] || return 0
-	ui_yesno "Update verfügbar: $(version_label "$tag") (installiert: $(version_label "$VERSION")).\nJetzt aktualisieren? Einstellungen, Spielstände und Logs bleiben erhalten.\n\nUpdate available. Update now?" || return 0
+	ui_yesno "Update verfügbar: $(version_label "$tag") (installiert: $(version_label "$VERSION"))${UPDATE_NOTE:+ - $UPDATE_NOTE}.\nJetzt aktualisieren? Einstellungen, Spielstände und Logs bleiben erhalten.\n\nUpdate available. Update now?" || return 0
 	do_update "$UPDATE_TAG" "$UPDATE_URL" "$UPDATE_SUM"
 }
 
@@ -1161,14 +1170,20 @@ xmem_lsfg() {
 	if [[ -z "$dll" ]]; then
 		log "Lossless Scaling FG: no Lossless.dll in a Steam library (Lossless Scaling from Steam, installed?); lsfg-vk may still find it itself"
 	fi
-	unset DISABLE_LSFGVK DISABLE_LSFG
-	export LSFGVK_ENV=1 LSFGVK_MULTIPLIER="$n" ENABLE_LSFG=1 LSFG_MULTIPLIER="$n"
-	[[ -n "$dll" ]] && export LSFGVK_DLL_PATH="$dll" LSFG_DLL_PATH="$dll"
+	# As VIctory-xmem's run.sh: a named profile (LSFGVK_PROFILE) turns the
+	# layer on, and victory.exe then keeps it out of its pipeline workers and
+	# keeps the prepared pipelines' key (VICTORY_LSFG=1, run.rs); the options
+	# come from the environment (LSFGVK_ENV=1), not the user's config file.
+	# test.11 set LSFGVK_ENV alone: the layer changed the pipeline key and
+	# every pipeline was made again.
+	unset DISABLE_LSFGVK
+	export LSFGVK_PROFILE="${LSFGVK_PROFILE:-leonuesen}" LSFGVK_ENV=1 LSFGVK_MULTIPLIER="$n"
+	[[ -n "$dll" ]] && export LSFGVK_DLL_PATH="$dll"
 	if [[ -n "${VICTORY_FIDELITYFX_FRAMEGEN:-}" ]]; then
 		unset VICTORY_FIDELITYFX_FRAMEGEN
 		log "Lossless Scaling FG: AMD's frame generation off for this run (one generator at a time)"
 	fi
-	log "Lossless Scaling FG: on, ${n}x (lsfg-vk layer $layer; DLL ${dll:-its own search})"
+	log "Lossless Scaling FG: on, ${n}x (lsfg-vk layer $layer, $(grep -o '"implementation_version"[^,]*' "$layer" | head -n 1 | tr -d '" '); DLL ${dll:-its own search}; lsfg-vk 2.x: LSFGVK_PROFILE=$LSFGVK_PROFILE)"
 }
 
 dark_profile() {
@@ -1768,7 +1783,7 @@ launcher() {
 		shaders=stale
 		[[ -n "$GAME_DIR" && -f "$TITLE_EXE" ]] && shaders_current && shaders=current
 		local -a args=(--launcher --version "$APP $(version_label "$VERSION")" "GAME_DIR=$GAME_DIR" "TITLE_EXE=$TITLE_EXE"
-			"SHADERS=$shaders" "DIAG=$diag" "UPDATE=${UPDATE_TAG:+$(version_label "$UPDATE_TAG")}")
+			"SHADERS=$shaders" "DIAG=$diag" "UPDATE=${UPDATE_TAG:+$(version_label "$UPDATE_TAG")${UPDATE_NOTE:+ ($UPDATE_NOTE)}}")
 		for k in "${MENU_KEYS[@]}"; do args+=("$k=$(menu_value "$k")"); done
 		section "Start window"
 		out="$(env -u WAYLAND_DISPLAY "$bin" "${args[@]}" 2>>"$LOG_DIR/menu.log")" || {

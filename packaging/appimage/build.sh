@@ -64,6 +64,20 @@ if [[ -f "$root/run.conf.default" ]]; then
 	mkdir -p "$dir/share/xmem"
 	cp "$root/run.conf.default" "$dir/share/xmem/run.conf.default"
 fi
+# What the prepared pipelines depend on (test.12): the translator's source,
+# the layer's pipeline and shader cache code, the RADV and vkd3d-proton
+# binaries. Another key means a release remakes the pipelines; the updater
+# says so before it updates.
+pipeline_key() {
+	{
+		git -C "$root" rev-parse HEAD:crates/victory-shader HEAD:crates/victory-gpu/src/pipeline HEAD:crates/victory-gpu/src/shader_cache.rs 2>/dev/null || echo "no-git"
+		sha256sum "${MESA_DIR:-/nonexistent}/lib/libvulkan_radeon.so" "${VKD3D_DIR:-/nonexistent}/d3d12.dll" "${VKD3D_DIR:-/nonexistent}/d3d12core.dll" 2>/dev/null | cut -d' ' -f1
+	} | sha256sum | cut -c1-16
+}
+mkdir -p "$dir/share/leonuesen"
+pipeline_key >"$dir/share/leonuesen/pipelines.key"
+echo "pipelines key: $(cat "$dir/share/leonuesen/pipelines.key")"
+mkdir -p "$out" && cp "$dir/share/leonuesen/pipelines.key" "$out/pipelines.key"
 if [[ -d "$root/presets" ]]; then
 	mkdir -p "$dir/share/xmem/presets"
 	cp "$root/presets/"*.conf "$dir/share/xmem/presets/"

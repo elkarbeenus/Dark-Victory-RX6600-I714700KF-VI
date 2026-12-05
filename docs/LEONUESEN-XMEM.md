@@ -27,13 +27,14 @@ in RAM and the card reads it over the bus.
 
 ## Versions
 
-- Next (bundled, not built yet): (1) the RADV and vkd3d-proton builds cached in CI by their inputs (version,
-  patches, build script), so a release whose drivers did not change ships the same binaries: today every release
-  has new build IDs (test.6/7/8/11 checked), which can cost the driver's pipeline cache; (2) Lossless Scaling FG
-  through xmem's own lsfg-vk support (`LSFGVK_PROFILE`, run.rs then sets `VICTORY_LSFG=1` and keeps the layer out
-  of its pipeline workers, so the prepared pipelines keep their key): test.11's `LSFGVK_ENV` alone changes the
-  native pipeline key and remakes every pipeline; (3) the update notice says whether pipelines are remade (a
-  new translator, `VICTORY_SHADER_SOURCE_HASH`, or new drivers); (4) VIctory-xmem updates gathered, about one a day.
+- Next (bundled, prepared on the `xmem` branch, not released yet): the RADV and vkd3d-proton builds cached in CI by
+  their inputs (version, patches, build script), so a release whose drivers did not change ships the same binaries
+  (test.6/7/8/11 each had new build IDs); a pipelines key in each AppImage and in the release notes (the
+  translator's source, the layer's pipeline and shader cache code, the RADV and vkd3d-proton binaries), and the
+  updater says whether an update remakes the pipelines; Lossless Scaling FG through xmem's own lsfg-vk support
+  (`LSFGVK_PROFILE`, so victory.exe sets `VICTORY_LSFG=1`, keeps the layer out of its pipeline workers and the
+  prepared pipelines keep their key; test.11's `LSFGVK_ENV` alone remade every pipeline). VIctory-xmem updates
+  gathered, about one a day.
 - `xmem-v0.1.0-test.11` (05.12.2026): console profile Auto in the start window (`LEONUESEN_CONSOLE=auto`, the
   default when none is saved): Series X from 12 GB of card memory, Series S below. Lossless Scaling's frame
   generation (`LEONUESEN_LSFG=2|3|4`, start window): lsfg-vk's Vulkan layer on for the run with the user's own
