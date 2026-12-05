@@ -27,7 +27,7 @@ in RAM and the card reads it over the bus.
 
 ## Versions
 
-- Next (prepared): the light estimate from SlaktarnVI 5177642: it reads the scene's depth plane (0, 688), not the
+- `xmem-v0.1.1-test.3` (05.12.2026): the light estimate from SlaktarnVI 5177642: it reads the scene's depth plane (0, 688), not the
   stencil plane it took for depth (only views of format 21 or 41 are read); shade by day is held to 8 times the
   estimate (`VICTORY_AMBIENT_MOST`, was 2.2: nearly black shade, then the title's exposure made sun and sky
   glare); no jumps in the slow mean (`VICTORY_AMBIENT_SETTLE` 250,0: turning from a window no longer drops a room
