@@ -451,7 +451,7 @@ fn picture_rows(ui: &mut egui::Ui, now: &mut Values) {
     });
     ui.separator();
     row(ui, "Dunkle Bereiche", "Stärke der Lichtschätzung (Raytracing ist aus) · höher = hellere Schatten · nach Neustart", |ui| {
-        ui.add(egui::Slider::new(&mut now.ambient, 0.2..=1.4).step_by(0.1).fixed_decimals(1).show_value(true));
+        ui.add(egui::Slider::new(&mut now.ambient, 0.2..=2.0).step_by(0.1).fixed_decimals(1).show_value(true));
     });
     ui.separator();
     row(ui, "Spiegelungen", "Glanz auf Augen und Böden · 0 = wie das Spiel · nach Neustart", |ui| {

@@ -27,6 +27,11 @@ in RAM and the card reads it over the bus.
 
 ## Versions
 
+- Next (prepared, not released): the light estimate's cells smoothed over time (`VICTORY_AMBIENT_CELL_FOLLOW`,
+  0.15 unset, 1 as before; from SandBar-developer f1e2d77): the stand-in for the indirect light pulsed dark and
+  light about once a second with the eye still. The start window's Dunkle Bereiche goes to 2.0 (was 1.4). Seen in
+  test: with xmem's preset low (or potato) the minimap was missing; not with none or medium (VICTORY_SMALL_CULL
+  12 or the world distance scale, to be found).
 - Next, also prepared: the card is recognised (name, memory, Resizable BAR, generation) and shown in the start
   window with the profile Auto makes of it (console, quality, frame generation). RDNA4 (RX 9000, e.g. RX 9070
   16 GB): Series X and Schön by Auto, and frame generation from the start window is the driver's ML generator

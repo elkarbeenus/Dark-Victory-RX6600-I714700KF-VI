@@ -420,6 +420,22 @@ fn frame_ms(role: Role) -> f32 {
     dt
 }
 
+/// `VICTORY_AMBIENT_CELL_FOLLOW=<share>`: how far each of the estimate's
+/// cells moves to what it sees now at each keep (0.15 unset; 1: at once, as
+/// before). Taken raw, the frame-to-frame swings of the light the title
+/// sends out made the estimate's light pulse dark and light about once a
+/// second with the eye still. From SandBar-developer/VIctory-SandBar f1e2d77.
+fn cell_follow() -> f32 {
+    static SET: OnceLock<f32> = OnceLock::new();
+    *SET.get_or_init(|| {
+        std::env::var("VICTORY_AMBIENT_CELL_FOLLOW")
+            .ok()
+            .and_then(|v| v.trim().parse::<f32>().ok())
+            .filter(|v| v.is_finite() && *v > 0.0)
+            .map_or(0.15, |v| v.min(1.0))
+    })
+}
+
 fn filter() -> f32 {
     static SET: OnceLock<f32> = OnceLock::new();
     *SET.get_or_init(|| {
@@ -454,7 +470,7 @@ fn shade() -> [f32; 2] {
 }
 
 const SOURCE: &str = r#"
-#define RS "RootConstants(num32BitConstants=17, b0), DescriptorTable(SRV(t0)), DescriptorTable(UAV(u0)), UAV(u1), UAV(u2), UAV(u3)"
+#define RS "RootConstants(num32BitConstants=18, b0), DescriptorTable(SRV(t0)), DescriptorTable(UAV(u0)), UAV(u1), UAV(u2), UAV(u3)"
 #define CX 64
 #define CY 36
 #define CELLS (CX * CY)
@@ -466,6 +482,7 @@ cbuffer Set : register(b0) {
     float follow; float most; float air; uint probe;
     float jump; float fresh; float dt; float least;
     float filter;
+    float cell_follow;
 };
 Texture2D<float> depth : register(t0);
 // Cells: the light they send out (then, at CELLS, the slow mean), from
@@ -501,7 +518,13 @@ void keep(uint3 at : SV_DispatchThreadID) {
         // Lamps and glints count, but not for everything.
         sum += c / max(1.0, dot(c, LUMA) / 20.0);
     }
-    cells[at.y * CX + at.x] = float4(sum / 25.0, 1.0);
+    // Each cell follows what it sees at `cell_follow` a keep (1: at once):
+    // the light the title sends out swings from one frame to the next, and
+    // taken raw it made the light it gives pulse, dark and light about once
+    // a second, with the eye standing still (SandBar-developer f1e2d77).
+    float4 was = cells[at.y * CX + at.x];
+    float3 now = sum / 25.0;
+    cells[at.y * CX + at.x] = float4(was.a > 0.0 && all(isfinite(was.rgb)) ? lerp(was.rgb, now, cell_follow) : now, 1.0);
 }
 [RootSignature(RS)]
 [numthreads(1, 1, 1)]
@@ -990,7 +1013,7 @@ pub(crate) fn after(list: &HostList, role: Role, views: &Views) -> bool {
     list.keep(&pass.stats);
     let [strength, radius] = shade();
     let floats = [level, constant, strength, radius, 0.1, 0.45];
-    let mut words = [0u32; 17];
+    let mut words = [0u32; 18];
     for (to, v) in words.iter_mut().zip(floats) {
         *to = v.to_bits();
     }
@@ -1011,6 +1034,7 @@ pub(crate) fn after(list: &HostList, role: Role, views: &Views) -> bool {
     words[13] = settle().map_or(0.0, |s| s.fresh).to_bits();
     words[14] = (frame_ms(role) / 1000.0).to_bits();
     words[16] = filter().to_bits();
+    words[17] = cell_follow().to_bits();
     let l = &list.list;
     // SAFETY: an open list with the heap of the views set; the title's
     // program has just used both views, so their textures are in the states
