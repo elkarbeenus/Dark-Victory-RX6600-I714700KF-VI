@@ -337,10 +337,25 @@ impl Job {
 
 /// The jobs' copies have run.
 fn finish(jobs: Vec<Arc<Job>>) {
+    // An upload ahead that finishes after a draw list kept its staging buffer
+    // and refreshed it (`once` turned false) leaves it dirty: marking it clean
+    // dropped that newer refresh, and the texture showed what it held before.
+    // From SlaktarnVI 765eb53 after Darner cc3a00d150 (TrustNo1, GPL-3.0);
+    // `VICTORY_AHEAD_MARK_ALL=1`: every finished upload marked clean, as before.
+    static MARK_ALL: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    let mark_all = *MARK_ALL
+        .get_or_init(|| std::env::var("VICTORY_AHEAD_MARK_ALL").is_ok_and(|v| v.trim() == "1"));
     for job in &jobs {
-        job.staging.uploaded.store(true, Relaxed);
-        job.staging.dirty.store(false, Relaxed);
-        job.staging.note_held();
+        {
+            let staging = &job.staging;
+            let last = staging.last.lock().unwrap_or_else(|e| e.into_inner());
+            if mark_all || staging.once.load(Relaxed) {
+                staging.uploaded.store(true, Relaxed);
+                staging.dirty.store(false, Relaxed);
+                drop(last);
+                staging.note_held();
+            }
+        }
         job.copy.ahead.store(DONE, Relaxed);
         if super::ledger::on() {
             super::ledger::filled(&job.staging);

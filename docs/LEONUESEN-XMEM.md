@@ -27,6 +27,15 @@ in RAM and the card reads it over the bus.
 
 ## Versions
 
+- `xmem-v0.1.0-test.8` (05.12.2026): VIctory-xmem `8bf4878` (ML frame generation from the driver for RDNA4,
+  `VICTORY_FIDELITYFX_FRAMEGEN=4`; the upscaler's exposure switches; a waiting descriptor slot keeps its texture).
+  One choice for the picture, "Qualität" at the top of the start window's Grafik tab (`LEONUESEN_QUALITY`): Auto
+  (the default) picks VIctory-xmem's preset by the card (16 GB or more with Resizable BAR: high; 10 GB or more,
+  or 8 GB with Resizable BAR: medium; else low), Schön/Ausgewogen/Schnell are high/medium/low, Eigene is no
+  preset; a preset from F1 or `VICTORY_PRESET` still wins and F1's own settings go over it; the log says which
+  and why. A texture upload ahead no longer marks a buffer clean that a draw list refreshed meanwhile (from
+  SlaktarnVI after Darner; `VICTORY_AHEAD_MARK_ALL=1`: as before). test.7 measured on an RX 6600 XT 8 GB with
+  Resizable BAR, Series X, no preset: 14-20 fps (14-18 driving), the card at 97-99 %, 6.7 GB VRAM, 13 GB in RAM.
 - `xmem-v0.1.0-test.7` (04.12.2026): VIctory-xmem `b2449c4` (textures with tight alignment: less VRAM lost,
   upload buffers reused, an allocator race fixed, the title's own 30 fps world rate kept when no frame limit is
   set). Controller only (`VICTORY_PAD_ONLY=1`, on by the launcher, F1 under Misc): while a pad is connected,

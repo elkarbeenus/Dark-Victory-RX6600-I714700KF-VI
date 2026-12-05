@@ -44,6 +44,9 @@ const BAD: Color32 = Color32::from_rgb(0xE2, 0x77, 0x6B);
 /// The settings the menu shows, as the launcher's keys hold them.
 #[derive(Clone, PartialEq)]
 struct Values {
+    /// The start window's quality (`LEONUESEN_QUALITY`, the xmem line): 0 auto
+    /// (by the card), 1 high, 2 medium, 3 low, 4 own (no preset).
+    quality: usize,
     fullscreen: bool,
     hud: bool,
     ambient: f32,
@@ -140,6 +143,13 @@ impl Values {
         let sharpen = get("VICTORY_SHARPEN").parse::<f32>().ok().filter(|a| a.is_finite()).unwrap_or(0.5);
         let reflect = get("VICTORY_AMBIENT_REFLECT").parse::<f32>().ok().filter(|a| a.is_finite()).unwrap_or(0.5);
         Values {
+            quality: match get("LEONUESEN_QUALITY") {
+                "high" => 1,
+                "medium" => 2,
+                "low" => 3,
+                "own" => 4,
+                _ => 0,
+            },
             fullscreen: on(get("LEONUESEN_FULLSCREEN")),
             hud: on(get("VICTORY_FPS")),
             ambient: (ambient.clamp(0.0, 2.0) * 10.0).round() / 10.0,
@@ -190,6 +200,7 @@ impl Values {
     fn pairs(&self) -> Vec<(&'static str, String)> {
         let flag = |b: bool| if b { "1" } else { "0" }.to_owned();
         vec![
+            ("LEONUESEN_QUALITY", ["auto", "high", "medium", "low", "own"][self.quality.min(4)].to_owned()),
             ("LEONUESEN_FULLSCREEN", flag(self.fullscreen)),
             ("VICTORY_FPS", flag(self.hud)),
             ("VICTORY_AMBIENT", format!("{:.1}", self.ambient)),
@@ -379,6 +390,13 @@ fn big_button(text: &str, fill: Color32, ink: Color32, line: Color32) -> egui::B
 /// The picture's settings, in the F1 menu and in the launcher.
 fn picture_rows(ui: &mut egui::Ui, now: &mut Values) {
     ui.label(RichText::new("GRAFIK").size(11.5).strong().color(INK_FAINT));
+    row(
+        ui,
+        "Qualität",
+        "Auto wählt nach Grafikkarte (VRAM, ReBAR) · Schön = FSR Qualität, Ausgewogen = FSR Balanced, Schnell = FSR Leistung · Eigene = deine Regler · nach Neustart",
+        |ui| choices(ui, &mut now.quality, &["Auto", "Schön", "Ausgewogen", "Schnell", "Eigene"]),
+    );
+    ui.separator();
     row(ui, "Anzeige", "Fenster bis 1600×900 (verkleinert, weicher) · Vollbild = 1:1, am schärfsten", |ui| {
         choice(ui, &mut now.fullscreen, ["Fenster", "Vollbild"]);
     });

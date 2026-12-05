@@ -345,7 +345,7 @@ RUN_PROTON=""
 # The settings the F1 menu changes (menu.conf). One the environment set at
 # the start wins until the menu restarts the game.
 MENU_CONF="$CONFIG_DIR/menu.conf"
-MENU_KEYS=(LEONUESEN_FULLSCREEN LEONUESEN_CONSOLE LEONUESEN_FRAMEGEN VICTORY_AMBIENT LEONUESEN_BUFFERS LEONUESEN_UPSCALER LEONUESEN_UPLOAD VICTORY_SHARPEN VICTORY_AMBIENT_REFLECT VICTORY_FPS LEONUESEN_GRAPHICS LEONUESEN_HUD LEONUESEN_CUSTOM LEONUESEN_LOD LEONUESEN_GRASS LEONUESEN_CULL LEONUESEN_TEXSPEED LEONUESEN_SSRO LEONUESEN_WATER LEONUESEN_ANISO LEONUESEN_FPS_LIMIT)
+MENU_KEYS=(LEONUESEN_QUALITY LEONUESEN_FULLSCREEN LEONUESEN_CONSOLE LEONUESEN_FRAMEGEN VICTORY_AMBIENT LEONUESEN_BUFFERS LEONUESEN_UPSCALER LEONUESEN_UPLOAD VICTORY_SHARPEN VICTORY_AMBIENT_REFLECT VICTORY_FPS LEONUESEN_GRAPHICS LEONUESEN_HUD LEONUESEN_CUSTOM LEONUESEN_LOD LEONUESEN_GRASS LEONUESEN_CULL LEONUESEN_TEXSPEED LEONUESEN_SSRO LEONUESEN_WATER LEONUESEN_ANISO LEONUESEN_FPS_LIMIT)
 # Of those, the ones the running game takes from live.conf (the layer looks
 # at VICTORY_LIVE_FILE twice a second): no restart for them.
 LIVE_KEYS=(VICTORY_AMBIENT VICTORY_SHARPEN VICTORY_AMBIENT_REFLECT VICTORY_FPS VICTORY_INTERP)
@@ -1096,6 +1096,36 @@ xmem_fsr4() {
 	fi
 }
 
+# The start window's quality "auto" (test.8): a preset by the card. VRAM
+# holds the title's memory (about 12 GB as a Series X) as far as it goes;
+# what is left over is read across the bus every frame.
+#   16 GB or more, with Resizable BAR: high (FSR quality)
+#   10 GB or more, or 8 GB with Resizable BAR: medium (FSR balanced)
+#   less, an APU, or no Resizable BAR below 10 GB: low (FSR performance)
+XMEM_AUTO_WHY="" XMEM_AUTO_PICK=""
+xmem_auto_quality() {
+	local card vram=0 vis=0 v gib rebar=0 pick
+	for card in /sys/class/drm/card[0-9]; do
+		[[ -r "$card/device/mem_info_vram_total" ]] || continue
+		v=$(cat "$card/device/mem_info_vram_total")
+		if ((v > vram)); then
+			vram=$v
+			vis=$(cat "$card/device/mem_info_vis_vram_total" 2>/dev/null || echo 0)
+		fi
+	done
+	gib=$((vram / 1073741824))
+	((vram > 0 && vis * 10 >= vram * 9)) && rebar=1
+	if ((gib >= 15 && rebar)); then
+		pick=high
+	elif ((gib >= 10)) || ((gib >= 7 && rebar)); then
+		pick=medium
+	else
+		pick=low
+	fi
+	XMEM_AUTO_WHY="card $((vram / 1048576)) MB, Resizable BAR $( ((rebar)) && echo on || echo off)"
+	XMEM_AUTO_PICK="$pick"
+}
+
 dark_profile() {
 	# xmem: VIctory-xmem's own settings (run.sh), not the Dark line's (most
 	# of whose switches this layer does not have). Ray tracing off on this
@@ -1118,9 +1148,19 @@ dark_profile() {
 	fi
 	# A preset (potato, low, medium, high, ultra; F1 or VICTORY_PRESET) is a
 	# base: the menu's own lines and the environment go over it.
-	local preset="${VICTORY_PRESET:-}"
+	# Without one, the start window's quality (LEONUESEN_QUALITY: auto, the
+	# default; high, medium, low; own = none) picks it: auto by the card.
+	local preset="${VICTORY_PRESET:-}" from="VICTORY_PRESET"
 	if [[ -z "$preset" && -f "$XMEM_MENU_DIR/menu.conf" ]]; then
 		preset="$(sed -n 's/^VICTORY_PRESET=//p' "$XMEM_MENU_DIR/menu.conf" | tail -n 1)"
+		from="F1"
+	fi
+	if [[ -z "$preset" ]]; then
+		case "${LEONUESEN_QUALITY:-auto}" in
+		high | medium | low) preset="$LEONUESEN_QUALITY" from="start window" ;;
+		auto) xmem_auto_quality; preset="$XMEM_AUTO_PICK" from="start window: auto, $XMEM_AUTO_WHY" ;;
+		*) from="" ;;
+		esac
 	fi
 	if [[ -n "$preset" ]]; then
 		if [[ "$preset" =~ ^(potato|low|medium|high|ultra)$ && -f "$HERE/share/xmem/presets/$preset.conf" ]]; then
@@ -1128,7 +1168,7 @@ dark_profile() {
 				[[ $line =~ ^([A-Za-z0-9_]+)=([A-Za-z0-9._x-]*)$ ]] || continue
 				[[ -z "$(printenv "${BASH_REMATCH[1]}")" ]] && export "$line"
 			done <"$HERE/share/xmem/presets/$preset.conf"
-			log "preset: $preset (F1, or VICTORY_PRESET; the menu's own settings go over it)"
+			log "preset: $preset ($from; the F1 menu's own settings go over it)"
 		else
 			log "warning: unknown preset '$preset' (potato, low, medium, high, ultra)"
 		fi
