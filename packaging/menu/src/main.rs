@@ -163,13 +163,8 @@ impl Values {
             },
             fsr: get("LEONUESEN_UPSCALER") == "fsr",
             whole_uploads: get("LEONUESEN_UPLOAD") == "whole",
-            framegen: match get("LEONUESEN_FRAMEGEN") {
-                "0" => 0,
-                "2" => 2,
-                "3" => 3,
-                "4" => 4,
-                _ => 1,
-            },
+            // The xmem line has AMD's 2x only: every other value is on.
+            framegen: usize::from(get("LEONUESEN_FRAMEGEN") != "0"),
             graphics: match get("LEONUESEN_GRAPHICS") {
                 "game" => 0,
                 "performance" => 1,
@@ -476,7 +471,7 @@ fn tabs(ui: &mut egui::Ui, tab: &mut usize, labels: &[&str]) {
 /// The settings of speed, in the F1 menu and in the launcher.
 fn performance_rows(ui: &mut egui::Ui, now: &mut Values) {
     ui.label(RichText::new("LEISTUNG").size(11.5).strong().color(INK_FAINT));
-    row(ui, "Konsolenprofil", "Series S ist das für 8-GB-Karten abgestimmte", |ui| {
+    row(ui, "Konsolenprofil", "Series S = mehr fps auf 8-GB-Karten · Series X = schärfer, nötig für Frame-Gen · nach Neustart", |ui| {
         choice(ui, &mut now.series_x, ["Series S", "Series X"]);
     });
     ui.separator();
@@ -492,8 +487,8 @@ fn performance_rows(ui: &mut egui::Ui, now: &mut Values) {
         choice(ui, &mut now.whole_uploads, ["Änderungen", "Ganze Blöcke"]);
     });
     ui.separator();
-    row(ui, "Frame-Generierung", "2x–4x eigene, mit Hochskalierung Spiel am schnellsten · zwischen FSR und eigenen nach Neustart", |ui| {
-        choices(ui, &mut now.framegen, &["Aus", "FSR", "2x", "3x", "4x"]);
+    row(ui, "Frame-Generierung", "AMD FSR 2x · nur mit Konsolenprofil Series X (FSR 4 bis zur Ausgabe) · nach Neustart", |ui| {
+        choices(ui, &mut now.framegen, &["Aus", "2x"]);
     });
     ui.separator();
     row(ui, "Bildratenbegrenzung", "Gleichmäßigere Bilder (Frame-Gen mitgezählt) · Aus = so schnell es geht · nach Neustart", |ui| {

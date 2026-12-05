@@ -1222,12 +1222,22 @@ dark_profile() {
 	if [[ -f "$HERE/bin/fidelityfx/amd_fidelityfx_upscaler_dx12.dll" ]]; then
 		export VICTORY_FIDELITYFX_DIR
 		VICTORY_FIDELITYFX_DIR="$(winpath "$HERE/bin/fidelityfx")"
-		# Frame generation rides on the layer's own FSR (FSR_4K or FSR_HOST),
-		# not on the title's built-in upscaler: on from the launcher menu, it
-		# takes the host FSR at the title's own sizes when neither is set.
+		# Frame generation comes only with FSR 4 to the output
+		# (VICTORY_FSR_4K, which needs the Series X profile): FSR_HOST serves
+		# the title's own upscaler without it (test.8: no frame generation on
+		# Series S, none with FSR_HOST on Series X). On from the start window,
+		# it takes FSR 4 balanced when no preset or setting chose a mode.
 		if [[ "${LEONUESEN_FRAMEGEN:-0}" =~ ^[1-9] ]]; then
-			all+=(VICTORY_FIDELITYFX_FRAMEGEN=1)
-			if [[ -z "${VICTORY_FSR_4K:-}${VICTORY_FSR_HOST:-}" ]]; then all+=(VICTORY_FSR_HOST=1); fi
+			if [[ "$console" == series-x ]]; then
+				all+=(VICTORY_FIDELITYFX_FRAMEGEN=1)
+				if [[ ! "${VICTORY_FSR_4K:-}" =~ ^(quality|balanced|performance)$ ]]; then
+					export VICTORY_FSR_4K=balanced
+					set+=(VICTORY_FSR_4K=balanced)
+				fi
+				log "frame generation: on, with FSR 4 $VICTORY_FSR_4K to the output"
+			else
+				log "frame generation: off for this run: it needs the Series X profile (FSR 4 to the output); start window: Konsolenprofil Series X"
+			fi
 		fi
 	fi
 	if [[ "${VICTORY_BVH_BUILDER:-0}" == 1 ]]; then all+=(VICTORY_BVH_IN_PLACE=1); fi

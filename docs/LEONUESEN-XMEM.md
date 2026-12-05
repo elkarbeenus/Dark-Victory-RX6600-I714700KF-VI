@@ -27,6 +27,11 @@ in RAM and the card reads it over the bus.
 
 ## Versions
 
+- `xmem-v0.1.0-test.9` (05.12.2026): frame generation from the start window comes with FSR 4 to the output
+  (`VICTORY_FSR_4K`, the preset's mode or balanced), which needs the Series X profile; on Series S the log says it
+  is off for the run (test.8 measured on Series S: 18-25 fps, VRAM 5.4-6.2 GB and 9 GB in RAM, against 14-20 fps
+  on Series X; frame generation never started there, and FSR_HOST does not carry it). The start window's frame
+  generation is Aus/2x, and its console hint says what each profile is for.
 - `xmem-v0.1.0-test.8` (05.12.2026): VIctory-xmem `8bf4878` (ML frame generation from the driver for RDNA4,
   `VICTORY_FIDELITYFX_FRAMEGEN=4`; the upscaler's exposure switches; a waiting descriptor slot keeps its texture).
   One choice for the picture, "Qualität" at the top of the start window's Grafik tab (`LEONUESEN_QUALITY`): Auto
