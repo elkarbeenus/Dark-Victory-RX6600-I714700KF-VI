@@ -1352,6 +1352,11 @@ dark_profile() {
 				# RDNA4 (RX 9000): the driver's ML frame generation, which falls
 				# back to FSR 3.1's on its own when Proton does not offer it.
 				if [[ "$CARD_GEN" == rdna4 ]]; then all+=(VICTORY_FIDELITYFX_FRAMEGEN=4); else all+=(VICTORY_FIDELITYFX_FRAMEGEN=1); fi
+				# Present the generated frames on our own queue: the proxy swap
+				# chain's queue left the card idle about 6 ms a real frame on
+				# RADV (coil111's f35459c; SlaktarnVI measured 4-5 % of the real
+				# rate for frame generation instead of 10-15 %). F1 can turn it off.
+				all+=(VICTORY_FIDELITYFX_FRAMEGEN_DIRECT=1)
 				if [[ ! "${VICTORY_FSR_4K:-}" =~ ^(quality|balanced|performance)$ ]]; then
 					export VICTORY_FSR_4K=balanced
 					set+=(VICTORY_FSR_4K=balanced)
