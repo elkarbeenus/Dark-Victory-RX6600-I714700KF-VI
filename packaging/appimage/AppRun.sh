@@ -974,6 +974,45 @@ report() {
 # and HUD), and with the PC FidelityFX upscaler it is its recommended mode
 # (720p upscaled): less memory and less work for the card.
 # LEONUESEN_CONSOLE=series-x asks for Series X.
+# The card (test.12): its name, memory, Resizable BAR and generation, for
+# the start window's line and the profile. CARD_GEN: rdna4 (RX 9000: FSR 4
+# and ML frame generation on the card), rdna3, rdna2, other.
+CARD_NAME="" CARD_MB=0 CARD_REBAR=0 CARD_GEN=other
+card_info() {
+	local card v vis=0 raw
+	for card in /sys/class/drm/card[0-9]; do
+		v=$(cat "$card/device/mem_info_vram_total" 2>/dev/null || echo 0)
+		if ((v / 1048576 > CARD_MB)); then
+			CARD_MB=$((v / 1048576))
+			vis=$(cat "$card/device/mem_info_vis_vram_total" 2>/dev/null || echo 0)
+			((v > 0 && vis * 10 >= v * 9)) && CARD_REBAR=1 || CARD_REBAR=0
+		fi
+	done
+	if have vulkaninfo; then
+		raw="$(VK_DRIVER_FILES="$HERE/lib/mesa/share/vulkan/icd.d/radeon_icd.x86_64.json" vulkaninfo --summary 2>/dev/null | sed -n 's/^[[:space:]]*deviceName[[:space:]]*=[[:space:]]*//p' | grep -iv llvmpipe | head -n 1)"
+	fi
+	[[ -n "$raw" ]] || raw="$(lspci 2>/dev/null | grep -iE 'vga|display' | grep -i amd | head -n 1 | sed 's/.*: //')"
+	CARD_NAME="$(echo "$raw" | sed -E 's/ *\(RADV [^)]*\)//; s/^AMD //')"
+	case "$raw" in
+	*NAVI4* | *GFX12* | *"RX 90"*) CARD_GEN=rdna4 ;;
+	*NAVI3* | *GFX11* | *"RX 7"[0-9][0-9][0-9]*) CARD_GEN=rdna3 ;;
+	*NAVI2* | *"RX 6"[0-9][0-9][0-9]* | *VANGOGH* | *REMBRANDT*) CARD_GEN=rdna2 ;;
+	esac
+	log "card: ${CARD_NAME:-unknown}, ${CARD_MB} MB, Resizable BAR $( ((CARD_REBAR)) && echo on || echo off), ${CARD_GEN}"
+}
+
+# The start window's line: what was found and what Auto makes of it.
+card_profile_line() {
+	local console q fg="Frame-Gen: FSR 3.1" label
+	console="$(console_choice)"
+	q="${LEONUESEN_QUALITY:-auto}"
+	if [[ "$q" == auto ]]; then xmem_auto_quality; q="$XMEM_AUTO_PICK"; fi
+	case "$q" in high) label="Schön" ;; medium) label="Ausgewogen" ;; low) label="Schnell" ;; *) label="Eigene" ;; esac
+	[[ "$CARD_GEN" == rdna4 ]] && fg="FSR 4 und ML-Frame-Gen auf der Karte"
+	case "$console" in series-x) console="Series X" ;; *) console="Series S" ;; esac
+	echo "$console, $label · $fg"
+}
+
 console_choice() {
 	case "${LEONUESEN_CONSOLE:-}" in
 	series-x | series-s) echo "$LEONUESEN_CONSOLE"; return ;;
@@ -1301,7 +1340,9 @@ dark_profile() {
 		# xmem starts it on the FSR_4K path only, our run.rs on FSR_HOST too).
 		if [[ "${LEONUESEN_FRAMEGEN:-0}" =~ ^[1-9] && -z "${LSFGVK_ENV:-}" ]]; then
 			if [[ "$console" == series-x ]]; then
-				all+=(VICTORY_FIDELITYFX_FRAMEGEN=1)
+				# RDNA4 (RX 9000): the driver's ML frame generation, which falls
+				# back to FSR 3.1's on its own when Proton does not offer it.
+				if [[ "$CARD_GEN" == rdna4 ]]; then all+=(VICTORY_FIDELITYFX_FRAMEGEN=4); else all+=(VICTORY_FIDELITYFX_FRAMEGEN=1); fi
 				if [[ ! "${VICTORY_FSR_4K:-}" =~ ^(quality|balanced|performance)$ ]]; then
 					export VICTORY_FSR_4K=balanced
 					set+=(VICTORY_FSR_4K=balanced)
@@ -1795,7 +1836,8 @@ launcher() {
 		shaders=stale
 		[[ -n "$GAME_DIR" && -f "$TITLE_EXE" ]] && shaders_current && shaders=current
 		local -a args=(--launcher --version "$APP $(version_label "$VERSION")" "GAME_DIR=$GAME_DIR" "TITLE_EXE=$TITLE_EXE"
-			"SHADERS=$shaders" "DIAG=$diag" "UPDATE=${UPDATE_TAG:+$(version_label "$UPDATE_TAG")${UPDATE_NOTE:+ ($UPDATE_NOTE)}}")
+			"SHADERS=$shaders" "DIAG=$diag" "UPDATE=${UPDATE_TAG:+$(version_label "$UPDATE_TAG")${UPDATE_NOTE:+ ($UPDATE_NOTE)}}"
+			"CARD=${CARD_NAME:-unbekannt} · $((CARD_MB / 1024)) GB · ReBAR $( ((CARD_REBAR)) && echo an || echo aus)" "PROFILE=$(card_profile_line)")
 		for k in "${MENU_KEYS[@]}"; do args+=("$k=$(menu_value "$k")"); done
 		section "Start window"
 		out="$(env -u WAYLAND_DISPLAY "$bin" "${args[@]}" 2>>"$LOG_DIR/menu.log")" || {
@@ -2027,6 +2069,7 @@ main() {
 	--log) ${PAGER:-less} "$LOG_DIR/master-latest.log"; exit 0 ;;
 	esac
 	system_report
+	card_info
 	case "${1:-}" in
 	--update) check_update ;;
 	--report) report ;;

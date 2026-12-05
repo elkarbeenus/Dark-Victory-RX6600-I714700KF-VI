@@ -648,6 +648,9 @@ struct Launcher {
     title_exe: String,
     shaders_current: bool,
     update: String,
+    /// The card the launcher found, and what Auto makes of it (test.12).
+    card: String,
+    profile: String,
     diag: bool,
     outcome: Rc<RefCell<Outcome>>,
     closing: bool,
@@ -756,6 +759,15 @@ impl eframe::App for Launcher {
                 tabs(ui, &mut self.tab, &["Start", "Grafik", "Leistung"]);
                 egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| match self.tab {
                     0 => {
+                        if !self.card.is_empty() {
+                            card(ui, |ui| {
+                                ui.label(RichText::new("DEIN SYSTEM").size(11.5).strong().color(INK_FAINT));
+                                row(ui, "Grafikkarte erkannt", &self.card, |_| {});
+                                ui.separator();
+                                row(ui, "Profil", &self.profile, |_| {});
+                            });
+                            ui.add_space(6.0);
+                        }
                         card(ui, |ui| {
                             ui.label(RichText::new("SPIEL").size(11.5).strong().color(INK_FAINT));
                             let folder = if ready { self.game_dir.as_str() } else { "noch nicht gewählt" };
@@ -981,6 +993,7 @@ fn main() -> eframe::Result<()> {
             ..Default::default()
         };
         let (game_dir, title_exe, update) = (get("GAME_DIR"), get("TITLE_EXE"), get("UPDATE"));
+        let (card, profile) = (get("CARD"), get("PROFILE"));
         let (shaders_current, diag) = (get("SHADERS") == "current", get("DIAG") != "0");
         eframe::run_native(
             "leonuesen-launcher",
@@ -995,6 +1008,8 @@ fn main() -> eframe::Result<()> {
                     title_exe,
                     shaders_current,
                     update,
+                    card,
+                    profile,
                     diag,
                     outcome: shared,
                     closing: false,

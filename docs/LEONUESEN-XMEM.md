@@ -27,6 +27,10 @@ in RAM and the card reads it over the bus.
 
 ## Versions
 
+- Next, also prepared: the card is recognised (name, memory, Resizable BAR, generation) and shown in the start
+  window with the profile Auto makes of it (console, quality, frame generation). RDNA4 (RX 9000, e.g. RX 9070
+  16 GB): Series X and Schön by Auto, and frame generation from the start window is the driver's ML generator
+  (`VICTORY_FIDELITYFX_FRAMEGEN=4`, which falls back to FSR 3.1's when Proton does not offer it).
 - Next, also prepared: VIctory-xmem pull requests #563 (the render-target reserve settles at Series S's 720p: about
   1.8 GB of VRAM were held back for nothing), #596 (`VICTORY_RESIDENCY_STICKY`, `VICTORY_KICK_SPLIT`), #562
   (streamed pages and the seen moves), #588 (frame generation keeps the player's vehicle steady). The start window
