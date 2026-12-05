@@ -27,34 +27,17 @@ in RAM and the card reads it over the bus.
 
 ## Versions
 
-- Next (prepared, not released): the light estimate's cells smoothed over time (`VICTORY_AMBIENT_CELL_FOLLOW`,
-  0.15 unset, 1 as before; from SandBar-developer f1e2d77): the stand-in for the indirect light pulsed dark and
-  light about once a second with the eye still. The start window's Dunkle Bereiche goes to 2.0 (was 1.4). Seen in
-  test: with xmem's preset low (or potato) the minimap was missing; not with none or medium (VICTORY_SMALL_CULL
-  12 or the world distance scale, to be found).
-- Next, also prepared: the card is recognised (name, memory, Resizable BAR, generation) and shown in the start
-  window with the profile Auto makes of it (console, quality, frame generation). RDNA4 (RX 9000, e.g. RX 9070
-  16 GB): Series X and Schön by Auto, and frame generation from the start window is the driver's ML generator
-  (`VICTORY_FIDELITYFX_FRAMEGEN=4`, which falls back to FSR 3.1's when Proton does not offer it).
-- Next, also prepared: VIctory-xmem pull requests #563 (the render-target reserve settles at Series S's 720p: about
-  1.8 GB of VRAM were held back for nothing), #596 (`VICTORY_RESIDENCY_STICKY`, `VICTORY_KICK_SPLIT`), #562
-  (streamed pages and the seen moves), #588 (frame generation keeps the player's vehicle steady). The start window
-  tidied for the xmem line: Grafik has Qualität (which now sets the title's own settings too: Schön as the title
-  has them, Ausgewogen fewer objects, Schnell fewest; Eigene shows the single rows), Anzeige, Dunkle Bereiche,
-  Spiegelungen, FPS-Anzeige; Leistung has the console profile, frame generation, Lossless Scaling, the frame limit
-  and three experiments: Speicher-Tuning (#596's switches), VRS and Async Compute (the title's own switches in
-  settings.xml). The old line's rows that do nothing here (sharpening, the layer's figures, where the card reads
-  the title's memory, the upscaler, uploads) are gone.
-- Next (bundled, prepared on the `xmem` branch, not released yet): the RADV and vkd3d-proton builds cached in CI by
-  their inputs (version, patches, build script), so a release whose drivers did not change ships the same binaries
-  (test.6/7/8/11 each had new build IDs); a pipelines key in each AppImage and in the release notes (the
-  translator's source, the layer's pipeline and shader cache code, the RADV and vkd3d-proton binaries), and the
-  updater says whether an update remakes the pipelines; Lossless Scaling FG through xmem's own lsfg-vk support
-  (`LSFGVK_PROFILE`, so victory.exe sets `VICTORY_LSFG=1`, keeps the layer out of its pipeline workers and the
-  prepared pipelines keep their key; test.11's `LSFGVK_ENV` alone remade every pipeline). VIctory-xmem updates
-  gathered, about one a day. The updater takes the newest xmem release by its version, not the first in GitHub's
-  list (which orders one day's releases by tag name: test.9 before test.11, so test.10 and test.11 were not
-  offered); the next release is xmem-v0.1.1-test.1, which test.10 and test.11's updaters also find first.
+- `xmem-v0.1.1-test.2` (05.12.2026): VIctory-xmem `a5c6484` (a batch of merged pull requests, many on the CPU
+  side; neutral grey stand-ins for textures not there yet; the structure builder reworked: the pipelines are
+  made again once). The light estimate's cells smoothed over time (`VICTORY_AMBIENT_CELL_FOLLOW`, 0.15; from
+  SandBar-developer f1e2d77): its light pulsed dark and light about once a second. Dunkle Bereiche up to 2.0.
+  Under xmem's presets low and potato the small-object cull stays at 5.0 (`LEONUESEN_MINIMAP_CULL=0`: the
+  preset's own): at 12 and 16 the minimap went missing. The title's own frame rate up to 60 (`LEONUESEN_TITLE_FPS`,
+  60 by default, 30 as the console, game untouched; c0e66b4 from another session).
+- `xmem-v0.1.1-test.1` (05.12.2026): the card recognised and shown with its profile (RDNA4: Series X, Schön, ML
+  frame generation); VIctory-xmem pull requests #563, #596, #562, #588; the start window tidied, quality sets the
+  title's settings; experiments Speicher-Tuning, VRS, Async Compute; driver builds cached in CI; pipelines key and
+  the updater's rebuild notice; the updater takes the highest version; Lossless Scaling the xmem way.
 - `xmem-v0.1.0-test.11` (05.12.2026): console profile Auto in the start window (`LEONUESEN_CONSOLE=auto`, the
   default when none is saved): Series X from 12 GB of card memory, Series S below. Lossless Scaling's frame
   generation (`LEONUESEN_LSFG=2|3|4`, start window): lsfg-vk's Vulkan layer on for the run with the user's own

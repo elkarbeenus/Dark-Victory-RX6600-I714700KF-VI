@@ -1267,6 +1267,15 @@ dark_profile() {
 		*) from="" ;;
 		esac
 	fi
+	# The minimap went missing under low and potato (test, 05.12.2026: back
+	# with medium or none). Their small-object cull (VICTORY_SMALL_CULL 12
+	# and more; medium 5) culls what the minimap draws from far above, so
+	# under those two the cull stays at medium's 5 unless set
+	# (LEONUESEN_MINIMAP_CULL=0: the preset's own).
+	if [[ "$preset" =~ ^(potato|low)$ && -z "${VICTORY_SMALL_CULL:-}" && "${LEONUESEN_MINIMAP_CULL:-1}" != 0 ]]; then
+		export VICTORY_SMALL_CULL=5.0
+		log "preset $preset: small-object cull kept at 5.0 for the minimap (LEONUESEN_MINIMAP_CULL=0: the preset's own)"
+	fi
 	if [[ -n "$preset" ]]; then
 		if [[ "$preset" =~ ^(potato|low|medium|high|ultra)$ && -f "$HERE/share/xmem/presets/$preset.conf" ]]; then
 			while IFS= read -r line; do
