@@ -345,7 +345,7 @@ RUN_PROTON=""
 # The settings the F1 menu changes (menu.conf). One the environment set at
 # the start wins until the menu restarts the game.
 MENU_CONF="$CONFIG_DIR/menu.conf"
-MENU_KEYS=(LEONUESEN_QUALITY LEONUESEN_LSFG LEONUESEN_PAGING LEONUESEN_VRS LEONUESEN_ASYNC_COMPUTE LEONUESEN_FULLSCREEN LEONUESEN_CONSOLE LEONUESEN_FRAMEGEN VICTORY_AMBIENT LEONUESEN_BUFFERS LEONUESEN_UPSCALER LEONUESEN_UPLOAD VICTORY_SHARPEN VICTORY_AMBIENT_REFLECT VICTORY_FPS LEONUESEN_GRAPHICS LEONUESEN_HUD LEONUESEN_CUSTOM LEONUESEN_LOD LEONUESEN_GRASS LEONUESEN_CULL LEONUESEN_TEXSPEED LEONUESEN_SSRO LEONUESEN_WATER LEONUESEN_ANISO LEONUESEN_FPS_LIMIT)
+MENU_KEYS=(LEONUESEN_QUALITY LEONUESEN_LSFG LEONUESEN_PAGING LEONUESEN_VRS LEONUESEN_ASYNC_COMPUTE LEONUESEN_FULLSCREEN LEONUESEN_CONSOLE LEONUESEN_FRAMEGEN VICTORY_AMBIENT LEONUESEN_BUFFERS LEONUESEN_UPSCALER LEONUESEN_UPLOAD VICTORY_SHARPEN VICTORY_AMBIENT_REFLECT VICTORY_FPS LEONUESEN_GRAPHICS LEONUESEN_HUD LEONUESEN_CUSTOM LEONUESEN_LOD LEONUESEN_GRASS LEONUESEN_CULL LEONUESEN_TEXSPEED LEONUESEN_SSRO LEONUESEN_WATER LEONUESEN_ANISO LEONUESEN_FPS_LIMIT LEONUESEN_TITLE_FPS)
 # Of those, the ones the running game takes from live.conf (the layer looks
 # at VICTORY_LIVE_FILE twice a second): no restart for them.
 LIVE_KEYS=(VICTORY_AMBIENT VICTORY_SHARPEN VICTORY_AMBIENT_REFLECT VICTORY_FPS VICTORY_INTERP)
@@ -2020,6 +2020,18 @@ elif kept:
             put(key, v)
             changed.append("%s %s->%s" % (key, now, v))
     os.remove(side)
+# The title's own frame rate (LEONUESEN_TITLE_FPS, from xmem v0.1.2): it
+# held itself to 30 (desiredFPS, frameRateLimit), so no profile or setting
+# ever went past 30. Default 60: the title then sets the frame interval
+# itself, and its own game timing goes with it. =30 as the console has it;
+# =game leaves both keys as they are. Independent of the preset above.
+fps = os.environ.get("LEONUESEN_TITLE_FPS", "60")
+if fps in ("30", "60"):
+    for key in ("desiredFPS", "frameRateLimit"):
+        now = value(key)
+        if now is not None and now != fps:
+            put(key, fps)
+            changed.append("%s %s->%s (LEONUESEN_TITLE_FPS)" % (key, now, fps))
 if changed:
     tmp = path + ".part"
     open(tmp, "w", encoding="utf-8", errors="surrogateescape").write(text)
