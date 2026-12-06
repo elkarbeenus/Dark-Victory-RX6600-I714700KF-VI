@@ -413,6 +413,24 @@ pub(crate) fn proxy_failed() -> bool {
     PROXY_FAILED.load(Ordering::Acquire)
 }
 
+/// Lossless Scaling's frame generation (lsfg-vk) on this run, and its
+/// multiplier: `run` sets `VICTORY_LSFG=1` when the launcher turned the
+/// layer on, which reads `LSFGVK_MULTIPLIER`. The layer makes its frames
+/// after the title's present: the title's own frame rate times this is what
+/// reaches the screen (none of our counters sees the layer's frames).
+pub(crate) fn lsfg_multiplier() -> Option<u32> {
+    static ON: OnceLock<Option<u32>> = OnceLock::new();
+    *ON.get_or_init(|| {
+        if std::env::var_os("VICTORY_LSFG").is_none_or(|v| v != "1") {
+            return None;
+        }
+        std::env::var("LSFGVK_MULTIPLIER")
+            .ok()
+            .and_then(|v| v.trim().parse::<u32>().ok())
+            .filter(|m| (2..=8).contains(m))
+    })
+}
+
 pub(crate) fn hud_tag() -> &'static str {
     match (enabled(), ARMED.load(Ordering::Relaxed)) {
         (false, _) => "FG:OFF",

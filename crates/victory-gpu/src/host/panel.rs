@@ -1150,7 +1150,10 @@ impl GdiSurface {
         );
 
         if mode == MODE_FPS {
-            let head = format!("{:5.1} FPS", s.fps);
+            let head = match crate::framegen::lsfg_multiplier() {
+                Some(m) => format!("{:5.1} FPS ({:.0} out)", s.fps, s.fps * f64::from(m)),
+                None => format!("{:5.1} FPS", s.fps),
+            };
             self.text(self.font_head, 9, 6, self.wide - 18, &head, fps_col(s.fps));
             return;
         }
@@ -1167,19 +1170,20 @@ impl GdiSurface {
                 format!("{rw}x{rh} -> {ow}x{oh} [{upscaler}]")
             }
         };
+        // With Lossless Scaling's layer the screen gets its frames too.
+        let fg = match crate::framegen::lsfg_multiplier() {
+            Some(m) => format!("LSFG x{m}: {:.0} FPS out", s.fps * f64::from(m)),
+            None => crate::framegen::hud_tag().to_owned(),
+        };
         let badge = if compact {
-            format!(
-                "{} | {}",
-                sizes(s.upscaler.short),
-                crate::framegen::hud_tag()
-            )
+            format!("{} | {}", sizes(s.upscaler.short), fg)
         } else {
             format!(
                 "VIctory {} | {} | {} | {}",
                 env!("VICTORY_BUILD"),
                 s.mode_tag,
                 sizes(s.upscaler.name),
-                crate::framegen::hud_tag()
+                fg
             )
         };
         self.text(

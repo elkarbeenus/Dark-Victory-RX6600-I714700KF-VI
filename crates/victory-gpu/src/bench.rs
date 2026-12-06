@@ -384,6 +384,18 @@ pub(crate) fn finish(shots: Vec<Option<ReadBack>>) -> ! {
                 "seconds={:.0}\nframes={}\naverage={:.1}\nlow_1pct={:.1}\nlowest={:.1}\nhighest={:.1}\n",
                 s.seconds, s.frames, s.average, s.low_1pct, s.lowest, s.highest
             ));
+            // Lossless Scaling's frames, made after the title's present: the
+            // screen's rate is the title's times the multiplier.
+            if let Some(m) = crate::framegen::lsfg_multiplier() {
+                text.push_str(&format!(
+                    "lsfg={m}
+output_average={:.1}
+output_low_1pct={:.1}
+",
+                    s.average * f64::from(m),
+                    s.low_1pct * f64::from(m)
+                ));
+            }
         }
         let gb = |b: u64| b as f64 / f64::from(1u32 << 30);
         text.push_str(&format!(
