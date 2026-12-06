@@ -45,9 +45,16 @@ const BAD: Color32 = Color32::from_rgb(0xE2, 0x77, 0x6B);
 #[derive(Clone, PartialEq)]
 struct Values {
     /// The start window's quality (`LEONUESEN_QUALITY`, the xmem line): 0 auto
-    /// (by the card), 1 high, 2 medium, 3 low, 4 own (no preset).
+    /// (by the card), 1 original (nothing cut, ray tracing on), 2 high,
+    /// 3 medium, 4 low, 5 own (no preset).
     quality: usize,
     fullscreen: bool,
+    /// The screen the game takes in full screen (`LEONUESEN_SCREEN`, an
+    /// output's name): 0 auto (the primary), else 1 + its place in `screens`.
+    screen: usize,
+    /// The screens the launcher found (`SCREENS`), left to right: the
+    /// output's name and its label.
+    screens: Vec<(String, String)>,
     hud: bool,
     ambient: f32,
     /// How much the scene is sharpened on the way to the screen (0 to 1).
@@ -62,6 +69,9 @@ struct Values {
     lsfg: usize,
     /// `LEONUESEN_PAGING`: VICTORY_RESIDENCY_STICKY and VICTORY_KICK_SPLIT.
     paging: bool,
+    /// `LEONUESEN_RT`: ray tracing (the title's traced indirect light in
+    /// place of the layer's estimate), off by default under every quality.
+    rt: bool,
     /// `LEONUESEN_VRS`: the title's variable rate shading.
     vrs: bool,
     /// `LEONUESEN_ASYNC_COMPUTE`: the title's compute on a queue of its own.
@@ -150,18 +160,40 @@ impl Values {
 
     fn from_args(args: &[(String, String)]) -> Values {
         let get = |key: &str| args.iter().find(|(k, _)| k == key).map(|(_, v)| v.as_str()).unwrap_or("");
+        // SCREENS=name@WxH,name@WxH,... left to right (the launcher's xrandr).
+        let found: Vec<(String, String)> = get("SCREENS")
+            .split(',')
+            .filter_map(|s| s.split_once('@'))
+            .map(|(name, size)| (name.to_owned(), size.replace('x', "×")))
+            .collect();
+        let last = found.len().saturating_sub(1);
+        let screens: Vec<(String, String)> = found
+            .iter()
+            .enumerate()
+            .map(|(i, (name, size))| {
+                let side = match i {
+                    0 => "Links",
+                    i if i == last => "Rechts",
+                    _ => "Mitte",
+                };
+                (name.clone(), format!("{side} · {size}"))
+            })
+            .collect();
         let ambient = get("VICTORY_AMBIENT").parse::<f32>().ok().filter(|a| a.is_finite()).unwrap_or(0.8);
         let sharpen = get("VICTORY_SHARPEN").parse::<f32>().ok().filter(|a| a.is_finite()).unwrap_or(0.5);
         let reflect = get("VICTORY_AMBIENT_REFLECT").parse::<f32>().ok().filter(|a| a.is_finite()).unwrap_or(0.5);
         Values {
             quality: match get("LEONUESEN_QUALITY") {
-                "high" => 1,
-                "medium" => 2,
-                "low" => 3,
-                "own" => 4,
+                "original" => 1,
+                "high" => 2,
+                "medium" => 3,
+                "low" => 4,
+                "own" => 5,
                 _ => 0,
             },
             fullscreen: on(get("LEONUESEN_FULLSCREEN")),
+            screen: screens.iter().position(|(name, _)| name == get("LEONUESEN_SCREEN")).map_or(0, |i| i + 1),
+            screens: screens.clone(),
             hud: on(get("VICTORY_FPS")),
             ambient: (ambient.clamp(0.0, 2.0) * 10.0).round() / 10.0,
             sharpen: (sharpen.clamp(0.0, 1.0) * 10.0).round() / 10.0,
@@ -172,6 +204,7 @@ impl Values {
                 _ => 0,
             },
             paging: on(get("LEONUESEN_PAGING")),
+            rt: on(get("LEONUESEN_RT")),
             vrs: on(get("LEONUESEN_VRS")),
             async_compute: on(get("LEONUESEN_ASYNC_COMPUTE")),
             lsfg: match get("LEONUESEN_LSFG") {
@@ -219,8 +252,12 @@ impl Values {
     fn pairs(&self) -> Vec<(&'static str, String)> {
         let flag = |b: bool| if b { "1" } else { "0" }.to_owned();
         vec![
-            ("LEONUESEN_QUALITY", ["auto", "high", "medium", "low", "own"][self.quality.min(4)].to_owned()),
+            ("LEONUESEN_QUALITY", ["auto", "original", "high", "medium", "low", "own"][self.quality.min(5)].to_owned()),
             ("LEONUESEN_FULLSCREEN", flag(self.fullscreen)),
+            (
+                "LEONUESEN_SCREEN",
+                self.screen.checked_sub(1).and_then(|i| self.screens.get(i)).map(|(name, _)| name.clone()).unwrap_or_default(),
+            ),
             ("VICTORY_FPS", flag(self.hud)),
             ("VICTORY_AMBIENT", format!("{:.1}", self.ambient)),
             ("VICTORY_SHARPEN", format!("{:.1}", self.sharpen)),
@@ -228,6 +265,7 @@ impl Values {
             ("LEONUESEN_CONSOLE", ["auto", "series-s", "series-x"][self.console.min(2)].to_owned()),
             ("LEONUESEN_LSFG", ["0", "2", "3", "4"][self.lsfg.min(3)].to_owned()),
             ("LEONUESEN_PAGING", flag(self.paging)),
+            ("LEONUESEN_RT", flag(self.rt)),
             ("LEONUESEN_VRS", flag(self.vrs)),
             ("LEONUESEN_ASYNC_COMPUTE", flag(self.async_compute)),
             ("LEONUESEN_BUFFERS", MEMORY[self.memory.min(2)].to_owned()),
@@ -419,10 +457,10 @@ fn picture_rows(ui: &mut egui::Ui, now: &mut Values) {
     row(
         ui,
         "Qualität",
-        "Auto wählt nach Grafikkarte · Schön = wie das Spiel, FSR Qualität · Ausgewogen = weniger Objekte, FSR Balanced · Schnell = am wenigsten, FSR Leistung · Eigene = deine Regler · nach Neustart",
-        |ui| choices(ui, &mut now.quality, &["Auto", "Schön", "Ausgewogen", "Schnell", "Eigene"]),
+        "Auto wählt nach Grafikkarte · Original = nichts gekürzt, Bildschirmauflösung · Schön = fast wie das Spiel, FSR Qualität · Ausgewogen = weniger Objekte, FSR Balanced · Schnell = am wenigsten, FSR Leistung · Eigene = deine Regler · nach Neustart",
+        |ui| choices(ui, &mut now.quality, &["Auto", "Original", "Schön", "Ausgewogen", "Schnell", "Eigene"]),
     );
-    if now.quality == 4 {
+    if now.quality == 5 {
         // Eigene: the title's own settings, one by one.
         now.custom = true;
         row(ui, "Spielgrafik", "Grundstufe der Objekte und des Grases", |ui| {
@@ -446,9 +484,19 @@ fn picture_rows(ui: &mut egui::Ui, now: &mut Values) {
         row(ui, "Anisotrope Filterung", "Schärfe schräger Flächen", |ui| choices(ui, &mut now.aniso, &["4x", "8x", "16x"]));
     }
     ui.separator();
+    row(ui, "Raytracing", "Das Licht des Spiels statt unserer Schätzung · kostet viel Leistung, eher für RX 9000 · nach Neustart", |ui| {
+        switch(ui, &mut now.rt);
+    });
     row(ui, "Anzeige", "Fenster bis 1600×900 (verkleinert, weicher) · Vollbild = 1:1, am schärfsten", |ui| {
         choice(ui, &mut now.fullscreen, ["Fenster", "Vollbild"]);
     });
+    if now.screens.len() > 1 {
+        let labels: Vec<&str> =
+            std::iter::once("Auto").chain(now.screens.iter().map(|(_, label)| label.as_str())).collect();
+        row(ui, "Monitor", "Auf welchem Bildschirm das Spiel im Vollbild läuft · Auto = Hauptmonitor · nach Neustart", |ui| {
+            choices(ui, &mut now.screen, &labels);
+        });
+    }
     ui.separator();
     row(ui, "Dunkle Bereiche", "Stärke der Lichtschätzung (Raytracing ist aus) · höher = hellere Schatten · nach Neustart", |ui| {
         ui.add(egui::Slider::new(&mut now.ambient, 0.2..=2.0).step_by(0.1).fixed_decimals(1).show_value(true));

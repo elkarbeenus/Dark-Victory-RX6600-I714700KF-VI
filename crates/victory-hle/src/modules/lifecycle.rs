@@ -296,7 +296,9 @@ fn hook(hwnd: HWND) {
 
 /// `VICTORY_FULLSCREEN=1` makes the title's window borderless and the size
 /// of the primary screen (`VICTORY_FULLSCREEN_RES=WIDTHxHEIGHT` for another
-/// size). Wine hands a borderless window that covers the screen to the window
+/// size; `VICTORY_FULLSCREEN_POS=X,Y` its corner on the desktop, from the
+/// primary screen's: another screen of several). Wine hands a borderless
+/// window that covers the screen to the window
 /// manager as full screen. The frame is drawn into it at its own proportions,
 /// with black bars on a screen of another shape if `VICTORY_PILLARBOX=1`
 /// (victory-gpu's `pillarbox`).
@@ -316,6 +318,13 @@ fn fullscreen(hwnd: HWND) {
                     wm::GetSystemMetrics(wm::SM_CYSCREEN),
                 )
             });
+        let (x, y) = std::env::var("VICTORY_FULLSCREEN_POS")
+            .ok()
+            .and_then(|p| {
+                let (x, y) = p.split_once(',')?;
+                Some((x.trim().parse::<i32>().ok()?, y.trim().parse::<i32>().ok()?))
+            })
+            .unwrap_or((0, 0));
         let style = wm::GetWindowLongW(hwnd, wm::GWL_STYLE) as u32;
         let ex = wm::GetWindowLongW(hwnd, wm::GWL_EXSTYLE) as u32;
         let frame = wm::WS_EX_CLIENTEDGE
@@ -331,13 +340,13 @@ fn fullscreen(hwnd: HWND) {
         wm::SetWindowPos(
             hwnd,
             std::ptr::null_mut(),
-            0,
-            0,
+            x,
+            y,
             width,
             height,
             wm::SWP_FRAMECHANGED | wm::SWP_NOZORDER | wm::SWP_NOACTIVATE,
         );
-        tracing::info!(width, height, "title window made borderless full screen");
+        tracing::info!(width, height, x, y, "title window made borderless full screen");
     }
 }
 

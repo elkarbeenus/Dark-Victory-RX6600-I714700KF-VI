@@ -345,7 +345,7 @@ RUN_PROTON=""
 # The settings the F1 menu changes (menu.conf). One the environment set at
 # the start wins until the menu restarts the game.
 MENU_CONF="$CONFIG_DIR/menu.conf"
-MENU_KEYS=(LEONUESEN_QUALITY LEONUESEN_LSFG LEONUESEN_PAGING LEONUESEN_VRS LEONUESEN_ASYNC_COMPUTE LEONUESEN_FULLSCREEN LEONUESEN_CONSOLE LEONUESEN_FRAMEGEN VICTORY_AMBIENT LEONUESEN_BUFFERS LEONUESEN_UPSCALER LEONUESEN_UPLOAD VICTORY_SHARPEN VICTORY_AMBIENT_REFLECT VICTORY_FPS LEONUESEN_GRAPHICS LEONUESEN_HUD LEONUESEN_CUSTOM LEONUESEN_LOD LEONUESEN_GRASS LEONUESEN_CULL LEONUESEN_TEXSPEED LEONUESEN_SSRO LEONUESEN_WATER LEONUESEN_ANISO LEONUESEN_FPS_LIMIT LEONUESEN_TITLE_FPS)
+MENU_KEYS=(LEONUESEN_QUALITY LEONUESEN_LSFG LEONUESEN_PAGING LEONUESEN_RT LEONUESEN_SCREEN LEONUESEN_VRS LEONUESEN_ASYNC_COMPUTE LEONUESEN_FULLSCREEN LEONUESEN_CONSOLE LEONUESEN_FRAMEGEN VICTORY_AMBIENT LEONUESEN_BUFFERS LEONUESEN_UPSCALER LEONUESEN_UPLOAD VICTORY_SHARPEN VICTORY_AMBIENT_REFLECT VICTORY_FPS LEONUESEN_GRAPHICS LEONUESEN_HUD LEONUESEN_CUSTOM LEONUESEN_LOD LEONUESEN_GRASS LEONUESEN_CULL LEONUESEN_TEXSPEED LEONUESEN_SSRO LEONUESEN_WATER LEONUESEN_ANISO LEONUESEN_FPS_LIMIT LEONUESEN_TITLE_FPS)
 # Of those, the ones the running game takes from live.conf (the layer looks
 # at VICTORY_LIVE_FILE twice a second): no restart for them.
 LIVE_KEYS=(VICTORY_AMBIENT VICTORY_SHARPEN VICTORY_AMBIENT_REFLECT VICTORY_FPS VICTORY_INTERP)
@@ -1007,7 +1007,7 @@ card_profile_line() {
 	console="$(console_choice)"
 	q="${LEONUESEN_QUALITY:-auto}"
 	if [[ "$q" == auto ]]; then xmem_auto_quality; q="$XMEM_AUTO_PICK"; fi
-	case "$q" in high) label="Schön" ;; medium) label="Ausgewogen" ;; low) label="Schnell" ;; *) label="Eigene" ;; esac
+	case "$q" in original) label="Original" ;; high) label="Schön" ;; medium) label="Ausgewogen" ;; low) label="Schnell" ;; *) label="Eigene" ;; esac
 	[[ "$CARD_GEN" == rdna4 ]] && fg="FSR 4 und ML-Frame-Gen auf der Karte"
 	case "$console" in series-x) console="Series X" ;; *) console="Series S" ;; esac
 	echo "$console, $label · $fg"
@@ -1181,7 +1181,11 @@ xmem_auto_quality() {
 	done
 	gib=$((vram / 1073741824))
 	((vram > 0 && vis * 10 >= vram * 9)) && rebar=1
-	if ((gib >= 15 && rebar)); then
+	if ((gib >= 15 && rebar)) && [[ "${CARD_GEN:-}" == rdna4 ]]; then
+		# RX 9000 with 16 GB (06.12.2026): the picture as the title makes
+		# it (Original).
+		pick=original
+	elif ((gib >= 15 && rebar)); then
 		pick=high
 	elif ((gib >= 10)) || ((gib >= 7 && rebar)); then
 		pick=medium
@@ -1231,6 +1235,19 @@ xmem_lsfg() {
 	log "Lossless Scaling FG: on, ${n}x (lsfg-vk layer $layer, $(grep -o '"implementation_version"[^,]*' "$layer" | head -n 1 | tr -d '" '); DLL ${dll:-its own search}; lsfg-vk 2.x: LSFGVK_PROFILE=$LSFGVK_PROFILE)"
 }
 
+# The connected screens as X gives them, one a line: name, width, height, x,
+# y and 1 for the primary (06.12.2026: the start window's monitor choice).
+xrandr_screens() {
+	have xrandr || return 0
+	xrandr --current 2>/dev/null | awk '/ connected/ { for (i = 3; i <= NF; i++) if ($i ~ /^[0-9]+x[0-9]+\+[0-9]+\+[0-9]+$/) {
+		split($i, g, /[x+]/); print $1, g[1], g[2], g[3], g[4], ($3 == "primary" ? 1 : 0); break } }'
+}
+
+# For the start window: SCREENS=name@WxH,... left to right.
+screens_arg() {
+	xrandr_screens | sort -k4,4n | awk '{printf "%s%s@%sx%s", (NR > 1 ? "," : ""), $1, $2, $3}'
+}
+
 dark_profile() {
 	# xmem: VIctory-xmem's own settings (run.sh), not the Dark line's (most
 	# of whose switches this layer does not have). Ray tracing off on this
@@ -1255,14 +1272,28 @@ dark_profile() {
 	# base: the menu's own lines and the environment go over it.
 	# Without one, the start window's quality (LEONUESEN_QUALITY: auto, the
 	# default; high, medium, low; own = none) picks it: auto by the card.
-	local preset="${VICTORY_PRESET:-}" from="VICTORY_PRESET"
-	if [[ -z "$preset" && -f "$XMEM_MENU_DIR/menu.conf" ]]; then
+	local preset="${VICTORY_PRESET:-}" from="VICTORY_PRESET" quality="${LEONUESEN_QUALITY:-auto}" graphics_keys=""
+	# Original (06.12.2026): nothing of the picture cut. No preset (F1's
+	# neither: the start window's choice wins there), the F1 menu's picture
+	# settings (those a preset cuts; ray tracing and the FSR mode stay F1's
+	# to change) not applied, the title's own settings,
+	# the output at the screen's size, FSR 4 Quality on Series X (ray
+	# tracing is the start window's own switch, LEONUESEN_RT). VICTORY_PRESET and the environment still win.
+	XMEM_ORIGINAL=0
+	if [[ "$quality" == auto ]]; then xmem_auto_quality; [[ "$XMEM_AUTO_PICK" == original ]] && quality=original; fi
+	if [[ -z "$preset" && "$quality" == original ]]; then
+		XMEM_ORIGINAL=1
+		graphics_keys=" $(cat "$HERE"/share/xmem/presets/*.conf 2>/dev/null | sed -n 's/^\([A-Za-z0-9_]*\)=.*/\1/p' | grep -vxE 'VICTORY_(BVH_BUILDER|FSR_4K|PAGES_SEEN)' | sort -u | tr '\n' ' ')VICTORY_PRESET "
+		log "quality: Original ($([[ "${LEONUESEN_QUALITY:-auto}" == auto ]] && echo "start window: auto, $XMEM_AUTO_WHY" || echo "start window")): no preset, nothing of the picture cut"
+	fi
+	if [[ -z "$preset" && "$XMEM_ORIGINAL" == 0 && -f "$XMEM_MENU_DIR/menu.conf" ]]; then
 		preset="$(sed -n 's/^VICTORY_PRESET=//p' "$XMEM_MENU_DIR/menu.conf" | tail -n 1)"
 		from="F1"
 	fi
-	if [[ -z "$preset" ]]; then
+	if [[ -z "$preset" && "$XMEM_ORIGINAL" == 0 ]]; then
 		case "${LEONUESEN_QUALITY:-auto}" in
 		high | medium | low) preset="$LEONUESEN_QUALITY" from="start window" ;;
+		original) from="" ;;
 		auto) xmem_auto_quality; preset="$XMEM_AUTO_PICK" from="start window: auto, $XMEM_AUTO_WHY" ;;
 		*) from="" ;;
 		esac
@@ -1288,10 +1319,17 @@ dark_profile() {
 		fi
 	fi
 	if [[ -f "$XMEM_MENU_DIR/menu.conf" ]]; then
+		local skipped=""
 		while IFS= read -r line; do
-			[[ $line =~ ^[A-Za-z0-9_]+=[A-Za-z0-9._-]+$ ]] && export "$line"
+			[[ $line =~ ^[A-Za-z0-9_]+=[A-Za-z0-9._-]+$ ]] || continue
+			if [[ "$graphics_keys" == *" ${line%%=*} "* ]]; then
+				skipped+=" $line"
+				continue
+			fi
+			export "$line"
 		done <"$XMEM_MENU_DIR/menu.conf"
 		log "in-game menu (F1) settings: $(grep -E '^[A-Za-z0-9_]+=' "$XMEM_MENU_DIR/menu.conf" | tr '\n' ' ')"
+		[[ -n "$skipped" ]] && log "quality Original: the F1 menu's picture settings not applied:$skipped"
 	fi
 	xmem_lsfg
 	# Speicher-Tuning (start window, test.12): VIctory-xmem #596's switches,
@@ -1316,26 +1354,63 @@ dark_profile() {
 	# in full screen, and the picture is drawn at it when it is smaller than
 	# 1920x1080 (a bigger output in a smaller window was cut off: test.1).
 	local screen="" sw=0 sh=0 output=1920x1080
-	if have xrandr; then
-		screen="$(xrandr --current 2>/dev/null | awk '/\*/{print $1; exit}')"
+	# Two screens (06.12.2026: 1920x1080 left, where the game is played, and
+	# 2560x1080 right; the first mode xrandr listed was the right one's, and
+	# the 16:9 screen got black bars): the primary screen, else the one at
+	# the desktop's top left, else the first. LEONUESEN_SCREEN=WxH wins.
+	# The start window's monitor (LEONUESEN_SCREEN, an output's name): its
+	# size for full screen (over F1's), and its place on Wine's desktop
+	# (VICTORY_FULLSCREEN_POS: from the primary's corner, or the first's).
+	local chosen="" base=""
+	if [[ -n "${LEONUESEN_SCREEN:-}" && ! "$LEONUESEN_SCREEN" =~ ^[0-9]+x[0-9]+$ ]]; then
+		chosen="$(xrandr_screens | awk -v n="$LEONUESEN_SCREEN" '$1 == n')"
+		base="$(xrandr_screens | awk '$6 == 1 {print; found = 1; exit} NR == 1 {first = $0} END {if (!found) print first}')"
+		if [[ -z "$chosen" ]]; then
+			log "monitor: $LEONUESEN_SCREEN is not connected; the primary screen instead"
+		fi
+	fi
+	if [[ -n "$chosen" ]]; then
+		local -a c=($chosen) b=($base)
+		screen="${c[1]}x${c[2]}"
+		export VICTORY_FULLSCREEN_RES="$screen" VICTORY_FULLSCREEN_POS="$((c[3] - b[3])),$((c[4] - b[4]))"
+		log "monitor: ${c[0]} (start window), ${screen}, full screen at ${VICTORY_FULLSCREEN_POS} from ${b[0]}'s corner"
+	elif [[ "${LEONUESEN_SCREEN:-}" =~ ^[0-9]+x[0-9]+$ ]]; then
+		screen="$LEONUESEN_SCREEN"
+	elif have xrandr; then
+		screen="$(xrandr --current 2>/dev/null | awk '
+			/ connected/ { for (i = 3; i <= NF; i++) if ($i ~ /^[0-9]+x[0-9]+\+[0-9]+\+[0-9]+$/) {
+				split($i, g, "+"); if ($3 == "primary" && primary == "") primary = g[1]
+				if (g[2] == 0 && g[3] == 0 && origin == "") origin = g[1]
+				if (first == "") first = g[1]; break } }
+			/\*/ && mode == "" { mode = $1 }
+			END { print (primary != "" ? primary : origin != "" ? origin : first != "" ? first : mode) }')"
+		log "screens (xrandr): $(xrandr --current 2>/dev/null | awk '/ connected/{printf "%s%s ", $1, ($3 == "primary" ? " primary " $4 : " " $3)}')"
 	fi
 	if [[ -z "$screen" ]] && have xdpyinfo; then
 		screen="$(xdpyinfo 2>/dev/null | awk '/dimensions:/{print $2; exit}')"
 	fi
 	if [[ "$screen" =~ ^([0-9]+)x([0-9]+)$ ]]; then
 		sw="${BASH_REMATCH[1]}" sh="${BASH_REMATCH[2]}"
-		if (( sw < 1920 || sh < 1080 )); then output="$screen"; fi
+		if (( sw < 1920 || sh < 1080 )) || [[ "$XMEM_ORIGINAL" == 1 ]]; then output="$screen"; fi
 		log "screen: ${screen} (as X gives it; desktop scaling shows here as a smaller size)"
 	else
 		log "screen: not found (xrandr, xdpyinfo); the picture at 1920x1080"
 	fi
-	local -a all=(VICTORY_OUTPUT="$output" VICTORY_BVH_BUILDER=0)
+	# Ray tracing: the start window's own switch (LEONUESEN_RT=1, 06.12.2026),
+	# off under every quality unless asked (it costs much; Original too).
+	local -a all=(VICTORY_OUTPUT="$output" VICTORY_BVH_BUILDER=$([[ "${LEONUESEN_RT:-0}" == 1 ]] && echo 1 || echo 0))
+	if [[ "$XMEM_ORIGINAL" == 1 && "$console" == series-x && -z "${VICTORY_FSR_4K:-}" ]]; then
+		export VICTORY_FSR_4K=quality
+		set+=(VICTORY_FSR_4K=quality)
+	fi
 	if [[ -n "${LEONUESEN_FULLSCREEN:-}" ]]; then
 		all+=(VICTORY_FULLSCREEN=1)
 		if (( sw > 0 )); then all+=(VICTORY_FULLSCREEN_RES="$screen"); fi
 		# Black bars on a screen not 16:9 (16:10, ultrawide) instead of a
-		# stretched picture.
-		if (( sw > 0 && sw * 9 != sh * 16 )); then all+=(VICTORY_PILLARBOX=1); fi
+		# stretched picture: by the size full screen takes (F1's
+		# VICTORY_FULLSCREEN_RES first), not by another screen's.
+		local full="${VICTORY_FULLSCREEN_RES:-$screen}"
+		if [[ "$full" =~ ^([0-9]+)x([0-9]+)$ ]] && (( BASH_REMATCH[1] * 9 != BASH_REMATCH[2] * 16 )); then all+=(VICTORY_PILLARBOX=1); fi
 	fi
 	# FidelityFX from the AppImage (the SDK's signed DLLs): FSR 3.1 upscaling
 	# on this RDNA2 card (FSR 4 needs RDNA 4: no FSR4_UPGRADE here) and its
@@ -1851,7 +1926,8 @@ launcher() {
 		[[ -n "$GAME_DIR" && -f "$TITLE_EXE" ]] && shaders_current && shaders=current
 		local -a args=(--launcher --version "$APP $(version_label "$VERSION")" "GAME_DIR=$GAME_DIR" "TITLE_EXE=$TITLE_EXE"
 			"SHADERS=$shaders" "DIAG=$diag" "UPDATE=${UPDATE_TAG:+$(version_label "$UPDATE_TAG")${UPDATE_NOTE:+ ($UPDATE_NOTE)}}"
-			"CARD=${CARD_NAME:-unbekannt} · $((CARD_MB / 1024)) GB · ReBAR $( ((CARD_REBAR)) && echo an || echo aus)" "PROFILE=$(card_profile_line)")
+			"CARD=${CARD_NAME:-unbekannt} · $((CARD_MB / 1024)) GB · ReBAR $( ((CARD_REBAR)) && echo an || echo aus)" "PROFILE=$(card_profile_line)"
+			"SCREENS=$(screens_arg)")
 		for k in "${MENU_KEYS[@]}"; do args+=("$k=$(menu_value "$k")"); done
 		section "Start window"
 		out="$(env -u WAYLAND_DISPLAY "$bin" "${args[@]}" 2>>"$LOG_DIR/menu.log")" || {
@@ -1904,7 +1980,7 @@ graphics_preset() {
 		q="$XMEM_AUTO_PICK"
 	fi
 	case "$q" in
-	high) export LEONUESEN_GRAPHICS=game LEONUESEN_CUSTOM=0 ;;
+	original | high) export LEONUESEN_GRAPHICS=game LEONUESEN_CUSTOM=0 ;;
 	medium) export LEONUESEN_GRAPHICS=maximal LEONUESEN_CUSTOM=0 ;;
 	low) export LEONUESEN_GRAPHICS=maximal LEONUESEN_CUSTOM=1 LEONUESEN_LOD=0.30 LEONUESEN_GRASS=0.0 LEONUESEN_CULL=4.0 ;;
 	esac

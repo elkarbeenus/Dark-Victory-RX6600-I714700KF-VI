@@ -27,6 +27,15 @@ in RAM and the card reads it over the bus.
 
 ## Versions
 
+- Next (prepared, 06.12.2026): quality **Original** in the start window: nothing of the picture cut. No xmem preset
+  (the F1 menu's preset and its picture settings are not applied; ray tracing and the FSR mode stay F1's to change),
+  the title's own settings (settings.xml as the title had it), the output at the screen's size, FSR 4 Quality on
+  Series X. Ray tracing is a switch of its own in the start window (`LEONUESEN_RT=1`), off by default under every
+  quality.
+  Monitor choice in the start window with two screens or more (`LEONUESEN_SCREEN`, the output's name): full screen
+  takes that screen's size and place (`VICTORY_FULLSCREEN_POS`, new in the layer). Auto: the primary screen, else the
+  one at the desktop's corner (before: the first xrandr listed, here the right 2560x1080 screen, and the 16:9 one
+  got black bars); black bars only by the size full screen really takes. Auto picks it for an RX 9000 with 16 GB and Resizable BAR.
 - `xmem-v0.1.1-test.3` (05.12.2026): the light estimate from SlaktarnVI 5177642: it reads the scene's depth plane (0, 688), not the
   stencil plane it took for depth (only views of format 21 or 41 are read); shade by day is held to 8 times the
   estimate (`VICTORY_AMBIENT_MOST`, was 2.2: nearly black shade, then the title's exposure made sun and sky
