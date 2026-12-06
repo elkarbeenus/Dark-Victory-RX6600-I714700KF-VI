@@ -122,6 +122,10 @@ const REACHED_M: f32 = 40.0;
 const LEG_LIMIT: Duration = Duration::from_secs(600);
 /// The longest the drive's start waits for the ground to stream in.
 const GROUND_WAIT: Duration = Duration::from_secs(60);
+/// walk: how long the player is held high before being held lower, and how
+/// low (metres; over the street there).
+const LOWER_AFTER: Duration = Duration::from_secs(15);
+const LOW_HOLD_Z: f32 = 40.0;
 
 /// Whether a drive leg has run past its limit without reaching its goal.
 fn leg_stalled(taken: Duration, dist: f32) -> bool {
@@ -1009,8 +1013,17 @@ impl Driver {
                 let (x, y) = bench::DRIVE_WAYPOINTS[0];
                 let v = vector(x, y, HOLD_Z - 200.0);
                 call(REQUEST_COLLISION_AT_COORD, &[v[0], v[1]])?;
+                // Every other run the ground did not stream in under the
+                // player held 300 m up (test.8): after a while lower.
+                if since.elapsed() > LOWER_AFTER {
+                    teleport(player()?, x, y, LOW_HOLD_Z)?;
+                }
                 match ground_z(x, y)? {
                     Some(z) => {
+                        tracing::info!(
+                            "bench route: walk: the ground at {z:.1} m after {:.0} s",
+                            since.elapsed().as_secs_f32()
+                        );
                         let walk = start_walk(z)?;
                         self.started = true;
                         Phase::Walk(walk)
