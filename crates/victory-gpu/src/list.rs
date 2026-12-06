@@ -841,7 +841,11 @@ extern "system" fn barrier(this: This, count: u32, barriers: *const Barrier) -> 
             }
         };
         let mut buf_uav = false;
+        let no_waits = crate::waits::trial() == crate::waits::Trial::None;
         for b in barriers {
+            if no_waits && b.kind == 2 {
+                continue;
+            }
             if let Some(hb) = host_barrier(list, b) {
                 push(hb);
             }
@@ -855,7 +859,7 @@ extern "system" fn barrier(this: This, count: u32, barriers: *const Barrier) -> 
         }
         // Buffers have host copies, not resources the barrier can name:
         // a barrier on one waits for every shader write before it.
-        if buf_uav {
+        if buf_uav && !no_waits {
             push(UAV_BARRIER);
             #[cfg(feature = "diagnostics")]
             crate::copystat::add(crate::copystat::C::WaitsForBuffers, 1);
@@ -1745,6 +1749,21 @@ extern "system" fn sync(this: This, flags: u32, control: u32, address: u64, size
             use windows::Win32::Graphics::Direct3D12::D3D12_RESOURCE_BARRIER;
             #[cfg(feature = "diagnostics")]
             crate::waits::count(crate::waits::Count::Syncs);
+            match crate::waits::trial() {
+                crate::waits::Trial::None => return,
+                crate::waits::Trial::Compute => {
+                    if let Some(precise) = list.list.precise() {
+                        unsafe {
+                            crate::waits::record(
+                                precise,
+                                &crate::waits::after(crate::waits::COMPUTE),
+                            )
+                        };
+                        return;
+                    }
+                }
+                crate::waits::Trial::Kept => {}
+            }
             #[cfg(feature = "diagnostics")]
             {
                 // The shapes of the title's calls, each once.
@@ -2386,6 +2405,15 @@ pub(crate) fn groups_asked(this: This, count: u32, asked: crate::waits::Asked) {
         if precise.is_some() && asked.stages() == 0 {
             return;
         }
+        let trial = crate::waits::trial();
+        if trial == crate::waits::Trial::None {
+            return;
+        }
+        let asked = if trial == crate::waits::Trial::Compute && precise.is_some() {
+            crate::waits::Asked::from_word(u64::from(crate::waits::COMPUTE))
+        } else {
+            asked
+        };
         #[cfg(feature = "diagnostics")]
         crate::copystat::add(crate::copystat::C::WaitsForGroups, 1);
         match precise {

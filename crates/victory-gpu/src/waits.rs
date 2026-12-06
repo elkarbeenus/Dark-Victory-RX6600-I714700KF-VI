@@ -283,3 +283,38 @@ pub(crate) fn line(frames: f64) {
         top.join("; ")
     );
 }
+
+/// Measuring only: `VICTORY_WAITS=none` leaves out the waits the title's
+/// barriers and pipeline syncs ask for (state changes stay), and
+/// `VICTORY_WAITS=compute` makes each of them wait for compute only. Both
+/// break what shaders read (artefacts); they show what the waits cost.
+#[derive(Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(crate) enum Trial {
+    Kept,
+    None,
+    Compute,
+}
+
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(crate) fn trial() -> Trial {
+    static TRIAL: std::sync::OnceLock<Trial> = std::sync::OnceLock::new();
+    *TRIAL.get_or_init(|| {
+        let trial = match std::env::var("VICTORY_WAITS").as_deref() {
+            Ok("none") => Trial::None,
+            Ok("compute") => Trial::Compute,
+            _ => Trial::Kept,
+        };
+        if trial != Trial::Kept {
+            tracing::warn!(
+                "VICTORY_WAITS: the title's waits are {} (measuring only: expect artefacts)",
+                if trial == Trial::None {
+                    "left out"
+                } else {
+                    "for compute only"
+                }
+            );
+        }
+        trial
+    })
+}
