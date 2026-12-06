@@ -1244,6 +1244,37 @@ xrandr_screens() {
 		split($i, g, /[x+]/); print $1, g[1], g[2], g[3], g[4], ($3 == "primary" ? 1 : 0); break } }'
 }
 
+# A new graphics card (06.12.2026, for the RX 9070 after the RX 6600 XT):
+# the settings made for the old one do not carry over. Quality and console
+# profile go back to Auto (Auto picks by the card), the F1 menu's picture
+# settings (its preset and what a preset sets) are dropped; both menu files
+# are kept beside as *.before-<date>. The pipelines are made anew for the
+# new card by themselves. LEONUESEN_KEEP_SETTINGS=1 keeps everything.
+card_changed() {
+	local file="$CONFIG_DIR/card.last" now="${CARD_NAME:-}|${CARD_MB:-0}" was="" stamp keys k
+	[[ -n "${CARD_NAME:-}" ]] || return 0
+	was="$(cat "$file" 2>/dev/null)"
+	mkdir -p "$CONFIG_DIR"
+	printf '%s\n' "$now" >"$file"
+	[[ -n "$was" && "$was" != "$now" ]] || return 0
+	if [[ "${LEONUESEN_KEEP_SETTINGS:-}" == 1 ]]; then
+		log "new graphics card (${was%|*} -> ${now%|*}): settings kept (LEONUESEN_KEEP_SETTINGS=1)"
+		return 0
+	fi
+	stamp="$(date +%Y%m%d-%H%M%S)"
+	if [[ -f "$MENU_CONF" ]]; then
+		cp "$MENU_CONF" "$MENU_CONF.before-$stamp"
+		sed -i -E 's/^(LEONUESEN_QUALITY|LEONUESEN_CONSOLE)=.*/\1=auto/' "$MENU_CONF"
+	fi
+	local f1="$CONFIG_DIR/xmem/menu.conf"
+	if [[ -f "$f1" ]]; then
+		cp "$f1" "$f1.before-$stamp"
+		keys="$(cat "$HERE"/share/xmem/presets/*.conf 2>/dev/null | sed -n 's/^\([A-Za-z0-9_]*\)=.*/\1/p' | sort -u) VICTORY_PRESET"
+		for k in $keys; do sed -i "/^$k=/d" "$f1"; done
+	fi
+	log "new graphics card: ${was%|*} ($(((${was##*|} + 512) / 1024)) GB) -> ${now%|*} ($(((${now##*|} + 512) / 1024)) GB): quality and console profile back to Auto, the F1 menu's picture settings dropped (kept beside as *.before-$stamp); the pipelines are made anew for this card on the first start"
+}
+
 # For the start window: SCREENS=name@WxH,... left to right.
 screens_arg() {
 	xrandr_screens | sort -k4,4n | awk '{printf "%s%s@%sx%s", (NR > 1 ? "," : ""), $1, $2, $3}'
@@ -2173,6 +2204,7 @@ main() {
 	esac
 	system_report
 	card_info
+	card_changed
 	case "${1:-}" in
 	--update) check_update ;;
 	--report) report ;;

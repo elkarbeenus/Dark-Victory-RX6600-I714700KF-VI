@@ -30,6 +30,9 @@ in RAM and the card reads it over the bus.
 - `xmem-v0.1.1-test.5` (06.12.2026): the program logs (`victory-…-run.log`) were empty: the layer logged to its
   standard error only, which reaches nothing through Proton. It now writes `VICTORY_LOG_FILE` as well (victory-core's
   logging), so its lines are in the program log and, as `victory|`, in the master log.
+  A new graphics card (the RX 9070 after the RX 6600 XT): quality and console profile go back to Auto, the F1 menu's
+  picture settings (its preset and what a preset sets) are dropped, both menu files kept beside as `*.before-<date>`
+  (`LEONUESEN_KEEP_SETTINGS=1` keeps everything; the last card is in `~/.config/leonuesen/card.last`).
 - `xmem-v0.1.1-test.4` (06.12.2026): quality **Original** in the start window: nothing of the picture cut. No xmem preset
   (the F1 menu's preset and its picture settings are not applied; ray tracing and the FSR mode stay F1's to change),
   the title's own settings (settings.xml as the title had it), the output at the screen's size, FSR 4 Quality on
