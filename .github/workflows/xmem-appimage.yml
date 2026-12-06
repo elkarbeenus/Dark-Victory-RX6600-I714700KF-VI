@@ -6,10 +6,23 @@ name: xmem AppImage
 # xmem-release/xmem-vX.Y.Z-test.N publishes a pre-release with that tag
 # (pre-release: the Dark line's updater, which asks for the latest release,
 # never sees it; the xmem launcher looks for the newest xmem- tag).
+#
+# Better (06.12.2026): run it by hand on the branch xmem with release_tag
+# (gh workflow run xmem-appimage.yml --ref xmem -f release_tag=xmem-v…).
+# Caches belong to the branch they were made on: a run on xmem-release/…
+# found no RADV and no vkd3d-proton built before, built both anew, and the
+# drivers' binaries (their build ids) changed with every release, so the
+# player's shader and pipeline caches were made anew each time too. A run
+# on xmem takes the built drivers from its cache, as every push does.
 on:
   push:
     branches: ['xmem', 'xmem-release/**']
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Publish a pre-release with this tag (xmem-vX.Y.Z-test.N); empty: build only'
+        required: false
+        default: ''
 
 permissions:
   contents: write
@@ -268,8 +281,13 @@ jobs:
         with: { name: menu, path: dist-menu }
       - name: Version
         id: v
+        env:
+          RELEASE_TAG: ${{ github.event.inputs.release_tag }}
         run: |
-          if [[ "$GITHUB_REF" == refs/heads/xmem-release/* ]]; then
+          if [[ -n "${RELEASE_TAG:-}" ]]; then
+            [[ "$RELEASE_TAG" =~ ^xmem-v[0-9]+\.[0-9]+\.[0-9]+-test\.[0-9]+$ ]] || { echo "::error::release_tag $RELEASE_TAG is not xmem-vX.Y.Z-test.N"; exit 1; }
+            v="$RELEASE_TAG"
+          elif [[ "$GITHUB_REF" == refs/heads/xmem-release/* ]]; then
             v="${GITHUB_REF#refs/heads/xmem-release/}"
           else
             v="xmem-v0.1.0-dev.${GITHUB_RUN_NUMBER}+$(git rev-parse --short HEAD)"
@@ -293,7 +311,7 @@ jobs:
           name: Leonuesen-xmem-AppImage
           path: dist/*
       - name: Release (pre-release)
-        if: startsWith(github.ref, 'refs/heads/xmem-release/')
+        if: startsWith(github.ref, 'refs/heads/xmem-release/') || github.event.inputs.release_tag != ''
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.v.outputs.version }}

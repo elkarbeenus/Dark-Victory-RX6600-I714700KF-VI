@@ -16,8 +16,11 @@ packed with the Leonuesen launcher into one AppImage for **SteamOS**:
 - Prefix and caches of its own (`~/.local/share/leonuesen/prefix-xmem`, `cache-xmem`); saves,
   settings and the game folder are shared with the Dark line
 
-Releases are **pre-releases** named `xmem-vX.Y.Z-test.N`, built from the branch
-`xmem-release/<tag>` (`.github/workflows/xmem-appimage.yml`). The normal Leonuesen AppImage never
+Releases are **pre-releases** named `xmem-vX.Y.Z-test.N` (`.github/workflows/xmem-appimage.yml`), run
+by hand on the branch `xmem`: `gh workflow run xmem-appimage.yml --ref xmem -f release_tag=<tag>`.
+A push to `xmem-release/<tag>` still works, but caches belong to the branch they were made on: such a
+run built RADV and vkd3d-proton anew, their binaries changed with every release, and the player's
+shader and pipeline caches were made anew each time (06.12.2026). The normal Leonuesen AppImage never
 offers them; the xmem AppImage updates only from them.
 
 Settings of this line (from xmem's `run.sh`, changed for an RX 6600 XT): ray tracing off
