@@ -33,6 +33,10 @@ struct Run {
     route_stopped_at: Option<f64>,
     /// The last frames read back, oldest first (`VICTORY_BENCH_SHOTS`).
     shots: Vec<Option<ReadBack>>,
+    /// When the next frame along the run is due, and when the last was taken
+    /// (seconds from the start).
+    along_next: Option<f64>,
+    along_at: f64,
 }
 
 /// How many frames in a row end a run, each saved (`VICTORY_BENCH_SHOTS`,
@@ -45,6 +49,59 @@ fn shots_wanted() -> usize {
         .ok()
         .and_then(|v| v.trim().parse::<usize>().ok())
         .map_or(1, |n| n.clamp(1, 8))
+}
+
+/// Seconds between frames saved along a run (`VICTORY_BENCH_SHOT_EVERY`,
+/// 5 to 600; 0 or unset: none), as `along-<seconds>.png`.
+fn along_every() -> Option<f64> {
+    static EVERY: std::sync::OnceLock<Option<f64>> = std::sync::OnceLock::new();
+    *EVERY.get_or_init(|| {
+        std::env::var("VICTORY_BENCH_SHOT_EVERY")
+            .ok()
+            .and_then(|v| v.trim().parse::<f64>().ok())
+            .filter(|s| *s > 0.0)
+            .map(|s| s.clamp(5.0, 600.0))
+    })
+}
+
+/// Whether the frame being presented is one to save along the run.
+pub(crate) fn along_due() -> bool {
+    if !bench::running() {
+        return false;
+    }
+    let Some(every) = along_every() else {
+        return false;
+    };
+    with(|r| {
+        let Some(started) = r.started else {
+            return false;
+        };
+        let at = started.elapsed().as_secs_f64();
+        let next = r.along_next.unwrap_or(every);
+        if at >= next {
+            r.along_next = Some(next + every);
+            r.along_at = at;
+            true
+        } else {
+            false
+        }
+    })
+}
+
+/// Saves a frame read back along the run.
+pub(crate) fn save_along(shot: Option<ReadBack>) {
+    let Some((buffer, footprint)) = shot else {
+        return;
+    };
+    let folder = PathBuf::from(std::env::var_os("VICTORY_BENCH_DIR").unwrap_or_default());
+    let at = with(|r| r.along_at);
+    if let Err(e) = save(
+        &buffer,
+        &footprint,
+        &folder.join(format!("along-{at:03.0}.png")),
+    ) {
+        tracing::warn!(error = %e, "benchmark: no screenshot along the run");
+    }
 }
 
 /// Keeps the frame read back at a run's end; the frames to save once there
