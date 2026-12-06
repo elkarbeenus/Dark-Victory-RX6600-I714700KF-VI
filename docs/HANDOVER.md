@@ -80,7 +80,7 @@ AppImage aktualisieren → messen → auswerten → nächste Änderung, ohne sei
 - AppImage: auf der externen SSD neben dem Spielordner (Pfad im Master-Log, Zeile `AppImage:`). Aktualisieren:
   `gh release download <tag> -R elkarbeenus/Dark-Victory-RX6600-I714700KF-VI -p 'Leonuesen-xmem-x86_64.AppImage*'`,
   `sha256sum -c Leonuesen-xmem-x86_64.AppImage.sha256`, das alte als `.bak` behalten, ersetzen, `chmod +x`.
-- **Messen ohne Hände**: `./Leonuesen-xmem-x86_64.AppImage --bench [downtown|drive|walk|none] [Minuten]` (seit test.7):
+- **Messen ohne Hände**: `./Leonuesen-xmem-x86_64.AppImage --bench [downtown|drive|walk|replay|none] [Minuten]` (seit test.7):
   kein Startfenster, die gespeicherten Einstellungen, xmem-Benchmark (`VICTORY_BENCH=nort`, mit `LEONUESEN_RT=1`
   `rt`): Enter bzw. A des Pads gehen selbst durch die Startbildschirme, die Route führt die Figur, nach den Minuten
   endet das Spiel selbst. Ergebnisse in `~/.local/share/leonuesen/logs/bench-<Zeit>-<Route>/`: `bench_stats.txt`,
@@ -141,6 +141,13 @@ AppImage aktualisieren → messen → auswerten → nächste Änderung, ohne sei
   nie aktiv. Programm-Log: „player-vehicle correction active“ bzw. Warnung „no player-vehicle correction“.
 
 ## Messwerte (RX 6600 XT, 1080p)
+- **06.12. abends (lokale Sitzung, test.7/8, Series S, gespeicherte Einstellungen):** Flug `downtown` 5 min
+  15,5 fps (1 % 8,3; Karte oft nur 30–60 % busy, title-main ~75 %, FSR-FG-Threads 60–90 %). Stand (`none`, 2 min):
+  Frame-Gen an 20,1/20,1 → aus 25,5/25,8 (+27 %; daher test.9: Series S ohne Frame-Gen). `walk` Frame-Gen aus 28,9.
+  Sende-Thread: busy ~48 ms je Bild bei 20 fps (Titel wartet ~32 ms am Present im Flug): nächster Hebel.
+- **Messen**: `runs/ab.sh` im lokalen Ordner (nicht im Repo) startet Läufe nacheinander, `LEONUESEN_IN_TERMINAL=1`
+  (sonst bleibt je Lauf ein Konsolenfenster mit `--hold` offen). Eigene Runde: `--record` (Besitzer spielt sie
+  einmal), dann `--bench replay 3`. Das Spiel lädt nicht am Speicherort, daher setzt replay an den Aufnahme-Start.
 - Series X: ca. 14–22 fps nativ, 28–40 mit Frame-Gen. Series S: 18–25; mit Spielgrafik „game“ + Async Compute
   22–32. Fahren: 14–24.
 - Karte 97–99 % ausgelastet, aber nur 60–80 W; VRAM 7,4 von 8 GiB, GTT 12,5–13,6 GiB. Annahme: die Karte hungert

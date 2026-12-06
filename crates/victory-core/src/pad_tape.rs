@@ -21,6 +21,13 @@ pub struct Sample {
 }
 
 static START: OnceLock<Instant> = OnceLock::new();
+static START_AT: OnceLock<(f32, f32, f32)> = OnceLock::new();
+
+/// Where the player stood when the recording began (written at the tape's
+/// head; a replay puts the player there, facing north, before it starts).
+pub fn set_start_at(at: (f32, f32, f32)) {
+    let _ = START_AT.set(at);
+}
 
 /// The tape's clock starts (once).
 pub fn start() {
@@ -36,11 +43,23 @@ pub fn since() -> Option<f64> {
 #[derive(Debug, Default, PartialEq)]
 pub struct Tape {
     samples: Vec<(f64, Sample)>,
+    /// Where the recording began (`# start x y z`), if written.
+    pub start: Option<(f32, f32, f32)>,
 }
 
 impl Tape {
     /// Parses a tape's text; lines that do not parse are left out.
     pub fn parse(text: &str) -> Tape {
+        let start = text.lines().find_map(|line| {
+            let mut it = line.strip_prefix("# start ")?.split_whitespace();
+            let mut p = [0f32; 3];
+            for v in &mut p {
+                *v = it.next()?.parse().ok()?;
+            }
+            p.iter()
+                .all(|v| v.is_finite())
+                .then_some((p[0], p[1], p[2]))
+        });
         let mut samples: Vec<(f64, Sample)> = text
             .lines()
             .filter_map(|line| {
@@ -55,7 +74,7 @@ impl Tape {
             })
             .collect();
         samples.sort_by(|a, b| a.0.total_cmp(&b.0));
-        Tape { samples }
+        Tape { samples, start }
     }
 
     /// The pad at `t` seconds: the last sample at or before it; untouched
@@ -135,7 +154,10 @@ pub fn record(s: &Sample) {
         .get_or_init(|| {
             let path = std::env::var("VICTORY_PAD_RECORD").ok()?;
             match std::fs::File::create(&path) {
-                Ok(file) => {
+                Ok(mut file) => {
+                    if let Some((x, y, z)) = START_AT.get() {
+                        let _ = writeln!(file, "# start {x:.2} {y:.2} {z:.2}");
+                    }
                     tracing::info!(path = %path, "pad tape: recording the first pad");
                     Some(Mutex::new(Recording {
                         file,
@@ -178,8 +200,9 @@ mod tests {
             buttons: 0,
             axes: [0.0; 6],
         };
-        let text = format!("{}junk\n{}", line(1.0, &a), line(2.5, &b));
+        let text = format!("# start 1.5 -2 3\n{}junk\n{}", line(1.0, &a), line(2.5, &b));
         let tape = Tape::parse(&text);
+        assert_eq!(tape.start, Some((1.5, -2.0, 3.0)));
         assert_eq!(tape.seconds(), 2.5);
         assert_eq!(tape.at(0.5), Some(Sample::default()));
         assert_eq!(tape.at(1.0), Some(a));

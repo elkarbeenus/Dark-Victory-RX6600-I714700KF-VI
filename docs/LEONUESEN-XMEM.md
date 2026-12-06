@@ -30,6 +30,13 @@ in RAM and the card reads it over the bus.
 
 ## Versions
 
+- `xmem-v0.1.1-test.9` (06.12.2026): **Series S without frame generation** (`LEONUESEN_SERIES_S_FRAMEGEN=1` brings it
+  back): it adds no frames there, while its threads and the host FSR feeding it cost a fifth of the frame rate (RX
+  6600 XT, standing at the save, two runs each: 20.1/20.1 fps with it, 25.5/25.8 without). **Pad tape**: `--record`
+  plays with the saved settings and, from the moment the player is in the world (noon, clear weather, facing north),
+  writes the first pad and the start position to `route.tape` in the data folder; `--bench replay` puts the player
+  at that start and plays the pad back: walking, running, driving and looking about with the game's own animation
+  and collision. Bench route `walk` (test.8): on foot along the drive's road, the camera sweeping.
 - `xmem-v0.1.1-test.7` (06.12.2026): the patched FSR 3 frame-generation passes (`bin/fidelityfx/fg-edge`,
   `fg-vehicle`: screen-edge fade and player-vehicle correction, xmem PR #588's) are in the AppImage, built in CI as
   xmem's `setup.sh fsr4` builds them (Linux DXC 1.9.2609, FidelityFX SDK 7539ae8, `tools/build-fsr3-framegen.sh`).

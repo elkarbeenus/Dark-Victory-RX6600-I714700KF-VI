@@ -770,6 +770,8 @@ enum Phase {
     /// walk: the player held high over the start until the ground loads.
     WalkGround(Instant),
     Walk(Walk),
+    /// replay: the player held over the tape's start until the ground loads.
+    TapeGround(Instant, (f32, f32, f32)),
     /// record, replay: the pad tape's clock runs; the route moves nothing.
     Tape,
     Stopped,
@@ -1026,10 +1028,40 @@ impl Driver {
                 walk.step()?;
                 Phase::Walk(walk)
             }
+            Phase::TapeGround(since, (x, y, z)) => {
+                let v = vector(x, y, z);
+                call(REQUEST_COLLISION_AT_COORD, &[v[0], v[1]])?;
+                if ground_z(x, y)?.is_some() || since.elapsed() > GROUND_WAIT {
+                    let me = player()?;
+                    teleport(me, x, y, z)?;
+                    call(SET_ENTITY_HEADING, &[me.0[0], me.0[1], f(0.0)])?;
+                    call(SET_CAM_RELATIVE, &[f(0.0), f(0.0)])?;
+                    freeze(me, false)?;
+                    self.start_tape()?
+                } else {
+                    Phase::TapeGround(since, (x, y, z))
+                }
+            }
             Phase::Tape => Phase::Tape,
             Phase::Stopped => Phase::Stopped,
         };
         Ok(())
+    }
+
+    /// record, replay: the route starts with the pad tape's clock.
+    fn start_tape(&mut self) -> Step<Phase> {
+        if !bench::try_start_route() {
+            return Err(RouteError::Failed(
+                "the benchmark route state changed before start".into(),
+            ));
+        }
+        victory_core::pad_tape::start();
+        self.started = true;
+        tracing::info!(
+            route = self.route.name(),
+            "bench route: the pad tape's clock starts"
+        );
+        Ok(Phase::Tape)
     }
 
     fn setup(&mut self) -> Step<Phase> {
@@ -1066,21 +1098,34 @@ impl Driver {
                 );
                 Phase::DriveGround(Instant::now())
             }
-            Route::Record | Route::Replay => {
-                // The player where the save left them; the pad does the rest.
-                if !bench::try_start_route() {
-                    return Err(RouteError::Failed(
-                        "the benchmark route state changed before start".into(),
-                    ));
-                }
-                victory_core::pad_tape::start();
-                self.started = true;
+            Route::Record => {
+                // Where the player stands, facing north, the camera behind:
+                // a replay starts the same way.
+                let at = coords(me)?;
+                victory_core::pad_tape::set_start_at(at);
+                call(SET_ENTITY_HEADING, &[me.0[0], me.0[1], f(0.0)])?;
+                call(SET_CAM_RELATIVE, &[f(0.0), f(0.0)])?;
                 tracing::info!(
-                    route = self.route.name(),
-                    "bench route: the pad tape's clock starts (the player where the save left them)"
+                    "bench route: record: start at ({:.1}, {:.1}, {:.1}), facing north",
+                    at.0,
+                    at.1,
+                    at.2
                 );
-                Phase::Tape
+                self.start_tape()?
             }
+            Route::Replay => match victory_core::pad_tape::replay().and_then(|t| t.start) {
+                Some((x, y, z)) => {
+                    // To where the recording began (the game loads a save
+                    // where it likes), held there until the ground loads.
+                    freeze(me, true)?;
+                    teleport(me, x, y, z + 1.0)?;
+                    tracing::info!(
+                        "bench route: replay: to the tape's start ({x:.1}, {y:.1}, {z:.1})"
+                    );
+                    Phase::TapeGround(Instant::now(), (x, y, z))
+                }
+                None => self.start_tape()?,
+            },
             Route::Walk => {
                 let (x, y) = bench::DRIVE_WAYPOINTS[0];
                 // Held over the start while the street streams in.
