@@ -30,6 +30,16 @@ in RAM and the card reads it over the bus.
 
 ## Versions
 
+- `xmem-v0.1.1-test.6` (06.12.2026): from xmem's open pull requests (not merged there yet):
+  #669 (the shadow cascades' UINT view read as such: a shader fix), #683 (a branch on a compare of scalars takes every
+  lane: no dark-blue rectangles behind boats; a shader fix, 1161 of 4003 shaders change, so the pipelines are made
+  anew once), #666 (GPU writes kept in texture preludes), #668 (stale sampler records out of view heaps), #671 (null
+  buffer UAVs of their handle's kind), #673 (`VICTORY_PAGE_RESERVE_MB`, off), #611 (`VICTORY_GEOMETRY_ON_CARD`: the
+  title's streamed geometry copied once to the card), #679 (CAS on the scene `VICTORY_SHARPEN`, night lift
+  `VICTORY_AMBIENT_NIGHT`, shadow toe `VICTORY_SHADOW_LIFT`). Start window: Nachschärfen (`LEONUESEN_CAS`, 0 = off; the
+  Dark line's `VICTORY_SHARPEN` from the shared settings file is not taken), Experimente: Geometrie auf der Karte
+  (`LEONUESEN_GEOMETRY`) and Nachts hellere Schatten (`LEONUESEN_NIGHT_LIFT`: lift 0.5), all off by default.
+  Releases run by hand on `xmem` from now on (the drivers from its cache).
 - `xmem-v0.1.1-test.5` (06.12.2026): the program logs (`victory-…-run.log`) were empty: the layer logged to its
   standard error only, which reaches nothing through Proton. It now writes `VICTORY_LOG_FILE` as well (victory-core's
   logging), so its lines are in the program log and, as `victory|`, in the master log.

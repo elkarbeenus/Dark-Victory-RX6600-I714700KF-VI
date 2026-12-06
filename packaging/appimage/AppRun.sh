@@ -345,7 +345,7 @@ RUN_PROTON=""
 # The settings the F1 menu changes (menu.conf). One the environment set at
 # the start wins until the menu restarts the game.
 MENU_CONF="$CONFIG_DIR/menu.conf"
-MENU_KEYS=(LEONUESEN_QUALITY LEONUESEN_LSFG LEONUESEN_PAGING LEONUESEN_RT LEONUESEN_SCREEN LEONUESEN_VRS LEONUESEN_ASYNC_COMPUTE LEONUESEN_FULLSCREEN LEONUESEN_CONSOLE LEONUESEN_FRAMEGEN VICTORY_AMBIENT LEONUESEN_BUFFERS LEONUESEN_UPSCALER LEONUESEN_UPLOAD VICTORY_SHARPEN VICTORY_AMBIENT_REFLECT VICTORY_FPS LEONUESEN_GRAPHICS LEONUESEN_HUD LEONUESEN_CUSTOM LEONUESEN_LOD LEONUESEN_GRASS LEONUESEN_CULL LEONUESEN_TEXSPEED LEONUESEN_SSRO LEONUESEN_WATER LEONUESEN_ANISO LEONUESEN_FPS_LIMIT LEONUESEN_TITLE_FPS)
+MENU_KEYS=(LEONUESEN_QUALITY LEONUESEN_LSFG LEONUESEN_PAGING LEONUESEN_RT LEONUESEN_SCREEN LEONUESEN_VRS LEONUESEN_ASYNC_COMPUTE LEONUESEN_FULLSCREEN LEONUESEN_CONSOLE LEONUESEN_FRAMEGEN VICTORY_AMBIENT LEONUESEN_BUFFERS LEONUESEN_UPSCALER LEONUESEN_UPLOAD VICTORY_SHARPEN VICTORY_AMBIENT_REFLECT VICTORY_FPS LEONUESEN_GRAPHICS LEONUESEN_HUD LEONUESEN_CUSTOM LEONUESEN_LOD LEONUESEN_GRASS LEONUESEN_CULL LEONUESEN_TEXSPEED LEONUESEN_SSRO LEONUESEN_WATER LEONUESEN_ANISO LEONUESEN_FPS_LIMIT LEONUESEN_TITLE_FPS LEONUESEN_CAS LEONUESEN_NIGHT_LIFT LEONUESEN_GEOMETRY)
 # Of those, the ones the running game takes from live.conf (the layer looks
 # at VICTORY_LIVE_FILE twice a second): no restart for them.
 LIVE_KEYS=(VICTORY_AMBIENT VICTORY_SHARPEN VICTORY_AMBIENT_REFLECT VICTORY_FPS VICTORY_INTERP)
@@ -1369,6 +1369,28 @@ dark_profile() {
 	if [[ "${LEONUESEN_PAGING:-0}" == 1 ]]; then
 		export VICTORY_RESIDENCY_STICKY="${VICTORY_RESIDENCY_STICKY:-1}" VICTORY_KICK_SPLIT="${VICTORY_KICK_SPLIT:-64}"
 		log "paging: sticky (VICTORY_RESIDENCY_STICKY=$VICTORY_RESIDENCY_STICKY), moves in chunks of $VICTORY_KICK_SPLIT pages"
+	fi
+	# Sharpening (xmem PR #679's CAS on the scene, not the menus): the start
+	# window's Nachschärfen (LEONUESEN_CAS, 0 = off). VICTORY_SHARPEN from the
+	# settings file is the Dark line's slider (the file is shared; 1.0 there
+	# would be the strongest CAS here), so it is not taken.
+	unset VICTORY_SHARPEN
+	if [[ "${LEONUESEN_CAS:-}" =~ ^(0?\.[1-9]|1(\.0)?)$ ]]; then
+		export VICTORY_SHARPEN="$LEONUESEN_CAS"
+		log "sharpening: CAS on the scene, strength $VICTORY_SHARPEN (LEONUESEN_CAS)"
+	fi
+	# Nachts hellere Schatten (xmem PR #679): at night more indirect light in
+	# the shade and the darkest tones lifted a little; by day nothing changes.
+	if [[ "${LEONUESEN_NIGHT_LIFT:-0}" == 1 ]]; then
+		export VICTORY_AMBIENT_NIGHT="${VICTORY_AMBIENT_NIGHT:-1}" VICTORY_SHADOW_LIFT="${VICTORY_SHADOW_LIFT:-0.5}"
+		log "night: shade lifted (VICTORY_AMBIENT_NIGHT=$VICTORY_AMBIENT_NIGHT, VICTORY_SHADOW_LIFT=$VICTORY_SHADOW_LIFT)"
+	fi
+	# Geometrie auf der Karte (xmem PR #611): the title's streamed vertex,
+	# index and meshlet buffers copied once into card memory instead of read
+	# over the bus at every draw (up to VICTORY_GEOMETRY_ON_CARD_MB, 1024).
+	if [[ "${LEONUESEN_GEOMETRY:-0}" == 1 ]]; then
+		export VICTORY_GEOMETRY_ON_CARD="${VICTORY_GEOMETRY_ON_CARD:-1}"
+		log "geometry: copied to the card (VICTORY_GEOMETRY_ON_CARD=1, up to ${VICTORY_GEOMETRY_ON_CARD_MB:-1024} MB; 'stats: geometry on card' in the program log)"
 	fi
 	# Controller only (test.7): while a pad is there, keyboard and mouse do
 	# not reach the title (VICTORY_PAD_ONLY=0 in F1: they do, as before).

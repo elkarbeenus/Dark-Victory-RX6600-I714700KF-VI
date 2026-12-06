@@ -57,8 +57,15 @@ struct Values {
     screens: Vec<(String, String)>,
     hud: bool,
     ambient: f32,
-    /// How much the scene is sharpened on the way to the screen (0 to 1).
+    /// How much the scene is sharpened on the way to the screen (0 to 1):
+    /// `LEONUESEN_CAS`, the layer's CAS (VICTORY_SHARPEN; xmem PR #679).
     sharpen: f32,
+    /// `LEONUESEN_NIGHT_LIFT`: at night more indirect light in the shade and
+    /// a lifted shadow toe (VICTORY_AMBIENT_NIGHT, VICTORY_SHADOW_LIFT).
+    night_lift: bool,
+    /// `LEONUESEN_GEOMETRY`: the title's streamed geometry copied once to
+    /// the card (VICTORY_GEOMETRY_ON_CARD; xmem PR #611).
+    geometry: bool,
     /// How much of the light around reflections may hold (0: the game's).
     reflect: f32,
     /// The console profile (`LEONUESEN_CONSOLE`): 0 auto (by the card's
@@ -149,7 +156,6 @@ impl Values {
         let framegen = |n: usize| usize::from(n != 0);
         let live = |v: &Values| Values {
             ambient: 0.0,
-            sharpen: 0.0,
             reflect: 0.0,
             hud: false,
             framegen: framegen(v.framegen),
@@ -180,7 +186,8 @@ impl Values {
             })
             .collect();
         let ambient = get("VICTORY_AMBIENT").parse::<f32>().ok().filter(|a| a.is_finite()).unwrap_or(0.8);
-        let sharpen = get("VICTORY_SHARPEN").parse::<f32>().ok().filter(|a| a.is_finite()).unwrap_or(0.5);
+        // (VICTORY_SHARPEN is the Dark line's, which shares the settings file.)
+        let sharpen = get("LEONUESEN_CAS").parse::<f32>().ok().filter(|a| a.is_finite()).unwrap_or(0.0);
         let reflect = get("VICTORY_AMBIENT_REFLECT").parse::<f32>().ok().filter(|a| a.is_finite()).unwrap_or(0.5);
         Values {
             quality: match get("LEONUESEN_QUALITY") {
@@ -197,6 +204,8 @@ impl Values {
             hud: on(get("VICTORY_FPS")),
             ambient: (ambient.clamp(0.0, 2.0) * 10.0).round() / 10.0,
             sharpen: (sharpen.clamp(0.0, 1.0) * 10.0).round() / 10.0,
+            night_lift: on(get("LEONUESEN_NIGHT_LIFT")),
+            geometry: on(get("LEONUESEN_GEOMETRY")),
             reflect: (reflect.clamp(0.0, 1.5) * 10.0).round() / 10.0,
             console: match get("LEONUESEN_CONSOLE") {
                 "series-s" => 1,
@@ -260,7 +269,9 @@ impl Values {
             ),
             ("VICTORY_FPS", flag(self.hud)),
             ("VICTORY_AMBIENT", format!("{:.1}", self.ambient)),
-            ("VICTORY_SHARPEN", format!("{:.1}", self.sharpen)),
+            ("LEONUESEN_CAS", format!("{:.1}", self.sharpen)),
+            ("LEONUESEN_NIGHT_LIFT", flag(self.night_lift)),
+            ("LEONUESEN_GEOMETRY", flag(self.geometry)),
             ("VICTORY_AMBIENT_REFLECT", format!("{:.1}", self.reflect)),
             ("LEONUESEN_CONSOLE", ["auto", "series-s", "series-x"][self.console.min(2)].to_owned()),
             ("LEONUESEN_LSFG", ["0", "2", "3", "4"][self.lsfg.min(3)].to_owned()),
@@ -452,7 +463,8 @@ fn big_button(text: &str, fill: Color32, ink: Color32, line: Color32) -> egui::B
 fn picture_rows(ui: &mut egui::Ui, now: &mut Values) {
     // The xmem line (test.12): one choice for the picture; the title's own
     // settings and xmem's preset follow it. The old line's rows that do
-    // nothing here (sharpening, the layer's figures) are gone.
+    // nothing here (the layer's figures) are gone. Sharpening is back as
+    // the layer's own CAS (xmem PR #679, LEONUESEN_CAS).
     ui.label(RichText::new("GRAFIK").size(11.5).strong().color(INK_FAINT));
     row(
         ui,
@@ -504,6 +516,10 @@ fn picture_rows(ui: &mut egui::Ui, now: &mut Values) {
     ui.separator();
     row(ui, "Spiegelungen", "Glanz auf Augen und Böden · 0 = wie das Spiel · nach Neustart", |ui| {
         ui.add(egui::Slider::new(&mut now.reflect, 0.0..=1.5).step_by(0.1).fixed_decimals(1).show_value(true));
+    });
+    ui.separator();
+    row(ui, "Nachschärfen", "Schärft das Bild (CAS), das Menü bleibt unberührt · 0 = aus · nach Neustart", |ui| {
+        ui.add(egui::Slider::new(&mut now.sharpen, 0.0..=1.0).step_by(0.1).fixed_decimals(1).show_value(true));
     });
     ui.separator();
     row(ui, "FPS-Anzeige", "Steam-Overlay (MangoHud) · im Spiel zusätzlich F3: Messwerte von xmem", |ui| {
@@ -562,6 +578,14 @@ fn performance_rows(ui: &mut egui::Ui, now: &mut Values) {
     ui.separator();
     row(ui, "Async Compute", "Rechenarbeit des Spiels parallel zur Grafik · bei Bildfehlern aus · nach Neustart", |ui| {
         switch(ui, &mut now.async_compute);
+    });
+    ui.separator();
+    row(ui, "Geometrie auf der Karte", "Die Modelle der Welt einmal in den Grafikspeicher kopiert statt jedes Bild über den Bus gelesen · braucht bis 1 GB VRAM · nach Neustart", |ui| {
+        switch(ui, &mut now.geometry);
+    });
+    ui.separator();
+    row(ui, "Nachts hellere Schatten", "Nur nachts: mehr Licht im Schatten, die dunkelsten Töne leicht angehoben · nach Neustart", |ui| {
+        switch(ui, &mut now.night_lift);
     });
 }
 
