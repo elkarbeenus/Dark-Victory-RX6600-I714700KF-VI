@@ -216,6 +216,9 @@ fn shader_input(build: &[u8; 32], container: &[u8]) -> Vec<u8> {
     if let Some(revision) = victory_shader::emit::cascade_tiles::revision(container) {
         key = blake3::derive_key(revision, build);
     }
+    if victory_shader::emit::lighting_uint::applies_to(container) {
+        key = blake3::derive_key(victory_shader::emit::lighting_uint::REVISION, build);
+    }
     if victory_shader::emit::shadow_mask::applies_to(container) {
         key = blake3::derive_key(victory_shader::emit::shadow_mask::REVISION, build);
     }

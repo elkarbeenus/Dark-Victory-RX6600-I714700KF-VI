@@ -290,7 +290,7 @@ impl LowerIndex {
 
 #[cfg(test)]
 pub(crate) fn lower(parts: &Parts) -> Result<Lowered, ShaderError> {
-    lower_with_exits(parts, false, false, false, false, false, false, None, false)
+    lower_with_exits(parts, false, false, false, false, false, false, None, false, false)
 }
 
 pub(super) fn lower_with_exits(
@@ -303,6 +303,7 @@ pub(super) fn lower_with_exits(
     loop_probe: bool,
     fault_tag: Option<u32>,
     cascade_tiles: bool,
+    lighting_uint: bool,
 ) -> Result<Lowered, ShaderError> {
     lower_mode(
         parts,
@@ -315,6 +316,7 @@ pub(super) fn lower_with_exits(
         loop_probe,
         fault_tag,
         cascade_tiles,
+        lighting_uint,
     )
 }
 
@@ -345,7 +347,7 @@ fn counted_in_threads(parts: &Parts) -> bool {
 /// bc3cd4b0, which does so for two of the programs by their digests).
 #[cfg(test)]
 pub(super) fn lower_counted(parts: &Parts, counted: bool) -> Result<Lowered, ShaderError> {
-    lower_mode(parts, counted, false, false, false, false, false, false, None, false)
+    lower_mode(parts, counted, false, false, false, false, false, false, None, false, false)
 }
 
 fn lower_mode(
@@ -359,6 +361,7 @@ fn lower_mode(
     loop_probe: bool,
     fault_tag: Option<u32>,
     cascade_tiles: bool,
+    lighting_uint: bool,
 ) -> Result<Lowered, ShaderError> {
     let idx = LowerIndex::build(parts);
     let mut bad = HashMap::new();
@@ -369,6 +372,7 @@ fn lower_mode(
         lower.loop_probe = loop_probe;
         lower.fault_tag = fault_tag;
         lower.cascade_tiles = cascade_tiles;
+        lower.lighting_uint = lighting_uint;
         lower.sick = sick && lower.s.pixel;
         if early_depth {
             lower.s.flags |= flags::EARLY_DEPTH_STENCIL;
@@ -751,6 +755,7 @@ struct Lower<'a> {
     abort: Option<usize>,
     shadow_exits: bool,
     cascade_tiles: bool,
+    lighting_uint: bool,
     write_pages: bool,
     ray_probe: bool,
     loop_probe: bool,
@@ -2777,6 +2782,7 @@ impl<'a> Lower<'a> {
             abort: None,
             shadow_exits: false,
             cascade_tiles: false,
+            lighting_uint: false,
             write_pages: false,
             ray_probe: false,
             loop_probe: false,
@@ -16979,7 +16985,13 @@ impl<'a> Lower<'a> {
         if uav && op != 66 {
             return Err("sampling a UAV");
         }
-        let h = self.handle(site, src, false, props)?;
+        let load_uint = op == 66
+            && !uav
+            && !*d16
+            && self.lighting_uint
+            && super::lighting_uint::loads_at(self.table_place(src));
+        let load_props = if load_uint { (props.0, 0x405) } else { props };
+        let h = self.handle(site, src, false, load_props)?;
         let fu = self.s.m.undef(self.s.t.f32);
         let iu = self.s.m.undef(self.s.t.i32);
         // A gather at a named level, done as four texel reads (below).
@@ -17443,14 +17455,20 @@ impl<'a> Lower<'a> {
             let mut args = vec![h, mip];
             args.extend(&cs);
             args.extend([iu, iu, iu]);
-            self.s.op(
-                c,
-                "textureLoad.f32",
-                Attr::ReadOnly,
-                self.s.t.res_ret,
-                66,
-                &args,
-            )
+            if load_uint {
+                let i32t = self.s.t.i32;
+                let ret = self.s.m.named_struct("dx.types.ResRet.i32", vec![i32t; 5]);
+                self.s.op(c, "textureLoad.i32", Attr::ReadOnly, ret, 66, &args)
+            } else {
+                self.s.op(
+                    c,
+                    "textureLoad.f32",
+                    Attr::ReadOnly,
+                    self.s.t.res_ret,
+                    66,
+                    &args,
+                )
+            }
         };
         let Operand::Vector { reg, .. } = *data else {
             return Err("an image result");
@@ -17472,6 +17490,8 @@ impl<'a> Lower<'a> {
                 let i32t = self.s.t.i32;
                 self.s
                     .op(c, "legacyF32ToF16", Attr::ReadNone, i32t, 130, &[x])
+            } else if load_uint {
+                x
             } else {
                 self.as_int(x)
             });

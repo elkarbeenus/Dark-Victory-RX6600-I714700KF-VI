@@ -168,6 +168,7 @@ mentioned in its header. Diagnostics settings are listed under
 | Setting | Effect |
 |---|---|
 | `VICTORY_MENU=0` | Disables the settings menu |
+| `VICTORY_INDIRECT_SINGLE_RECORD=1` | Experimental single-record GPU indirect clamp; falls back to the existing clamp for other records or if the specialized pipeline is unavailable. Off by default |
 | `VICTORY_MOUSE_SENS` | Scales mouse look |
 | `VICTORY_MOUSE_INVERT_Y=1` | Inverts mouse Y |
 | `VICTORY_HAPTICS_LOG=1` | Logs haptic levels |
@@ -178,6 +179,7 @@ mentioned in its header. Diagnostics settings are listed under
 | `VICTORY_AMBIENT_NIGHT_GATE` | `<hi>,<width>` (default `0.04,0.028`): slow-mean luma threshold and transition width for `VICTORY_AMBIENT_NIGHT` (gate is 1 at or below `hi - width`, 0 at or above `hi`) |
 | `VICTORY_SHADOW_LIFT` | `0.0..=1.0` (default `0`): night-gated exponential shadow toe applied in the display composer to the 3D scene plane before UI composition (`gain = 1 + lift * night_gate * exp(-l / 0.14)`). Preserves pure black and highlights; requires `VICTORY_AMBIENT_NIGHT=1` for the gate |
 | `VICTORY_SHARPEN` | `0.0..=1.0` (default `0`): dark-attenuated 5-tap Contrast Adaptive Sharpening (CAS) applied in the display composer to the 3D scene plane only, leaving the UI overlay untouched |
+| `VICTORY_RAGE_SETTINGS` | `dump` and/or comma-separated `key=val` overrides for RAGE 9's native `0x6F8` graphics settings block at `frame_settings_mgr_apply` (build 1.0.2.1; fail-closed on prologue mismatch). Values are clamped to valid enum/range tables; `dump` alone is read-only. Off and unhooked when unset |
 | `LSFGVK_PROFILE=<profile>` | [lsfg-vk](https://lsfg-vk.dev) 2.x frame generation with that profile from its `conf.toml`. Off by default |
 | `LSFG_PROCESS=<entry>` | The equivalent for lsfg-vk 1.0 |
 | `VERBOSE=1` | Turns Wine, vkd3d-proton and DXVK log lines back on |

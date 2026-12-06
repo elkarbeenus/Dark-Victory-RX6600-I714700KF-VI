@@ -395,6 +395,7 @@ pub fn warm_catalog(dir: &Path) -> (Vec<String>, HashSet<usize>) {
                     victory_shader::emit::shadow_mask::applies_to_hash(&shader[1..])
                         || victory_shader::emit::write_pages::applies_to_hash(&shader[1..])
                         || victory_shader::emit::cascade_tiles::applies_to_hash(&shader[1..])
+                        || victory_shader::emit::lighting_uint::applies_to_hash(&shader[1..])
                 })
         {
             revised.insert(n);
