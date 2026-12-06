@@ -534,12 +534,29 @@ fn card_memory(memory: &MemoryProperties) -> Option<(u32, u64)> {
         );
         return None;
     }
-    Some((
-        kind as u32,
-        reached
-            .saturating_sub(CARD_KEPT_FOR_HOST)
-            .max(CARD_FOR_TITLE_AT_LEAST),
-    ))
+    let room = reached
+        .saturating_sub(CARD_KEPT_FOR_HOST)
+        .max(CARD_FOR_TITLE_AT_LEAST);
+    Some((kind as u32, room_asked(reached).unwrap_or(room)))
+}
+
+/// `VICTORY_CARD_FOR_TITLE_MB`: the card's room for title memory, in MiB,
+/// instead of what [`CARD_KEPT_FOR_HOST`] leaves (made for 16 GB cards: an
+/// 8 GB card gives the title [`CARD_FOR_TITLE_AT_LEAST`], and its 1.2 GB
+/// write-combined pool starts in RAM, read by the card over the bus). At
+/// least 256 MiB, and 2 GiB of the card kept for the textures' host copies.
+fn room_asked(reached: u64) -> Option<u64> {
+    let mb: u64 = std::env::var("VICTORY_CARD_FOR_TITLE_MB")
+        .ok()?
+        .trim()
+        .parse()
+        .ok()?;
+    let room = (mb << 20).clamp(256 << 20, reached.saturating_sub(2 << 30).max(256 << 20));
+    tracing::info!(
+        card_mb_for_title = room >> 20,
+        "unified memory: the card's room for title memory as asked (VICTORY_CARD_FOR_TITLE_MB)"
+    );
+    Some(room)
 }
 
 fn load() -> Option<Um> {
