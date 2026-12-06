@@ -243,6 +243,11 @@ VICTORY_PAGE_PASS_MS=400
 # label: Paging amount per pass
 VICTORY_PAGE_MOVE_MB=32
 
+# Free VRAM kept unallocated by paged title memory promotions, in MiB (384 to 2048; default 768).
+# choices: 384|512|768|1024
+# label: Paging VRAM reserve (MiB)
+VICTORY_PAGE_RESERVE_MB=
+
 # Adjust the paging budget using migration time and present intervals.
 # label: Adaptive paging
 VICTORY_PAGE_ADAPTIVE=

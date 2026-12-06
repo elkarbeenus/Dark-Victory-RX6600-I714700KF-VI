@@ -67,6 +67,7 @@ The audio coprocessor's convolutions (reverbs) are not computed. A convolution w
 | `VICTORY_PAGES` | unset | 0, 1 | `0`: no title-memory paging; memory stays where it starts (RAM or card) |
 | `VICTORY_PAGE_PASS_MS` | `400` | 200, 400, 800 | Paging interval in ms |
 | `VICTORY_PAGE_MOVE_MB` | `32` | 16, 32, 64, 128 | Paging pass budget in MiB |
+| `VICTORY_PAGE_RESERVE_MB` | `768` | 384 to 2048 | Free VRAM kept unallocated by paged title memory promotions (in MiB; lower values such as `512` help 8 GB cards keep pages resident during long sessions while preserving the 384 MiB low-memory watermark) |
 | `VICTORY_PAGE_ADAPTIVE` | unset | 0, 1 | Adjusts the paging budget using migration time and present intervals |
 | `VICTORY_RESIDENCY_STICKY` | unset | 0, 1 | Stops pages going to the card only to come back when the CPU touches them: a pool (not write-combined) whose recent promotions mostly came back sends only its 16 hottest pages a pass until that falls under a quarter, a page a touch brought down waits 10 s before it goes up again, and at most 64 pages go down for a touch a pass. Paging (AMD with this repo's Mesa) only |
 | `VICTORY_KICK_SPLIT` | unset | 0, 32, 64, 128 (pages) | Sends a paging pass's moves to the driver in chunks of at most so many 64 KiB pages instead of all at once, so no single move holds the card's page tables for long. Paging only |
