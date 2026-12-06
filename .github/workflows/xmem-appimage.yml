@@ -16,7 +16,9 @@ name: xmem AppImage
 # on xmem takes the built drivers from its cache, as every push does.
 on:
   push:
-    branches: ['xmem', 'xmem-release/**']
+    # auto/**: branches of the Claude Code session on the owner's PC, in the
+    # private repo elkarbeenus/test (06.12.2026): built there, not released.
+    branches: ['xmem', 'xmem-release/**', 'auto/**']
   workflow_dispatch:
     inputs:
       release_tag:
@@ -29,6 +31,9 @@ permissions:
 
 jobs:
   windows:
+    # Not for the backup of xmem in the private repo elkarbeenus/test (each
+    # backup push built everything there); its auto/ branches build.
+    if: github.repository != 'elkarbeenus/test' || github.ref != 'refs/heads/xmem'
     runs-on: windows-latest
     timeout-minutes: 90
     env:
@@ -56,6 +61,7 @@ jobs:
           path: exe/
 
   mesa:
+    if: github.repository != 'elkarbeenus/test' || github.ref != 'refs/heads/xmem'
     # RADV from Mesa 26.3.1 with VIctory-xmem's patch (patches/mesa.patch:
     # the title's memory mapped into the card). Ubuntu 22.04: no newer
     # glibc than SteamOS's.
@@ -99,6 +105,7 @@ jobs:
     # d3d12core.dll; DXVK's dxgi.dll and Microsoft's DXC as its setup.sh
     # fetches them, their checksums checked. Debian 13: MinGW-w64 12's
     # headers (Ubuntu 24.04's 11 lack PATHCCH_NONE, which it uses).
+    if: github.repository != 'elkarbeenus/test' || github.ref != 'refs/heads/xmem'
     runs-on: ubuntu-latest
     container: debian:trixie
     timeout-minutes: 45
@@ -194,6 +201,7 @@ jobs:
           path: out/
 
   wineserver:
+    if: github.repository != 'elkarbeenus/test' || github.ref != 'refs/heads/xmem'
     # Proton's wineserver with the view tree (packaging/wineserver). If this
     # job fails, the AppImage is packed without it and Proton's own is used.
     runs-on: ubuntu-latest
@@ -261,6 +269,7 @@ jobs:
 
 
   menu:
+    if: github.repository != 'elkarbeenus/test' || github.ref != 'refs/heads/xmem'
     # The launcher's settings menu (packaging/menu): a Linux program, built
     # on an older Ubuntu so that its C library is no newer than SteamOS's.
     runs-on: ubuntu-22.04

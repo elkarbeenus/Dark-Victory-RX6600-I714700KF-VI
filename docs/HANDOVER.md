@@ -72,8 +72,11 @@ eigene bessere Ideen sind erwünscht.
 ## Automatisierung auf dem PC des Besitzers (Claude Code lokal, ab 06.12.2026)
 Auf seinem SteamOS-PC läuft Claude Code. Es soll selbstständig im Kreis arbeiten: ändern → pushen → CI → Release →
 AppImage aktualisieren → messen → auswerten → nächste Änderung, ohne sein Zutun. Er kann jederzeit unterbrechen.
-- Repo dort klonen (Zweig `xmem`), `gh` meldet der Besitzer selbst an. Vor jeder Arbeit
-  `git pull --rebase origin xmem`: auch eine Cloud-Sitzung arbeitet an diesem Zweig.
+- Repo dort klonen (Zweig `xmem`), `gh` meldet der Besitzer selbst an. Die lokale Sitzung arbeitet **nur im
+  privaten Repo elkarbeenus/test, Zweig `auto/lokal`** (Zweige `auto/**` bauen dort per Push, ohne Release;
+  sonst `gh workflow run xmem-appimage.yml -R elkarbeenus/test --ref auto/lokal`), AppImage aus dem Artefakt
+  `Leonuesen-xmem-AppImage` (`gh run download`). Ins öffentliche Repo pusht sie nicht; Übernahmen von dort nach
+  `xmem` entscheidet der Besitzer. Die Backups (`xmem`, `main` in test) bauen dort nicht mehr.
 - AppImage: auf der externen SSD neben dem Spielordner (Pfad im Master-Log, Zeile `AppImage:`). Aktualisieren:
   `gh release download <tag> -R elkarbeenus/Dark-Victory-RX6600-I714700KF-VI -p 'Leonuesen-xmem-x86_64.AppImage*'`,
   `sha256sum -c Leonuesen-xmem-x86_64.AppImage.sha256`, das alte als `.bak` behalten, ersetzen, `chmod +x`.
