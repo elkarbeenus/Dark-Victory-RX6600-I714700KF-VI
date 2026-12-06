@@ -2254,7 +2254,7 @@ bench_run() {
 	[[ "$minutes" =~ ^[0-9]+$ ]] && ((minutes >= 1 && minutes <= 240)) || die "--bench: minutes 1 to 240 (got $minutes)"
 	dir="$LOG_DIR/bench-$(date +%Y%m%d-%H%M%S)-$route"
 	mkdir -p "$dir"
-	export VICTORY_BENCH="$([[ "${LEONUESEN_RT:-0}" == 1 ]] && echo rt || echo nort)" VICTORY_BENCH_MINUTES="$minutes"
+	export VICTORY_BENCH="$([[ "${LEONUESEN_RT:-0}" == 1 ]] && echo rt || echo nort)" VICTORY_BENCH_MINUTES="$minutes" VICTORY_BENCH_SHOTS="${VICTORY_BENCH_SHOTS:-4}"
 	export VICTORY_BENCH_DIR
 	VICTORY_BENCH_DIR="$(winpath "$dir")"
 	if [[ "$route" != none ]]; then export VICTORY_BENCH_ROUTE="$route"; else unset VICTORY_BENCH_ROUTE; fi

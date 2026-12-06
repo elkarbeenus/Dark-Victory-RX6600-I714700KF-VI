@@ -31,6 +31,29 @@ struct Run {
     ram_peak: u64,
     /// Seconds from the route's start to the frame the route stopped on.
     route_stopped_at: Option<f64>,
+    /// The last frames read back, oldest first (`VICTORY_BENCH_SHOTS`).
+    shots: Vec<Option<ReadBack>>,
+}
+
+/// How many frames in a row end a run, each saved (`VICTORY_BENCH_SHOTS`,
+/// 1 to 8; 1 by default: `screenshot.png` alone). With more, the frames
+/// before the last are `shot-1.png` ... and `bench_stats.txt` gets
+/// `flicker=`: the mean change of a pixel between frames in a row, in
+/// percent of full scale (with the camera still: what flickers).
+fn shots_wanted() -> usize {
+    std::env::var("VICTORY_BENCH_SHOTS")
+        .ok()
+        .and_then(|v| v.trim().parse::<usize>().ok())
+        .map_or(1, |n| n.clamp(1, 8))
+}
+
+/// Keeps the frame read back at a run's end; the frames to save once there
+/// are as many as asked for.
+pub(crate) fn keep(shot: Option<ReadBack>) -> Option<Vec<Option<ReadBack>>> {
+    with(|r| {
+        r.shots.push(shot);
+        (r.shots.len() >= shots_wanted()).then(|| std::mem::take(&mut r.shots))
+    })
 }
 
 /// How a run's route frames are summarized and labelled.
@@ -242,14 +265,32 @@ pub(crate) fn read_back(
 
 /// Writes the screenshot (if the last frame was read back) and the figures,
 /// and ends the game.
-pub(crate) fn finish(shot: Option<ReadBack>) -> ! {
+pub(crate) fn finish(shots: Vec<Option<ReadBack>>) -> ! {
     let folder = PathBuf::from(std::env::var_os("VICTORY_BENCH_DIR").unwrap_or_default());
     let mut text = String::new();
-    if let Some((buffer, footprint)) = shot {
-        match save(&buffer, &footprint, &folder.join("screenshot.png")) {
-            Ok((w, h)) => text.push_str(&format!("width={w}\nheight={h}\n")),
+    let count = shots.len();
+    let mut frames: Vec<Vec<u8>> = Vec::new();
+    for (i, shot) in shots.into_iter().enumerate() {
+        let Some((buffer, footprint)) = shot else {
+            continue;
+        };
+        let name = if i + 1 == count {
+            "screenshot.png".to_string()
+        } else {
+            format!("shot-{}.png", i + 1)
+        };
+        match save(&buffer, &footprint, &folder.join(name)) {
+            Ok((w, h, rgb)) => {
+                if i + 1 == count {
+                    text.push_str(&format!("width={w}\nheight={h}\n"));
+                }
+                frames.push(rgb);
+            }
             Err(e) => tracing::warn!(error = %e, "benchmark: no screenshot"),
         }
+    }
+    if let Some(f) = flicker(&frames) {
+        text.push_str(&format!("flicker={f:.2}\n"));
     }
     let route = bench::route();
     let state = bench::route_state();
@@ -306,7 +347,7 @@ fn save(
     buffer: &ID3D12Resource,
     footprint: &D3D12_PLACED_SUBRESOURCE_FOOTPRINT,
     path: &std::path::Path,
-) -> Result<(u32, u32), String> {
+) -> Result<(u32, u32, Vec<u8>), String> {
     let f = footprint.Footprint;
     let rgb: fn(&[u8]) -> [u8; 3] = match f.Format {
         DXGI_FORMAT_R8G8B8A8_UNORM | DXGI_FORMAT_R8G8B8A8_UNORM_SRGB => |p| [p[0], p[1], p[2]],
@@ -337,7 +378,25 @@ fn save(
         buffer.Unmap(0, None);
     }
     std::fs::write(path, png(f.Width, f.Height, &raw)).map_err(|e| e.to_string())?;
-    Ok((f.Width, f.Height))
+    Ok((f.Width, f.Height, raw))
+}
+
+/// The mean change of a byte between frames in a row, in percent of full
+/// scale; none with fewer than two frames of one size.
+fn flicker(frames: &[Vec<u8>]) -> Option<f64> {
+    let pairs: Vec<f64> = frames
+        .windows(2)
+        .filter(|w| w[0].len() == w[1].len() && !w[0].is_empty())
+        .map(|w| {
+            let sum: u64 = w[0]
+                .iter()
+                .zip(&w[1])
+                .map(|(a, b)| u64::from(a.abs_diff(*b)))
+                .sum();
+            sum as f64 / w[0].len() as f64 / 255.0 * 100.0
+        })
+        .collect();
+    (!pairs.is_empty()).then(|| pairs.iter().sum::<f64>() / pairs.len() as f64)
 }
 
 /// A PNG of rows of RGB, each behind its filter byte.
@@ -372,6 +431,13 @@ fn png(width: u32, height: u32, raw: &[u8]) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn flicker_is_the_mean_change_between_frames() {
+        assert_eq!(flicker(&[vec![0, 0]]), None);
+        let f = flicker(&[vec![0, 0], vec![255, 0], vec![255, 0]]).unwrap();
+        assert!((f - 25.0).abs() < 1e-9);
+    }
 
     #[test]
     fn route_accounting_covers_every_state_and_stop_time() {

@@ -8930,8 +8930,8 @@ impl Host {
             if let Some((buffer, footprint)) = capture {
                 crate::capture::save_read_back(frame, &buffer, &footprint);
             }
-            if last {
-                crate::bench::finish(shot);
+            if last && let Some(shots) = crate::bench::keep(shot) {
+                crate::bench::finish(shots);
             }
             #[cfg(feature = "diagnostics")]
             crate::replay::record::present(texture, state);
