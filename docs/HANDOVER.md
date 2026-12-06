@@ -145,6 +145,14 @@ AppImage aktualisieren → messen → auswerten → nächste Änderung, ohne sei
   15,5 fps (1 % 8,3; Karte oft nur 30–60 % busy, title-main ~75 %, FSR-FG-Threads 60–90 %). Stand (`none`, 2 min):
   Frame-Gen an 20,1/20,1 → aus 25,5/25,8 (+27 %; daher test.9: Series S ohne Frame-Gen). `walk` Frame-Gen aus 28,9.
   Sende-Thread: busy ~48 ms je Bild bei 20 fps (Titel wartet ~32 ms am Present im Flug): nächster Hebel.
+- **06.12. spät (test.9, Series S, `none` 3 = 2 min Daten):** Basis 25,3/25,0 fps (1 % 16,9/16,2). Ohne Gewinn:
+  Paging 24,0/25,2, wave32 24,1 (erster Lauf Shaderbau), Preset low 25,2 (Bäume unscharf: abgelehnt), 1 Kaskade
+  25,0, Takt 16,7 ms 25,2 (1 % 17,6), Takt 0 25,1. **Befund:** Die Karte ist 100 % belegt (`clock busy_percent`),
+  der Relay-Thread wartet ~34 ms je Bild auf sie; Preset/Auflösung ändern nichts → feste Arbeit je Bild:
+  ~10.800 Dispatches (Mesh ~4.500 à ~2 µs = 9 ms, Compute ~2.500 = 19 ms), ~890 Barrieren-Gruppen des Titels je Bild,
+  ~710 davon warten (687 auf „alle Shader“). test.10 misst mit `VICTORY_WAITS=none|compute`, was die Wartepunkte
+  kosten (nur Messung, Artefakte). Bei großem Abstand: korrektes Verengen (nur auf Stufen warten, die seit dem
+  letzten Warten liefen).
 - **Messen**: `runs/ab.sh` im lokalen Ordner (nicht im Repo) startet Läufe nacheinander, `LEONUESEN_IN_TERMINAL=1`
   (sonst bleibt je Lauf ein Konsolenfenster mit `--hold` offen). Eigene Runde: `--record` (Besitzer spielt sie
   einmal), dann `--bench replay 3`. Das Spiel lädt nicht am Speicherort, daher setzt replay an den Aufnahme-Start.

@@ -30,6 +30,11 @@ in RAM and the card reads it over the bus.
 
 ## Versions
 
+- `xmem-v0.1.1-test.10` (06.12.2026): the bench saves a frame every 30 s along the run (`along-<s>.png`,
+  `VICTORY_BENCH_SHOT_EVERY`, 0 = off) and four frames at the end with a **flicker**
+  figure in `bench_stats.txt` (mean change between consecutive frames); route `walk` holds the player low after 15 s
+  so the ground loads. Measuring switch `VICTORY_WAITS=none|compute` (off by default, artefacts when on): leaves out
+  the waits of the title's barriers, or makes them wait for compute only, to bound what they cost.
 - `xmem-v0.1.1-test.9` (06.12.2026): **Series S without frame generation** (`LEONUESEN_SERIES_S_FRAMEGEN=1` brings it
   back): it adds no frames there, while its threads and the host FSR feeding it cost a fifth of the frame rate (RX
   6600 XT, standing at the save, two runs each: 20.1/20.1 fps with it, 25.5/25.8 without). **Pad tape**: `--record`
