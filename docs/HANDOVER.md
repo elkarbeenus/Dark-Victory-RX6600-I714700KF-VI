@@ -101,7 +101,7 @@ AppImage aktualisieren → messen → auswerten → nächste Änderung, ohne sei
   Historien sind nicht verwandt: Updates per `git diff <alt> <neu> | git apply --3way --index`.
 - PRs holen: `git fetch https://github.com/lobomfz/VIctory-xmem +refs/pull/N/head:refs/pr/N`, dann
   `git diff $(git merge-base xm/main refs/pr/N) refs/pr/N > pN.patch; git apply --3way --index pN.patch`.
-- **Jede Runde prüfen** (Wunsch des Besitzers): neue PRs/Commits upstream. Bis #703 gesichtet (06.12. spät).
+- **Jede Runde prüfen** (Wunsch des Besitzers): neue PRs/Commits upstream. Bis #708 gesichtet (06.12. spät; #704–#708 CPU-seitig bzw. auf #693 aufbauend, für uns derzeit ohne Nutzen: die Karte begrenzt).
   Übernommen (nicht gemergt upstream): #562, #588, #596, #611, #666, #668, #669, #671,
   #673, #679, #683, #680, #688, #690, #692 (test.12); Kandidaten: #693/#695/#697 (Shader-ABI, groß), #672; #563 und #547/#554/#457 kamen mit upstream main.
 - Andere Forks (erreichbar 06.12.): Slaktarn700/SlaktarnVI (Licht-Fixes 5177642 übernommen), SandBar-developer/
@@ -154,7 +154,22 @@ AppImage aktualisieren → messen → auswerten → nächste Änderung, ohne sei
   ~710 davon warten (687 auf „alle Shader“). test.10 misst mit `VICTORY_WAITS=none|compute`, was die Wartepunkte
   kosten (nur Messung, Artefakte). Bei großem Abstand: korrektes Verengen (nur auf Stufen warten, die seit dem
   letzten Warten liefen).
-- **Messen**: `runs/ab.sh` im lokalen Ordner (nicht im Repo) startet Läufe nacheinander, `LEONUESEN_IN_TERMINAL=1`
+- **06.12. Nacht (test.10–13), Ergebnisse:** `VICTORY_WAITS=none` ~29 (Bild weiß, an der 30er-Grenze),
+  `=compute` 26,0 vs. 25,0 → Wartepunkte kosten ~3 ms, korrekt holbar nur ~1–2 %. Kartenplatz für Titelspeicher
+  (`VICTORY_CARD_FOR_TITLE_MB` 2048/2560, Pool wandert auf die Karte, VRAM 4,8→5,9 GB): 25,0/25,2 vs. 25,3 → kein
+  Speicher-/PCIe-Engpass (Link ist PCIe 4.0 **x16**). Engine-Einstellungen (#680, `VICTORY_RAGE_SETTINGS`): Effekte
+  aus 25,5, Schatten aus 25,2 vs. 25,4 → **nicht qualitätsgebunden**. Karte dabei 2,6 GHz, 96 % busy, nur ~72 W von
+  130 W: das Frontend (≈10.800 kleine Draws/Dispatches je Bild, ~2 µs Fixkosten) begrenzt. Folgerung: Qualität
+  bleibt hoch; Hebel sind weniger Aufrufe/Zustandswechsel und Frame-Gen. **Lossless ×2** (lsfg-vk 2.0, eigene
+  Lossless.dll): nativ ~24,4 statt 26,5 in der ruhigen Phase → ~48 fps Ausgabe; ab test.14 zählt HUD/Bench das
+  (`LSFG x2: N FPS out`, `output_average`). Startfenster des Besitzers auf `LEONUESEN_LSFG=2`, `FRAMEGEN=0` gestellt.
+- **06.12. ~22:45 (test.13/14):** Root-Bind-Cache (#677) 23,9 vs 24,0: aus. Lossless ×2, zwei Paare: Ausgabe
+  45,9–47,2 fps; fester Takt 40 ms ohne Wirkung (Paare widersprüchlich). Renderskala 0,5: 26,8 (+7 % bei −44 %
+  Pixeln) → Fixkosten je Aufruf dominieren; Skala 1,0 stürzt auf Series S ab (exit 3). **Offen/nächster Schritt:**
+  Ergebnis `t14-lsfg-perf` (LSFGVK_PERFORMANCE_MODE=1, FLOW_SCALE=0.75) gegen `t14-lsfg-c` in `runs/ab.log`
+  auswerten; wenn billiger und ohne sichtbare Artefakte → im Launcher als Standard für LSFG setzen (Ziel 50).
+  Danach: Fixkosten je Draw/Dispatch im Treiber (RADV) bzw. vkd3d untersuchen.
+- **Messen**: `runs/ab.sh` (nimmt je Lauf Takt/Last/Watt der Karte lesend mit: `runs/<label>.clk`) im lokalen Ordner (nicht im Repo) startet Läufe nacheinander, `LEONUESEN_IN_TERMINAL=1`
   (sonst bleibt je Lauf ein Konsolenfenster mit `--hold` offen). Eigene Runde: `--record` (Besitzer spielt sie
   einmal), dann `--bench replay 3`. Das Spiel lädt nicht am Speicherort, daher setzt replay an den Aufnahme-Start.
 - Series X: ca. 14–22 fps nativ, 28–40 mit Frame-Gen. Series S: 18–25; mit Spielgrafik „game“ + Async Compute
