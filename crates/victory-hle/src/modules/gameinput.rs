@@ -505,7 +505,9 @@ fn pad_only() -> bool {
     *ON.get_or_init(|| {
         let on = std::env::var("VICTORY_PAD_ONLY").is_ok_and(|v| v.trim() == "1");
         if on {
-            tracing::info!("keyboard and mouse ignored while a pad is connected (VICTORY_PAD_ONLY=1)");
+            tracing::info!(
+                "keyboard and mouse ignored while a pad is connected (VICTORY_PAD_ONLY=1)"
+            );
         }
         on
     })
@@ -1064,7 +1066,11 @@ impl State {
         // pad's menu button; A as Enter; the triggers as mouse buttons).
         let pad_only = any_pad && pad_only();
         let keys = if pad_only { Vec::new() } else { keys };
-        let stand_in = if pad_only { PadState::default() } else { stand_in };
+        let stand_in = if pad_only {
+            PadState::default()
+        } else {
+            stand_in
+        };
         if one_pad {
             let pad = pads.into_iter().flatten().fold(stand_in, merged);
             self.update(devices, FALLBACK, Some(Value::Pad(pad)), now, &mut events);
@@ -1880,8 +1886,38 @@ mod host {
         }
     }
 
+    /// The first pad written to the pad tape (the route `record`).
+    fn tape_record(pad: &PadState) {
+        victory_core::pad_tape::record(&victory_core::pad_tape::Sample {
+            buttons: pad.buttons,
+            axes: [
+                pad.left_trigger,
+                pad.right_trigger,
+                pad.left_x,
+                pad.left_y,
+                pad.right_x,
+                pad.right_y,
+            ],
+        });
+    }
+
     impl Source for Host {
         fn pad(&mut self, slot: usize) -> Option<PadState> {
+            // A pad tape played back (the route `replay`) is the first pad,
+            // whatever is connected.
+            if slot == 0
+                && let Some(s) = victory_core::pad_tape::playing()
+            {
+                return Some(PadState {
+                    buttons: s.buttons,
+                    left_trigger: s.axes[0],
+                    right_trigger: s.axes[1],
+                    left_x: s.axes[2],
+                    left_y: s.axes[3],
+                    right_x: s.axes[4],
+                    right_y: s.axes[5],
+                });
+            }
             #[allow(unused_mut)]
             let mut pad = match self.xinput(slot) {
                 Some(pad) => {
@@ -1916,6 +1952,9 @@ mod host {
             // connected the start screen listens to it.
             if slot == 0 && victory_core::bench::presses_enter() {
                 pad.buttons |= A;
+            }
+            if slot == 0 {
+                tape_record(&pad);
             }
             Some(pad)
         }
@@ -2149,7 +2188,10 @@ mod host {
         let mut held = Vec::new();
         if let Some(path) = &*FILE {
             let mut from = FROM_FILE.lock().unwrap_or_else(PoisonError::into_inner);
-            if from.0.is_none_or(|at| at.elapsed() >= Duration::from_millis(30)) {
+            if from
+                .0
+                .is_none_or(|at| at.elapsed() >= Duration::from_millis(30))
+            {
                 from.0 = Some(Instant::now());
                 from.1 = std::fs::read_to_string(path)
                     .unwrap_or_default()

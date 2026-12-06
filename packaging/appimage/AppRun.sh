@@ -17,10 +17,13 @@
 #      of its own, kdialog or zenity as a fallback) over the running game,
 #      with restart and quit.
 #
-# Commands: (none) | --setup | --prebuild | --run | --bench | --capture |
+# Commands: (none) | --setup | --prebuild | --run | --bench | --record | --capture |
 #           --diag | --update | --report | --log | --version | --help
 #   --run starts the title with the saved settings, no start window;
-#   --bench [downtown|drive|walk|none] [minutes] a measuring run without hands
+#   --record plays with the saved settings and records the first pad from
+#   the moment the player is in the world (route.tape in the data folder);
+#   --bench [downtown|drive|walk|replay|none] [minutes] a measuring run without hands
+#   (replay: the recorded pad played back, the player as the person played)
 #   (xmem's benchmark: the start screens passed by itself, the player taken
 #   along a route, the game ends by itself after the minutes, 5 by default;
 #   results in the log folder, bench-<time>-<route>/bench_stats.txt and the
@@ -74,6 +77,8 @@ CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/leonuesen"
 DATA_ROOT="${XDG_DATA_HOME:-$HOME/.local/share}/leonuesen"
 CONF="$CONFIG_DIR/launcher.conf"
 LOG_DIR="$DATA_ROOT/logs"
+# The pad tape of --record, played back by --bench replay.
+PAD_TAPE="$DATA_ROOT/route.tape"
 PREFIX="$DATA_ROOT/prefix-xmem"
 # The Dark line keeps caches of its own: the other lines' translators and
 # pipeline libraries are not this one's.
@@ -1497,6 +1502,11 @@ dark_profile() {
 					set+=(VICTORY_FSR_4K=balanced)
 				fi
 				log "frame generation: on, with FSR 4 $VICTORY_FSR_4K to the output"
+			elif [[ "${LEONUESEN_SERIES_S_FRAMEGEN:-0}" != 1 ]]; then
+				# Series S: it adds no frames there, but its threads and the host
+				# FSR feeding it cost a fifth of the frame rate (xmem test.8, RX
+				# 6600 XT, standing: 20.1 fps with it, 25.6 without).
+				log "frame generation: off on Series S (it adds no frames there and cost 20 % of the frame rate; LEONUESEN_SERIES_S_FRAMEGEN=1 turns it on)"
 			else
 				# Series S (test.10, experimental): the title's own FSR
 				# (720p -> 1080p, upscaler 7) served on the host, whose
@@ -2234,7 +2244,13 @@ play() {
 # written beside them.
 bench_run() {
 	local route="$1" minutes="$2" dir rc
-	[[ "$route" =~ ^(downtown|drive|walk|none)$ ]] || die "--bench: route downtown, drive, walk or none (got $route)"
+	[[ "$route" =~ ^(downtown|drive|walk|replay|none)$ ]] || die "--bench: route downtown, drive, walk, replay or none (got $route)"
+	if [[ "$route" == replay ]]; then
+		[[ -s "$PAD_TAPE" ]] || die "--bench replay: no pad tape yet ($PAD_TAPE): record one with --record"
+		export VICTORY_PAD_REPLAY
+		VICTORY_PAD_REPLAY="$(winpath "$PAD_TAPE")"
+		log "benchmark: the pad tape $PAD_TAPE played back ($(wc -l <"$PAD_TAPE") changes)"
+	fi
 	[[ "$minutes" =~ ^[0-9]+$ ]] && ((minutes >= 1 && minutes <= 240)) || die "--bench: minutes 1 to 240 (got $minutes)"
 	dir="$LOG_DIR/bench-$(date +%Y%m%d-%H%M%S)-$route"
 	mkdir -p "$dir"
@@ -2255,6 +2271,28 @@ bench_run() {
 		while IFS= read -r line; do log "bench| $line"; done <"$dir/bench_stats.txt"
 	else
 		log "benchmark: no figures written (bench_stats.txt missing; exit code $rc): see the program log"
+	fi
+	return "$rc"
+}
+
+# Records the pad for --bench replay (test.9): the title with the saved
+# settings and no start window; once the player is in the world (and 15 s
+# more; noon, clear weather) the first pad is written to the tape until the
+# game ends. The tape goes to $PAD_TAPE when the run gave one.
+record_run() {
+	local part="$PAD_TAPE.part" rc
+	rm -f "$part"
+	export VICTORY_BENCH_ROUTE=record VICTORY_PAD_RECORD
+	VICTORY_PAD_RECORD="$(winpath "$part")"
+	section "Pad recording"
+	log "recording: load the save, wait until the clock shows 12:00 (about 15 s in the world), then play the route; end the game when done. Tape: $PAD_TAPE"
+	play
+	rc=$?
+	if [[ -s "$part" ]]; then
+		mv -f "$part" "$PAD_TAPE"
+		log "recording: tape kept, $(wc -l <"$PAD_TAPE") changes, $(tail -n 1 "$PAD_TAPE" | cut -d' ' -f1) s: $PAD_TAPE"
+	else
+		log "recording: no tape written (exit code $rc); the earlier one kept"
 	fi
 	return "$rc"
 }
@@ -2284,6 +2322,7 @@ main() {
 	--prebuild) setup_proton; setup_game; prebuild ;;
 	--run) setup_proton; setup_game; prepare; play ;;
 	--bench) setup_proton; setup_game; prepare; bench_run "${2:-downtown}" "${3:-5}" ;;
+	--record) setup_proton; setup_game; prepare; record_run ;;
 	--capture) setup_proton; setup_game; play capture ;;
 	--diag) setup_proton; setup_game; prepare; play diag ;;
 	"")

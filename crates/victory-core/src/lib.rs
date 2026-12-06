@@ -6,6 +6,7 @@
 //! * [`logging`]: one tracing setup for all binaries.
 
 pub mod bench;
+pub mod pad_tape;
 pub mod config;
 pub mod logging;
 pub mod menu;

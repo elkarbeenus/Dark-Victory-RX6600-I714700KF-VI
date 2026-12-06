@@ -74,6 +74,12 @@ pub enum Route {
     /// each way). Moved by the route, not by the game's AI: the same scenes
     /// on every run, as when playing on foot and looking about.
     Walk,
+    /// `record`: nothing moved by the route; from its start the first pad is
+    /// written to the tape `VICTORY_PAD_RECORD` names (played normally).
+    Record,
+    /// `replay`: the tape `VICTORY_PAD_REPLAY` names played back as the first
+    /// pad from the route's start: the player as the person played.
+    Replay,
 }
 
 impl Route {
@@ -83,6 +89,8 @@ impl Route {
             "downtown" => Some(Route::Downtown),
             "drive" => Some(Route::Drive),
             "walk" => Some(Route::Walk),
+            "record" => Some(Route::Record),
+            "replay" => Some(Route::Replay),
             _ => None,
         }
     }
@@ -93,6 +101,8 @@ impl Route {
             Route::Downtown => "downtown",
             Route::Drive => "drive",
             Route::Walk => "walk",
+            Route::Record => "record",
+            Route::Replay => "replay",
         }
     }
 }

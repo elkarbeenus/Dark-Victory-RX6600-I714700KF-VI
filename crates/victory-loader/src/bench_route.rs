@@ -770,6 +770,8 @@ enum Phase {
     /// walk: the player held high over the start until the ground loads.
     WalkGround(Instant),
     Walk(Walk),
+    /// record, replay: the pad tape's clock runs; the route moves nothing.
+    Tape,
     Stopped,
 }
 
@@ -1024,6 +1026,7 @@ impl Driver {
                 walk.step()?;
                 Phase::Walk(walk)
             }
+            Phase::Tape => Phase::Tape,
             Phase::Stopped => Phase::Stopped,
         };
         Ok(())
@@ -1062,6 +1065,21 @@ impl Driver {
                     "bench route: drive: waiting for the ground at ({x:.0}, {y:.0}) to load"
                 );
                 Phase::DriveGround(Instant::now())
+            }
+            Route::Record | Route::Replay => {
+                // The player where the save left them; the pad does the rest.
+                if !bench::try_start_route() {
+                    return Err(RouteError::Failed(
+                        "the benchmark route state changed before start".into(),
+                    ));
+                }
+                victory_core::pad_tape::start();
+                self.started = true;
+                tracing::info!(
+                    route = self.route.name(),
+                    "bench route: the pad tape's clock starts (the player where the save left them)"
+                );
+                Phase::Tape
             }
             Route::Walk => {
                 let (x, y) = bench::DRIVE_WAYPOINTS[0];
@@ -1448,7 +1466,7 @@ pub unsafe fn apply_asked(base: usize, size: usize) {
         bench::set_route_state(RouteState::Failed);
     };
     let Some(route) = bench::route() else {
-        return give_up("not a route (downtown or drive)");
+        return give_up("not a route (downtown, drive, walk, record or replay)");
     };
     // The PE header's timestamp.
     let stamp = (|| {
