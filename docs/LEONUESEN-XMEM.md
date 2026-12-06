@@ -30,6 +30,13 @@ in RAM and the card reads it over the bus.
 
 ## Versions
 
+- `xmem-v0.1.1-test.7` (06.12.2026): the patched FSR 3 frame-generation passes (`bin/fidelityfx/fg-edge`,
+  `fg-vehicle`: screen-edge fade and player-vehicle correction, xmem PR #588's) are in the AppImage, built in CI as
+  xmem's `setup.sh fsr4` builds them (Linux DXC 1.9.2609, FidelityFX SDK 7539ae8, `tools/build-fsr3-framegen.sh`).
+  Before, only the two FidelityFX DLLs were packed: the layer found no passes beside the frame-generation DLL, so
+  the vehicle correction was never on and the car's rear smeared with frame generation (the warning went to the
+  empty program log). The launcher logs whether the passes are there. `docs/HANDOVER.md` (German) for new sessions,
+  `CLAUDE.md` points to it.
 - `xmem-v0.1.1-test.6` (06.12.2026): from xmem's open pull requests (not merged there yet):
   #669 (the shadow cascades' UINT view read as such: a shader fix), #683 (a branch on a compare of scalars takes every
   lane: no dark-blue rectangles behind boats; a shader fix, 1161 of 4003 shaders change, so the pipelines are made

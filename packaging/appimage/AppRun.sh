@@ -1513,7 +1513,17 @@ dark_profile() {
 	log "pads: XInput, and Sony's and other HID pads read by the layer; Valve's (Steam Controller, Steam Input) left to XInput (VICTORY_PAD_VALVE_HID=1: read too; VICTORY_PAD_GENERIC=0: only Sony's besides XInput)"
 	log "ray tracing: $([[ "${VICTORY_BVH_BUILDER:-0}" == 1 ]] && echo on || echo "off (VICTORY_BVH_BUILDER=1: on)")"
 	xmem_fsr4
-	log "FidelityFX: ${VICTORY_FIDELITYFX_DIR:-none}; frame generation $([[ "${VICTORY_FIDELITYFX_FRAMEGEN:-0}" == 1 ]] && echo on || echo "off (launcher menu: frame generation, or F1)")"
+	log "FidelityFX: ${VICTORY_FIDELITYFX_DIR:-none}; frame generation $([[ "${VICTORY_FIDELITYFX_FRAMEGEN:-0}" == [14] ]] && echo "on (${VICTORY_FIDELITYFX_FRAMEGEN})" || echo "off (launcher menu: frame generation, or F1)")"
+	# The patched FSR 3 passes (screen-edge fade, player-vehicle correction):
+	# in the AppImage since 06.12.2026; the program log says whether they are
+	# active ("player-vehicle correction active").
+	if [[ "${VICTORY_FIDELITYFX_FRAMEGEN:-0}" == [14] ]]; then
+		if [[ -s "$HERE/bin/fidelityfx/fg-vehicle/vehicle-field.dxil" ]]; then
+			log "frame generation: patched FSR 3 passes there (screen-edge fade, player-vehicle correction; VICTORY_FIDELITYFX_FRAMEGEN_FIX_VEHICLE=0 or _FIX_EDGE=0: AMD's)"
+		else
+			log "frame generation: the patched FSR 3 passes are missing from the AppImage: no player-vehicle correction (the car's rear smears)"
+		fi
+	fi
 	log "LOD and culling (xmem): VICTORY_LOD_SCALE=${VICTORY_LOD_SCALE:-unset} VICTORY_SMALL_CULL=${VICTORY_SMALL_CULL:-unset} VICTORY_VEHICLE_LOD_BIAS=${VICTORY_VEHICLE_LOD_BIAS:-unset}"
 	# As run.sh: play in the world takes 10 GiB and more of RAM of its own.
 	local avail

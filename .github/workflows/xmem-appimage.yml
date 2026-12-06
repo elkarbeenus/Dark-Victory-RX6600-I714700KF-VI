@@ -113,7 +113,7 @@ jobs:
         run: |
           apt-get update -qq
           apt-get install -y -qq --no-install-recommends ca-certificates git curl unzip python3 meson ninja-build \
-            gcc-mingw-w64-x86-64-posix g++-mingw-w64-x86-64-posix mingw-w64-tools glslang-tools
+            gcc-mingw-w64-x86-64-posix g++-mingw-w64-x86-64-posix mingw-w64-tools glslang-tools patch
           update-alternatives --set x86_64-w64-mingw32-gcc /usr/bin/x86_64-w64-mingw32-gcc-posix || true
           update-alternatives --set x86_64-w64-mingw32-g++ /usr/bin/x86_64-w64-mingw32-g++-posix || true
           x86_64-w64-mingw32-gcc --version | head -n 1; meson --version; glslangValidator --version | head -n 1
@@ -160,6 +160,28 @@ jobs:
           curl -fsSL -o out/fidelityfx/amd_fidelityfx_framegeneration_dx12.dll "$base/amd_fidelityfx_framegeneration_dx12.dll"
           echo "aad4fccccb29084a655f9a4f9f613bd22c8c03fb4a0f8840148cc6543b4ccace  out/fidelityfx/amd_fidelityfx_upscaler_dx12.dll" | sha256sum -c
           echo "e6843252f58b0341a0d80f6a20bc0d840643ee95bc48c22cac08745344577bb6  out/fidelityfx/amd_fidelityfx_framegeneration_dx12.dll" | sha256sum -c
+      # The patched FSR 3 frame-generation passes victory-gpu swaps in for
+      # AMD's (screen-edge fade, player-vehicle correction; framegen/edge.rs
+      # looks for them beside the frame-generation DLL), built as xmem's
+      # setup.sh fsr4 builds them: Linux DXC, the FidelityFX SDK source of
+      # the DLL's release (v2.4.0), tools/build-fsr3-framegen.sh. Until
+      # 06.12.2026 they were not in the AppImage: the vehicle correction was
+      # never on (the car's rear smeared with frame generation). Not cached
+      # (seconds; the patches may change without vkd3d-proton changing).
+      - name: FSR 3 frame-generation passes
+        run: |
+          curl -fsSL -o dxc-linux.tar.gz https://github.com/microsoft/DirectXShaderCompiler/releases/download/v1.9.2609/linux_dxc_2026_09_28.x86_x64.tar.gz
+          echo "96faadc7f5c282d2ffda49804beb4c3ee38127bc252b723234e3c5cdf7aa39a1  dxc-linux.tar.gz" | sha256sum -c
+          mkdir -p dxc-linux && tar -xzf dxc-linux.tar.gz -C dxc-linux
+          # The SDK's api and fsr3 folders at the DLL's release (setup.sh's FSR3_SDK_REVISION).
+          git init -q ffx-sdk
+          git -C ffx-sdk sparse-checkout set Kits/FidelityFX/api Kits/FidelityFX/framegeneration/fsr3
+          git -C ffx-sdk fetch -q --depth 1 --filter=blob:none https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK 7539ae8b6568ad29ed78a753404351daf3b5cca7
+          git -C ffx-sdk checkout -q FETCH_HEAD
+          mkdir -p out/fidelityfx
+          LD_LIBRARY_PATH="$PWD/dxc-linux/lib" bash tools/build-fsr3-framegen.sh "$PWD/dxc-linux/bin/dxc" "$PWD/ffx-sdk" "$PWD/out/fidelityfx"
+          find out/fidelityfx -name '*.dxil' -printf '%s %p\n' | sort -k2
+          test -s out/fidelityfx/fg-edge/interpolation.dxil && test -s out/fidelityfx/fg-vehicle/vehicle-field.dxil
       - name: Collect
         if: steps.vkd3d.outputs.cache-hit != 'true'
         run: |

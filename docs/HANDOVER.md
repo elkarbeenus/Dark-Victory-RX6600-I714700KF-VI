@@ -1,0 +1,146 @@
+# Übergabe für neue Sitzungen – xmem-Linie (Stand 06.12.2026, xmem-v0.1.1-test.7)
+
+Diese Datei wird bei jeder Änderung an der xmem-Linie mitgepflegt. Eine neue Sitzung liest sie zuerst und setzt hier
+an: Ziele, Arbeitsweise, Stand, Messwerte, offene Punkte, Plan. Den genauen Inhalt jeder Version beschreibt
+`docs/LEONUESEN-XMEM.md` (Abschnitt „Versions“), die Schalter `docs/SETTINGS.md` und `run.conf.default`.
+Antworte dem Besitzer immer auf Deutsch, locker und kurz (er liest oft am Handy). Prüfe den Plan selbst kritisch,
+eigene bessere Ideen sind erwünscht.
+
+## Projekt
+- **Zweig `xmem`** dieses Repos: VIctory-xmem (lobomfz, github.com/lobomfz/VIctory-xmem) mit Leonuesen-Launcher,
+  verpackt als `Leonuesen-xmem-x86_64.AppImage` für SteamOS. Eigene Linie, nie in `main` mergen.
+- Kern von xmem: „unified memory“. Ein gepatchtes RADV (Mesa 26.3.1, `patches/mesa.patch`) legt den Speicher des
+  Titels wie auf der Konsole in die Karte (VRAM + GTT) statt ihn jedes Bild hin und her zu kopieren. Dazu gepatchtes
+  vkd3d-proton 71cae091, DXVK-dxgi, DXC, FidelityFX-DLLs. Braucht **Resizable BAR**.
+- Besitzer und Tester: elkarbeenus. System: Ryzen 7 5800X3D, **RX 6600 XT 8 GB (PCIe 4.0 x8, ReBAR an)**, 32 GB RAM,
+  ASUS B550-F, SteamOS 3.9.5 (Desktop), Proton Experimental, **Steam Controller**. Zwei Monitore: links 1920×1080
+  (dort spielt er), rechts 2560×1080. Spieldateien auf einer externen SSD (USB 3.0).
+- **Geplant: RX 9070 16 GB** (Bestellung ca. Mitte Dezember 2026, 750-W-Netzteil liegt bereit).
+- Repo öffentlich: github.com/elkarbeenus/Dark-Victory-RX6600-I714700KF-VI. **Privates Backup** nach jeder Änderung:
+  `git push -f https://github.com/elkarbeenus/test HEAD:xmem` (der Inhalt dort darf ersetzt werden). Hintergrund:
+  Take-Two ließ Anfang Dezember per DMCA tausende VIctory-Forks auf GitHub sperren (u. a. Marvisak/VIctory,
+  VIctory-NVIDIA). Der Besitzer baut nur für sich.
+
+## Ziele des Besitzers
+1. **Series-S-Profil für die RX 6600 XT, Series-X-Profil für die 9070** („vom Grundprinzip“), automatisch erkannt.
+2. Auf Series S Richtung **30 fps nativ**, ohne dass das Bild zu sehr leidet („sieht schon aus wie PS3/PS4“).
+3. **Besseres Bild**: Schatten nicht zu dunkel, kein Flackern (am Rücken der Figur), Minimap da, keine Artefakte
+   am Heck des Autos mit Frame-Gen. Mit der 9070: **„wie das Original“**.
+4. **Einfacher, sauberer Launcher**: Einstellungen im Startfenster, F1 im Spiel nur für Kleinigkeiten (FPS-Anzeige).
+   Karte erkennen, passende Einstellungen wählen, dem Nutzer sagen, was erkannt wurde.
+5. Regelmäßig bei den anderen Forks und PRs schauen, Sinnvolles übernehmen („alle Hebel in Bewegung setzen“).
+
+## Arbeitsweise (vom Besitzer so gewünscht)
+- Kleine Schritte: vorbauen und über CI testen (Push auf `xmem`), **ohne Release**.
+- Größere Pakete: bauen **und** releasen („wenn wir was bauen, dann auch releasen“), gebündelt statt vieler Releases.
+  Sagt er „testen, bauen, releasen“, direkt durchziehen.
+- Über **Meilensteine** auf dem Laufenden halten (kurze Nachricht, wenn ein Schritt fertig ist).
+- Nach jeder Änderung: `docs/LEONUESEN-XMEM.md` (Versionsliste) und diese Datei pflegen, Backup nach `test`.
+- Er schickt Logs (Master-Log neben dem AppImage, `~/.local/share/leonuesen/logs/`), MangoHud-Werte, Screenshots.
+  Er verwechselt manchmal Logs verschiedener Builds: Version oben im Log prüfen (`===== Leonuesen xmem vX test N`).
+
+## Feste Regeln
+- Niemals Spieldaten in Commits, Issues oder PRs (keine Archive, Programme, Shader, Logs, die sie zitieren).
+- Keine Schlüssel, keine Entschlüsselung, keine Schutz-Umgehung, nichts online.
+- Doku neutral, ohne Spielnamen („der Titel“).
+- **Jede Änderung abschaltbar** (Umgebungsvariable). Ausnahmen bisher: die Shader-Fixes aus xmem-PR #669/#683 und
+  die Korrektheits-Fixes #666/#668/#671 (test.6). Wenn etwas schlechter aussieht, als Erstes diese verdächtigen.
+- Übernahmen aus Forks einzeln, nie Voll-Merge; Herkunft im Commit nennen (`From xmem PR #N: …`, Co-Authored-By).
+- Der normale Updater (main, `releases/latest` = v0.9.0-test.39) darf xmem nie anbieten: xmem-Releases sind
+  **Pre-Releases** mit `--latest=false`.
+- Commits enden mit `Co-Authored-By:` und der Session-Zeile der Umgebung.
+
+## Bauen und Veröffentlichen
+- Lokal geht kein Windows-Build; die Rust-Toolchain des Workspace (1.98.1) lässt sich hier nicht laden. Rust prüft
+  nur CI. Lokal gehen: `cargo check` in `packaging/menu` (Startfenster, Edition 2021: keine let-chains) und
+  `bash packaging/appimage/test_launcher.sh` (Launcher-Tests), `bash -n packaging/appimage/AppRun.sh`.
+- **Push auf `xmem`** startet `.github/workflows/xmem-appimage.yml`: Jobs windows (victory.exe + Diagnose-Build),
+  mesa (RADV, Cache-Schlüssel aus `build-radv.sh` + `mesa.patch`), vkd3d (Cache aus `VKD3D_COMMIT` + Patches),
+  wineserver, menu, appimage (Launcher-Tests, Packen).
+- **Release**: `gh workflow run xmem-appimage.yml --ref xmem -f release_tag=xmem-v0.1.1-test.N`
+  (Tag-Muster `xmem-vX.Y.Z-test.N`). Nicht mehr über den Zweig `xmem-release/<tag>`: Caches gehören zum Zweig, dort
+  wurden RADV und vkd3d jedes Mal neu gebaut, die Treiber-Binärdateien änderten sich und beim Spieler wurden Shader-
+  und Pipeline-Caches jedes Mal neu gebaut (bis test.5).
+- Release prüfen: `gh api repos/<repo>/releases/tags/<tag>` (prerelease true, zwei Assets AppImage + .sha256,
+  Zeile `pipelines-key:`), `releases/latest` muss v0.9.0-test.39 bleiben. Danach Backup nach `test`.
+- **pipelines-key** (`build.sh pipeline_key`): Hash der Git-Bäume von `crates/victory-shader`,
+  `crates/victory-gpu/src/pipeline`, `shader_cache.rs` plus sha256 von `libvulkan_radeon.so`, `d3d12.dll`,
+  `d3d12core.dll`. Steht im AppImage (`share/leonuesen/pipelines.key`) und in den Release-Notes; der Updater sagt
+  damit „ohne Pipeline-Neubau“ oder „baut die Pipelines neu, ca. 15–20 Min.“.
+- Der Updater nimmt die **höchste** xmem-Version (GitHub sortiert Releases eines Tages nach Tag-Namen).
+
+## Upstream und Forks
+- Unser Stand von xmem main: **8c4e663** (05.12., keine neueren Commits bis 06.12. abends) plus eigene Änderungen.
+  Historien sind nicht verwandt: Updates per `git diff <alt> <neu> | git apply --3way --index`.
+- PRs holen: `git fetch https://github.com/lobomfz/VIctory-xmem +refs/pull/N/head:refs/pr/N`, dann
+  `git diff $(git merge-base xm/main refs/pr/N) refs/pr/N > pN.patch; git apply --3way --index pN.patch`.
+- Bis #685 gesichtet (06.12.). Übernommen (nicht gemergt upstream): #562, #588, #596, #611, #666, #668, #669, #671,
+  #673, #679, #683; #563 und #547/#554/#457 kamen mit upstream main.
+- Andere Forks (erreichbar 06.12.): Slaktarn700/SlaktarnVI (Licht-Fixes 5177642 übernommen), SandBar-developer/
+  VIctory-SandBar (eigener Speicheransatz „Arena“; ff6b72a hat zwei RT-Trims: für die 9070 interessant),
+  gamingwithhomie/larp und iceboerg00/larp-amd (eigener Codezweig „larp“, vor allem Windows/NVIDIA; wenig für uns),
+  darksidexc/Dark-Victory… (Basis der Dark-Linie), Paradoxo321/rodrion-vi, tsssgoofy/lowtide-vi, Some1sm/clankerVI.
+  Nicht mehr erreichbar: Marvisak/VIctory, Belobug, readmet3xt-lab/foxhound, trustno1-coder/VIctory-NVIDIA.
+
+## Aufbau (wo was steht)
+- `packaging/appimage/AppRun.sh` – Launcher. Wichtige Funktionen: `card_info` (CARD_NAME/MB/REBAR/GEN),
+  `card_changed` (neue Karte: Qualität/Profil auf Auto, F1-Grafik verworfen, `~/.config/leonuesen/card.last`),
+  `console_choice` (Auto: Series X ab 12 GB VRAM), `xmem_auto_quality` (RDNA4 ≥15 GB + ReBAR → original, sonst
+  high/medium/low), `graphics_preset` (schreibt die settings.xml des Titels), `dark_profile` (alle Umgebungs-
+  variablen fürs Spiel: Preset, Monitor, Ausgabe, RT, FSR, Frame-Gen, Experimente), `xrandr_screens`/`screens_arg`,
+  `xmem_lsfg`, `xmem_fsr4`, `victory` (Start + Logs), `launcher` (Startfenster), `find_update`.
+- Einstellungen: `~/.config/leonuesen/menu.conf` (Startfenster, `MENU_KEYS`; **mit der Dark-Linie geteilt**, daher
+  z. B. deren `VICTORY_SHARPEN=1.0` dort) und `~/.config/leonuesen/xmem/menu.conf` (F1-Menü von xmem, Definitionen in
+  `run.conf.default`). Reihenfolge: Umgebung > F1 > Startfenster. Ausnahme: Qualität „Original“ ignoriert F1-Preset
+  und dessen Grafikwerte.
+- `packaging/menu/src/main.rs` – Startfenster (egui): `Values` (from_args/pairs), `picture_rows`, `performance_rows`,
+  Karte „DEIN SYSTEM“.
+- `presets/*.conf` – xmem-Presets potato/low/medium/high/ultra (LOD, Cull, Schatten, Sichtweite, …).
+- Eigene Schalter in der Schicht: `VICTORY_PSO_WAIT_MS`, `VICTORY_TEXTURE_BUDGET_MS`, `VICTORY_PAD_ONLY`,
+  `VICTORY_AHEAD_MARK_ALL`, `VICTORY_AMBIENT_CELL_FOLLOW`, `VICTORY_FULLSCREEN_POS`, `VICTORY_LOG_FILE`.
+
+## Stand xmem-v0.1.1-test.7
+- Startfenster: Qualität Auto/Original/Schön/Ausgewogen/Schnell/Eigene, Monitor (bei 2+ Bildschirmen), Anzeige,
+  Dunkle Bereiche, Spiegelungen, Nachschärfen (CAS), FPS-Anzeige, Raytracing (aus), Konsolenprofil, Frame-Gen,
+  Lossless Scaling FG, Bildratenbegrenzung; Experimente: Speicher-Tuning, VRS, Async Compute, Geometrie auf der
+  Karte, Nachts hellere Schatten (alle aus).
+- Frame-Gen: Series X mit FSR 4 (`VICTORY_FSR_4K`, Direct an), RDNA4 ML-Frame-Gen (`=4`); Series S experimentell
+  über den Host-Upscaler (bringt dort keine Zusatzbilder). Lossless Scaling über lsfg-vk (`LSFGVK_PROFILE`).
+- Licht: Lichtschätzung statt RT (ambient.rs) mit SlaktarnVIs Fixes (Tiefe statt Stencil, `AMBIENT_MOST` 8,
+  `SETTLE` 250,0) und SandBars Zell-Glättung.
+- Logs: seit test.5 schreibt die Schicht `victory-…-run.log` (vorher leer: stderr kommt durch Proton nicht an).
+- Seit test.7 liegen die gepatchten FSR-3-Frame-Gen-Passes (`bin/fidelityfx/fg-edge`, `fg-vehicle`) im AppImage
+  (CI-Schritt „FSR 3 frame-generation passes“ im Job vkd3d). Vorher fehlten sie: Die Fahrzeug-Korrektur (#588) war
+  nie aktiv. Programm-Log: „player-vehicle correction active“ bzw. Warnung „no player-vehicle correction“.
+
+## Messwerte (RX 6600 XT, 1080p)
+- Series X: ca. 14–22 fps nativ, 28–40 mit Frame-Gen. Series S: 18–25; mit Spielgrafik „game“ + Async Compute
+  22–32. Fahren: 14–24.
+- Karte 97–99 % ausgelastet, aber nur 60–80 W; VRAM 7,4 von 8 GiB, GTT 12,5–13,6 GiB. Annahme: die Karte hungert
+  am Speicher des Titels, der über PCIe x8 aus dem GTT gelesen wird (`VICTORY_GEOMETRY_ON_CARD` zielt darauf).
+- Vorbereitung beim ersten Start einer Version: Shader 1:24 min, bekannte Pipelines 2:28 min. Nach einer Änderung
+  am Shader-Übersetzer alles neu: ca. 15–20 min (test.2: 18:49).
+
+## Offene Punkte (Stand 06.12. abends)
+- **test.6/test.7 ungetestet**: Shader-Fixes, Geometrie auf der Karte, Nachschärfen, Nachtlicht, FG-Passes.
+- **Artefakte am Heck des Autos mit Frame-Gen**: wahrscheinliche Ursache gefunden (06.12.): Die gepatchten
+  FG-Passes fehlten im AppImage, die Fahrzeug-Korrektur (#588) war nie aktiv; in test.7 behoben. Mit dem
+  Programm-Log bestätigen („player-vehicle correction active“). Gegenprobe sonst: `VICTORY_FIDELITYFX_FRAMEGEN_DIRECT=0`.
+- **„Sieht nicht wie Original aus“**: Ohne RT ersetzt die Lichtschätzung das indirekte Licht, das kann nicht wie
+  das Original aussehen; RT ist auf der 6600 XT teuer. Dazu stand in seinem F1 noch `VICTORY_PRESET=medium` und
+  `VICTORY_SHADOW_CASCADES=1` (überstimmt „Schön“ im Startfenster). Vorschlag offen, **Entscheidung des Besitzers
+  ausstehend**: Startfenster gewinnt immer gegen das F1-Preset (F1-Grafik nur bei „Eigene“).
+- Flackern am Rücken der Figur: Zell-Glättung (test.2) unbestätigt; SlaktarnVIs Anti-Flicker (`VICTORY_ANTI_FLICKER`)
+  nicht übernommen (Descriptor-Code ändert sich zu oft).
+- Series-S-Frame-Gen bringt keine Zusatzbilder; Wirkung von Lossless Scaling unklar (die Overlays zählen dessen
+  Bilder nicht).
+- Feinere Pipeline-Cache-Schlüssel (nicht jede Übersetzer-Änderung soll alles neu bauen) – vorgemerkt.
+
+## Plan und Kandidaten
+- Nach Rückmeldung zu test.7: Heck-Artefakte mit dem Programm-Log bestätigen; ggf. F1-Preset-Vorrang ändern.
+- xmem-PRs noch zu prüfen: #665 (Ambient-Bereitschaft, Textur-Übergabe; groß, 3.200 Zeilen), #623, #597, #626
+  (Korrektheit/Ruckler), #637/#638/#642/#643/#677 (CPU), #602/#634 (Hardware-RT, für die 9070), #681
+  (Benchmark-Steuerung), #684 (Direct-FG mit HDR10).
+- **9070**: vorbereitet (test.5): Karte wird erkannt, Einstellungen der 6600 XT werden verworfen, Auto wählt
+  Series X + Original + FSR 4 + ML-Frame-Gen. Erster Start baut die Pipelines neu (neuer Treiber/Karte). Danach
+  RT-Schalter testen, SandBars RT-Trims und xmem #602/#634 ansehen. PCIe x16 statt x8 sollte unserem Engpass helfen.

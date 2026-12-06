@@ -57,6 +57,11 @@ fi
 if [[ -d "${FIDELITYFX_DIR:-/nonexistent}" ]]; then
 	mkdir -p "$dir/bin/fidelityfx"
 	cp "$FIDELITYFX_DIR"/amd_fidelityfx_*.dll "$dir/bin/fidelityfx/"
+	# The patched FSR 3 frame-generation passes (screen-edge fade, player-
+	# vehicle correction), looked for beside the frame-generation DLL.
+	for d in fg-edge fg-vehicle; do
+		[[ -d "$FIDELITYFX_DIR/$d" ]] && cp -r "$FIDELITYFX_DIR/$d" "$dir/bin/fidelityfx/"
+	done
 fi
 # The in-game menu's definitions (xmem's run.conf.default).
 root="$(cd "$(dirname "$0")/../.." && pwd)"
