@@ -180,6 +180,7 @@ mentioned in its header. Diagnostics settings are listed under
 | `VICTORY_SHADOW_LIFT` | `0.0..=1.0` (default `0`): night-gated exponential shadow toe applied in the display composer to the 3D scene plane before UI composition (`gain = 1 + lift * night_gate * exp(-l / 0.14)`). Preserves pure black and highlights; requires `VICTORY_AMBIENT_NIGHT=1` for the gate |
 | `VICTORY_SHARPEN` | `0.0..=1.0` (default `0`): dark-attenuated 5-tap Contrast Adaptive Sharpening (CAS) applied in the display composer to the 3D scene plane only, leaving the UI overlay untouched |
 | `VICTORY_RAGE_SETTINGS` | `dump` and/or comma-separated `key=val` overrides for RAGE 9's native `0x6F8` graphics settings block at `frame_settings_mgr_apply` (build 1.0.2.1; fail-closed on prologue mismatch). Values are clamped to valid enum/range tables; `dump` alone is read-only. Off and unhooked when unset |
+| `VICTORY_ROOT_BIND_CACHE=1` | Skips redundant typed host root-descriptor (`CBV`/`SRV`/`UAV`) and root descriptor-table binds when the command list already holds the same `(kind, handle/VA)` under the active root signature and heaps. Off by default |
 | `LSFGVK_PROFILE=<profile>` | [lsfg-vk](https://lsfg-vk.dev) 2.x frame generation with that profile from its `conf.toml`. Off by default |
 | `LSFG_PROCESS=<entry>` | The equivalent for lsfg-vk 1.0 |
 | `VERBOSE=1` | Turns Wine, vkd3d-proton and DXVK log lines back on |
