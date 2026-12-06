@@ -101,8 +101,9 @@ AppImage aktualisieren → messen → auswerten → nächste Änderung, ohne sei
   Historien sind nicht verwandt: Updates per `git diff <alt> <neu> | git apply --3way --index`.
 - PRs holen: `git fetch https://github.com/lobomfz/VIctory-xmem +refs/pull/N/head:refs/pr/N`, dann
   `git diff $(git merge-base xm/main refs/pr/N) refs/pr/N > pN.patch; git apply --3way --index pN.patch`.
-- Bis #685 gesichtet (06.12.). Übernommen (nicht gemergt upstream): #562, #588, #596, #611, #666, #668, #669, #671,
-  #673, #679, #683; #563 und #547/#554/#457 kamen mit upstream main.
+- **Jede Runde prüfen** (Wunsch des Besitzers): neue PRs/Commits upstream. Bis #703 gesichtet (06.12. spät).
+  Übernommen (nicht gemergt upstream): #562, #588, #596, #611, #666, #668, #669, #671,
+  #673, #679, #683, #680, #688, #690, #692 (test.12); Kandidaten: #693/#695/#697 (Shader-ABI, groß), #672; #563 und #547/#554/#457 kamen mit upstream main.
 - Andere Forks (erreichbar 06.12.): Slaktarn700/SlaktarnVI (Licht-Fixes 5177642 übernommen), SandBar-developer/
   VIctory-SandBar (eigener Speicheransatz „Arena“; ff6b72a hat zwei RT-Trims: für die 9070 interessant),
   gamingwithhomie/larp und iceboerg00/larp-amd (eigener Codezweig „larp“, vor allem Windows/NVIDIA; wenig für uns),
