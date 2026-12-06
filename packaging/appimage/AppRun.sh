@@ -598,8 +598,9 @@ victory() {
 	local streamer=$!
 	local rc
 	export NO_COLOR=1
-	# xmem's layer writes its log to its standard output only (no
-	# VICTORY_LOG_FILE): its lines come through Proton's output here.
+	# xmem's layer wrote its log to its standard error only, which reaches
+	# nothing through Proton (the program logs stayed empty); since
+	# 06.12.2026 it writes VICTORY_LOG_FILE too, streamed above.
 	local skip=1
 	[[ -n "${XMEM:-}" ]] && skip=
 	if [[ "$RUN_PROTON" == */proton ]]; then
