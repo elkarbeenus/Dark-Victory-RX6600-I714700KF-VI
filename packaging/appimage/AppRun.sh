@@ -17,8 +17,14 @@
 #      of its own, kdialog or zenity as a fallback) over the running game,
 #      with restart and quit.
 #
-# Commands: (none) | --setup | --prebuild | --run | --capture | --diag |
-#           --update | --report | --log | --version | --help
+# Commands: (none) | --setup | --prebuild | --run | --bench | --capture |
+#           --diag | --update | --report | --log | --version | --help
+#   --run starts the title with the saved settings, no start window;
+#   --bench [downtown|drive|none] [minutes] a measuring run without hands
+#   (xmem's benchmark: the start screens passed by itself, the player taken
+#   along a route, the game ends by itself after the minutes, 5 by default;
+#   results in the log folder, bench-<time>-<route>/bench_stats.txt and the
+#   frame as screenshot.png, and in the master log as "bench|");
 #   --capture runs the diagnostics build, which saves frames 1, 2, 4, 8 ...
 #   as PNG (half size) into the log folder;
 #   --diag runs the diagnostics build with the card's time per kind of pass
@@ -2219,6 +2225,40 @@ play() {
 	return "$rc"
 }
 
+# A measuring run without hands (06.12.2026, for runs a script or another
+# program starts and reads): xmem's benchmark (VICTORY_BENCH, rt with ray
+# tracing on, else nort) over the saved settings. Enter and the pad's A
+# pass the start screens by themselves, VICTORY_BENCH_ROUTE takes the player
+# along downtown or drive (none: stays), the game ends itself after the
+# minutes. The figures land in the log folder; the settings of the run are
+# written beside them.
+bench_run() {
+	local route="$1" minutes="$2" dir rc
+	[[ "$route" =~ ^(downtown|drive|none)$ ]] || die "--bench: route downtown, drive or none (got $route)"
+	[[ "$minutes" =~ ^[0-9]+$ ]] && ((minutes >= 1 && minutes <= 240)) || die "--bench: minutes 1 to 240 (got $minutes)"
+	dir="$LOG_DIR/bench-$(date +%Y%m%d-%H%M%S)-$route"
+	mkdir -p "$dir"
+	export VICTORY_BENCH="$([[ "${LEONUESEN_RT:-0}" == 1 ]] && echo rt || echo nort)" VICTORY_BENCH_MINUTES="$minutes"
+	export VICTORY_BENCH_DIR
+	VICTORY_BENCH_DIR="$(winpath "$dir")"
+	if [[ "$route" != none ]]; then export VICTORY_BENCH_ROUTE="$route"; else unset VICTORY_BENCH_ROUTE; fi
+	section "Benchmark"
+	log "benchmark: $VICTORY_BENCH, route $route, $minutes min of frames (the first minute, or 30 s of a route, left out); results: $dir"
+	play
+	rc=$?
+	{
+		echo "# Leonuesen xmem $(version_label "$VERSION"), $(date '+%Y-%m-%d %H:%M'), route $route, $minutes min, exit code $rc"
+		echo "# master log: $LOG"
+		env | grep -E '^(LEONUESEN|VICTORY)_' | grep -vE '^VICTORY_(GAME|CACHE|DATA)_DIR=' | sort
+	} >"$dir/settings.txt" 2>/dev/null
+	if [[ -s "$dir/bench_stats.txt" ]]; then
+		while IFS= read -r line; do log "bench| $line"; done <"$dir/bench_stats.txt"
+	else
+		log "benchmark: no figures written (bench_stats.txt missing; exit code $rc): see the program log"
+	fi
+	return "$rc"
+}
+
 # ---------------------------------------------------------------------------
 
 main() {
@@ -2243,6 +2283,7 @@ main() {
 	--setup) setup_proton; setup_game force; prebuild ;;
 	--prebuild) setup_proton; setup_game; prebuild ;;
 	--run) setup_proton; setup_game; prepare; play ;;
+	--bench) setup_proton; setup_game; prepare; bench_run "${2:-downtown}" "${3:-5}" ;;
 	--capture) setup_proton; setup_game; play capture ;;
 	--diag) setup_proton; setup_game; prepare; play diag ;;
 	"")

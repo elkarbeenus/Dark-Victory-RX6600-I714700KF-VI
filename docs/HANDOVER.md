@@ -69,6 +69,30 @@ eigene bessere Ideen sind erwünscht.
   damit „ohne Pipeline-Neubau“ oder „baut die Pipelines neu, ca. 15–20 Min.“.
 - Der Updater nimmt die **höchste** xmem-Version (GitHub sortiert Releases eines Tages nach Tag-Namen).
 
+## Automatisierung auf dem PC des Besitzers (Claude Code lokal, ab 06.12.2026)
+Auf seinem SteamOS-PC läuft Claude Code. Es soll selbstständig im Kreis arbeiten: ändern → pushen → CI → Release →
+AppImage aktualisieren → messen → auswerten → nächste Änderung, ohne sein Zutun. Er kann jederzeit unterbrechen.
+- Repo dort klonen (Zweig `xmem`), `gh` meldet der Besitzer selbst an. Vor jeder Arbeit
+  `git pull --rebase origin xmem`: auch eine Cloud-Sitzung arbeitet an diesem Zweig.
+- AppImage: auf der externen SSD neben dem Spielordner (Pfad im Master-Log, Zeile `AppImage:`). Aktualisieren:
+  `gh release download <tag> -R elkarbeenus/Dark-Victory-RX6600-I714700KF-VI -p 'Leonuesen-xmem-x86_64.AppImage*'`,
+  `sha256sum -c Leonuesen-xmem-x86_64.AppImage.sha256`, das alte als `.bak` behalten, ersetzen, `chmod +x`.
+- **Messen ohne Hände**: `./Leonuesen-xmem-x86_64.AppImage --bench [downtown|drive|none] [Minuten]` (seit test.7):
+  kein Startfenster, die gespeicherten Einstellungen, xmem-Benchmark (`VICTORY_BENCH=nort`, mit `LEONUESEN_RT=1`
+  `rt`): Enter bzw. A des Pads gehen selbst durch die Startbildschirme, die Route führt die Figur, nach den Minuten
+  endet das Spiel selbst. Ergebnisse in `~/.local/share/leonuesen/logs/bench-<Zeit>-<Route>/`: `bench_stats.txt`,
+  `screenshot.png` (das letzte Bild mit Panel: ansehen, um das Bild zu beurteilen), `settings.txt` (alle
+  LEONUESEN_/VICTORY_-Werte des Laufs); im Master-Log als `bench|`. `--run`: normal spielen ohne Startfenster.
+- Der erste Start einer neuen Version übersetzt erst Shader und baut Pipelines (3–4 min, nach Übersetzer-Änderungen
+  15–20 min). Läufe dauern länger als ein Befehl warten darf: im Hintergrund starten, Logs abfragen.
+- A/B-Vergleiche über Umgebungsvariablen für einen Lauf (z. B. `LEONUESEN_GEOMETRY=1 ./… --bench downtown 5`),
+  gleiche Route, je mindestens zwei Läufe; Ergebnisse (nur Zahlen und Einstellungen, keine Logs) unter
+  „Messwerte“ hier eintragen.
+- Sicherheit: vor dem ersten Lauf `~/.local/share/leonuesen/data` (Spielstände, Einstellungen des Titels) und
+  `~/.config/leonuesen` sichern – die Route bewegt die Figur und erzeugt Fahrzeuge, ein Autosave könnte das behalten.
+  Kein sudo, keine Systemänderungen, im Spielordner nichts ändern oder löschen, keine Spieldaten oder Logs ins Repo.
+  Nie zwei Spiele gleichzeitig (`pgrep -f victory.exe`). Releases nur als Pre-Release per Dispatch.
+
 ## Upstream und Forks
 - Unser Stand von xmem main: **8c4e663** (05.12., keine neueren Commits bis 06.12. abends) plus eigene Änderungen.
   Historien sind nicht verwandt: Updates per `git diff <alt> <neu> | git apply --3way --index`.
