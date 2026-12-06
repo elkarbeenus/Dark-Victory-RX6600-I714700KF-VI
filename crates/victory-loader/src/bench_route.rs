@@ -767,7 +767,20 @@ enum Phase {
     /// drive: the Blista being made at the start (at the ground height given).
     DriveSpawn(Spawning, f32),
     Drive(Drive),
+    /// walk: the player held high over the start until the ground loads.
+    WalkGround(Instant),
+    Walk(Walk),
     Stopped,
+}
+
+struct Walk {
+    me: Entity,
+    start: Instant,
+    last: Instant,
+    /// The smoothed ground height.
+    ground: f32,
+    /// The legs walked (each way one).
+    legs: u32,
 }
 
 struct Flight {
@@ -988,6 +1001,29 @@ impl Driver {
                 drive.step()?;
                 Phase::Drive(drive)
             }
+            Phase::WalkGround(since) => {
+                let (x, y) = bench::DRIVE_WAYPOINTS[0];
+                let v = vector(x, y, HOLD_Z - 200.0);
+                call(REQUEST_COLLISION_AT_COORD, &[v[0], v[1]])?;
+                match ground_z(x, y)? {
+                    Some(z) => {
+                        let walk = start_walk(z)?;
+                        self.started = true;
+                        Phase::Walk(walk)
+                    }
+                    None if since.elapsed() > GROUND_WAIT => {
+                        return Err(RouteError::Failed(format!(
+                            "the ground at the walk's start did not load in {} s",
+                            GROUND_WAIT.as_secs()
+                        )));
+                    }
+                    None => Phase::WalkGround(since),
+                }
+            }
+            Phase::Walk(mut walk) => {
+                walk.step()?;
+                Phase::Walk(walk)
+            }
             Phase::Stopped => Phase::Stopped,
         };
         Ok(())
@@ -1026,6 +1062,16 @@ impl Driver {
                     "bench route: drive: waiting for the ground at ({x:.0}, {y:.0}) to load"
                 );
                 Phase::DriveGround(Instant::now())
+            }
+            Route::Walk => {
+                let (x, y) = bench::DRIVE_WAYPOINTS[0];
+                // Held over the start while the street streams in.
+                freeze(me, true)?;
+                teleport(me, x, y, HOLD_Z)?;
+                tracing::info!(
+                    "bench route: walk: waiting for the ground at ({x:.0}, {y:.0}) to load"
+                );
+                Phase::WalkGround(Instant::now())
             }
         })
     }
@@ -1094,6 +1140,67 @@ impl Flight {
         if laps != self.laps {
             self.laps = laps;
             tracing::info!("bench route: downtown: lap {laps} at {t:.0} s");
+        }
+        Ok(())
+    }
+}
+
+/// The walk's start: the player (on foot) without collision, frozen, and
+/// moved each frame at street level.
+fn start_walk(ground: f32) -> Step<Walk> {
+    let me = player()?;
+    call(
+        SET_ENTITY_COLLISION,
+        &[me.0[0], me.0[1], flag(false), flag(false), flag(false)],
+    )?;
+    freeze(me, true)?;
+    if !bench::try_start_route() {
+        return Err(RouteError::Failed(
+            "the benchmark route state changed before start".into(),
+        ));
+    }
+    let ((x, y), _) = bench::walk_at(0.0);
+    tracing::info!(
+        "bench route: walk: start at ({x:.0}, {y:.0}), back and forth at {:.0} m/s, the camera sweeping {:.0} degrees each way",
+        bench::WALK_SPEED,
+        bench::WALK_SWEEP
+    );
+    let now = Instant::now();
+    Ok(Walk {
+        me,
+        start: now,
+        last: now,
+        ground,
+        legs: 0,
+    })
+}
+
+impl Walk {
+    fn step(&mut self) -> Step<()> {
+        let now = Instant::now();
+        let t = self.start.elapsed().as_secs_f32();
+        let dt = now.duration_since(self.last).as_secs_f32();
+        self.last = now;
+        let ((x, y), heading) = bench::walk_at(t);
+        if let Some(g) = ground_z(x, y)? {
+            let alpha = 1.0 - (-dt / GROUND_SMOOTH).exp();
+            self.ground += (g - self.ground) * alpha;
+        }
+        let e = self.me;
+        // (A ped's position is about a metre over its feet.)
+        let p = vector(x, y, self.ground + 1.0);
+        call(
+            SET_ENTITY_COORDS_NO_OFFSET,
+            &cells_of(&[&e.0, &p, &[0, 0, 0, f(0.0)]]),
+        )?;
+        call(SET_ENTITY_HEADING, &[e.0[0], e.0[1], f(heading)])?;
+        call(SET_CAM_RELATIVE, &[f(bench::walk_sweep(t)), f(-0.05)])?;
+        let (a, b) = (bench::DRIVE_WAYPOINTS[0], bench::DRIVE_WAYPOINTS[1]);
+        let len = ((b.0 - a.0).powi(2) + (b.1 - a.1).powi(2)).sqrt();
+        let legs = (t * bench::WALK_SPEED / len) as u32;
+        if legs != self.legs {
+            self.legs = legs;
+            tracing::info!("bench route: walk: leg {legs} at {t:.0} s");
         }
         Ok(())
     }

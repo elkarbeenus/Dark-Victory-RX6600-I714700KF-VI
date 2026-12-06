@@ -69,6 +69,11 @@ pub enum Route {
     /// road point and back, with traffic, but may choose different roads; its
     /// measured scenes and lap times are not comparable between runs.
     Drive,
+    /// `walk`: on foot at street level, back and forth along the drive's road
+    /// at a sprint's speed, the camera looking around (most of a full turn
+    /// each way). Moved by the route, not by the game's AI: the same scenes
+    /// on every run, as when playing on foot and looking about.
+    Walk,
 }
 
 impl Route {
@@ -77,6 +82,7 @@ impl Route {
         match name.trim().to_ascii_lowercase().as_str() {
             "downtown" => Some(Route::Downtown),
             "drive" => Some(Route::Drive),
+            "walk" => Some(Route::Walk),
             _ => None,
         }
     }
@@ -86,6 +92,7 @@ impl Route {
         match self {
             Route::Downtown => "downtown",
             Route::Drive => "drive",
+            Route::Walk => "walk",
         }
     }
 }
@@ -165,6 +172,34 @@ pub const DOWNTOWN_UP: f32 = 40.0;
 /// is a vehicle-node point, but the AI may take different roads to it; the
 /// route is experimental and its scenes are not comparable between runs.
 pub const DRIVE_WAYPOINTS: [(f32, f32); 2] = [(-2556.0, 6948.0), (-2405.0, 6862.5)];
+
+/// The `walk` route: its speed in m/s, the camera's sweep each way (degrees)
+/// and its period in seconds.
+pub const WALK_SPEED: f32 = 6.0;
+pub const WALK_SWEEP: f32 = 150.0;
+pub const WALK_SWEEP_PERIOD: f32 = 10.0;
+
+/// Where the `walk` is `seconds` after it started: (x, y) and the heading.
+/// From the drive's first point to its second and back, again and again.
+pub fn walk_at(seconds: f32) -> ((f32, f32), f32) {
+    let (a, b) = (DRIVE_WAYPOINTS[0], DRIVE_WAYPOINTS[1]);
+    let len = ((b.0 - a.0).powi(2) + (b.1 - a.1).powi(2)).sqrt();
+    let d = (seconds.max(0.0) * WALK_SPEED) % (2.0 * len);
+    let (from, to, f) = if d < len {
+        (a, b, d / len)
+    } else {
+        (b, a, (d - len) / len)
+    };
+    (
+        (from.0 + (to.0 - from.0) * f, from.1 + (to.1 - from.1) * f),
+        heading(from, to),
+    )
+}
+
+/// The `walk`'s camera sweep (radians, relative to the heading).
+pub fn walk_sweep(seconds: f32) -> f32 {
+    (seconds * std::f32::consts::TAU / WALK_SWEEP_PERIOD).sin() * WALK_SWEEP.to_radians()
+}
 
 /// The game's heading (degrees, 0 north, counter-clockwise) of travel from
 /// `from` to `to`.
@@ -357,6 +392,27 @@ mod tests {
         assert_eq!(Route::parse(" Drive "), Some(Route::Drive));
         assert_eq!(Route::parse("beach"), None);
         assert_eq!(Route::Drive.name(), "drive");
+        assert_eq!(Route::parse("walk"), Some(Route::Walk));
+        assert_eq!(Route::Walk.name(), "walk");
+    }
+
+    #[test]
+    fn the_walk_goes_back_and_forth() {
+        let close = |a: f32, b: f32| (a - b).abs() < 0.05;
+        let (a, b) = (DRIVE_WAYPOINTS[0], DRIVE_WAYPOINTS[1]);
+        let len = ((b.0 - a.0).powi(2) + (b.1 - a.1).powi(2)).sqrt();
+        let ((x, y), h) = walk_at(0.0);
+        assert!(close(x, a.0) && close(y, a.1) && close(h, heading(a, b)));
+        let ((x, y), _) = walk_at(len / WALK_SPEED);
+        assert!(close(x, b.0) && close(y, b.1));
+        let ((x, y), h) = walk_at(1.5 * len / WALK_SPEED);
+        assert!(
+            close(x, (a.0 + b.0) / 2.0) && close(y, (a.1 + b.1) / 2.0) && close(h, heading(b, a))
+        );
+        assert!(close(
+            walk_sweep(WALK_SWEEP_PERIOD / 4.0),
+            WALK_SWEEP.to_radians()
+        ));
     }
 
     #[test]

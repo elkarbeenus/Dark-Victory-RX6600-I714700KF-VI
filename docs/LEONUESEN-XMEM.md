@@ -36,7 +36,7 @@ in RAM and the card reads it over the bus.
   Before, only the two FidelityFX DLLs were packed: the layer found no passes beside the frame-generation DLL, so
   the vehicle correction was never on and the car's rear smeared with frame generation (the warning went to the
   empty program log). The launcher logs whether the passes are there. `docs/HANDOVER.md` (German) for new sessions,
-  `CLAUDE.md` points to it. `--bench [downtown|drive|none] [minutes]`: a measuring run without hands (xmem's
+  `CLAUDE.md` points to it. `--bench [downtown|drive|walk|none] [minutes]`: a measuring run without hands (xmem's
   benchmark over the saved settings, no start window; results in the log folder, `bench-<time>-<route>/`, and in
   the master log as `bench|`), for runs another program starts and reads.
 - `xmem-v0.1.1-test.6` (06.12.2026): from xmem's open pull requests (not merged there yet):

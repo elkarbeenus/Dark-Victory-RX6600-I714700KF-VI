@@ -80,7 +80,7 @@ AppImage aktualisieren → messen → auswerten → nächste Änderung, ohne sei
 - AppImage: auf der externen SSD neben dem Spielordner (Pfad im Master-Log, Zeile `AppImage:`). Aktualisieren:
   `gh release download <tag> -R elkarbeenus/Dark-Victory-RX6600-I714700KF-VI -p 'Leonuesen-xmem-x86_64.AppImage*'`,
   `sha256sum -c Leonuesen-xmem-x86_64.AppImage.sha256`, das alte als `.bak` behalten, ersetzen, `chmod +x`.
-- **Messen ohne Hände**: `./Leonuesen-xmem-x86_64.AppImage --bench [downtown|drive|none] [Minuten]` (seit test.7):
+- **Messen ohne Hände**: `./Leonuesen-xmem-x86_64.AppImage --bench [downtown|drive|walk|none] [Minuten]` (seit test.7):
   kein Startfenster, die gespeicherten Einstellungen, xmem-Benchmark (`VICTORY_BENCH=nort`, mit `LEONUESEN_RT=1`
   `rt`): Enter bzw. A des Pads gehen selbst durch die Startbildschirme, die Route führt die Figur, nach den Minuten
   endet das Spiel selbst. Ergebnisse in `~/.local/share/leonuesen/logs/bench-<Zeit>-<Route>/`: `bench_stats.txt`,

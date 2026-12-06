@@ -20,7 +20,7 @@
 # Commands: (none) | --setup | --prebuild | --run | --bench | --capture |
 #           --diag | --update | --report | --log | --version | --help
 #   --run starts the title with the saved settings, no start window;
-#   --bench [downtown|drive|none] [minutes] a measuring run without hands
+#   --bench [downtown|drive|walk|none] [minutes] a measuring run without hands
 #   (xmem's benchmark: the start screens passed by itself, the player taken
 #   along a route, the game ends by itself after the minutes, 5 by default;
 #   results in the log folder, bench-<time>-<route>/bench_stats.txt and the
@@ -2234,7 +2234,7 @@ play() {
 # written beside them.
 bench_run() {
 	local route="$1" minutes="$2" dir rc
-	[[ "$route" =~ ^(downtown|drive|none)$ ]] || die "--bench: route downtown, drive or none (got $route)"
+	[[ "$route" =~ ^(downtown|drive|walk|none)$ ]] || die "--bench: route downtown, drive, walk or none (got $route)"
 	[[ "$minutes" =~ ^[0-9]+$ ]] && ((minutes >= 1 && minutes <= 240)) || die "--bench: minutes 1 to 240 (got $minutes)"
 	dir="$LOG_DIR/bench-$(date +%Y%m%d-%H%M%S)-$route"
 	mkdir -p "$dir"
