@@ -1202,6 +1202,12 @@ xmem_auto_quality() {
 		# RX 9000 with 16 GB (06.12.2026): the picture as the title makes
 		# it; from test.27 Spiel (Original with the safe extras).
 		pick=game
+	elif ((gib >= 7)) && [[ "${CARD_GEN:-}" == rdna2 && "${LEONUESEN_AUTO_SPIEL:-1}" != 0 ]]; then
+		# RX 6000 with 8 GB (the 6600 XT, test.28, owner 07.12.2026): Spiel
+		# on Series S cost 5 % against Ausgewogen (23.2 / 24.5 fps native,
+		# 46 with Lossless x2) for the full picture; LEONUESEN_AUTO_SPIEL=0
+		# is the old pick (Ausgewogen).
+		pick=game
 	elif ((gib >= 15 && rebar)); then
 		pick=high
 	elif ((gib >= 10)) || ((gib >= 7 && rebar)); then
@@ -2320,6 +2326,10 @@ bench_run() {
 	export VICTORY_BENCH_DIR
 	VICTORY_BENCH_DIR="$(winpath "$dir")"
 	if [[ "$route" != none ]]; then export VICTORY_BENCH_ROUTE="$route"; else unset VICTORY_BENCH_ROUTE; fi
+	# test.28 (upstream #757): a cold cache on the 6600 XT left the downtown
+	# corner without ground after 60 s, so the run stood at the spawn. 180 s
+	# here; VICTORY_BENCH_GROUND_WAIT=60 is the old wait (60 to 300).
+	export VICTORY_BENCH_GROUND_WAIT="${VICTORY_BENCH_GROUND_WAIT:-180}"
 	section "Benchmark"
 	log "benchmark: $VICTORY_BENCH, route $route, $minutes min of frames (the first minute, or 30 s of a route, left out); results: $dir"
 	# LEONUESEN_BENCH_DIAG=1: the diagnostics build (with VICTORY_PASS_TIMING=1 the card's time per kind of pass).

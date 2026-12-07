@@ -105,7 +105,7 @@ AppImage aktualisieren → messen → auswerten → nächste Änderung, ohne sei
   Historien sind nicht verwandt: Updates per `git diff <alt> <neu> | git apply --3way --index`.
 - PRs holen: `git fetch https://github.com/lobomfz/VIctory-xmem +refs/pull/N/head:refs/pr/N`, dann
   `git diff $(git merge-base xm/main refs/pr/N) refs/pr/N > pN.patch; git apply --3way --index pN.patch`.
-- **Jede Runde prüfen** (Wunsch des Besitzers): neue PRs/Commits upstream. Bis #736 gesichtet (#735 fehlt, #736 nur Eingabe); dazu beobachtet (07.12.): larpcity/larp (gleiche Abstammung, Crates `larp-*`, bis 6308c71) und iceboerg00/larp-amd (bis 52b2746, 4.5.1): meist CPU/Lock-Arbeit und RDNA2-Shaderfixes; Kandidat klein: larp 81f6c0e (Klemm-Shader ohne Atomics je Thread) (07.12.: #733, #720, #723, #726 übernommen; der Rest #709–#734 ist CPU-seitig oder HWRT-Großumbau, bei uns bremst die GPU) (06.12. spät; #704–#708 CPU-seitig bzw. auf #693 aufbauend, für uns derzeit ohne Nutzen: die Karte begrenzt).
+- **Jede Runde prüfen** (Wunsch des Besitzers): neue PRs/Commits upstream. Bis #770 gesichtet (#737–#770 alle offen; #757 Boden-Wartezeit nachgebaut, #759 DirectStorage-Schnellweg opt-in groß, beobachten). Bis #736 gesichtet (#735 fehlt, #736 nur Eingabe); dazu beobachtet (07.12.): larpcity/larp (gleiche Abstammung, Crates `larp-*`, bis 6308c71) und iceboerg00/larp-amd (bis 52b2746, 4.5.1): meist CPU/Lock-Arbeit und RDNA2-Shaderfixes; Kandidat klein: larp 81f6c0e (Klemm-Shader ohne Atomics je Thread) (07.12.: #733, #720, #723, #726 übernommen; der Rest #709–#734 ist CPU-seitig oder HWRT-Großumbau, bei uns bremst die GPU) (06.12. spät; #704–#708 CPU-seitig bzw. auf #693 aufbauend, für uns derzeit ohne Nutzen: die Karte begrenzt).
   Übernommen (nicht gemergt upstream): #562, #588, #596, #611, #666, #668, #669, #671,
   #673, #679, #683, #680, #688, #690, #692 (test.12); Kandidaten: #693/#695/#697 (Shader-ABI, groß), #672; #563 und #547/#554/#457 kamen mit upstream main.
 - Andere Forks (erreichbar 06.12.): Slaktarn700/SlaktarnVI (Licht-Fixes 5177642 übernommen), SandBar-developer/
@@ -326,6 +326,19 @@ zweites Paar nur unter 5 % Unterschied. Was nichts bringt, wird hier mit Zahl ab
   statt ~5 200 Draws je Bild (mehr Ferne: Boote, Inseln), Bild sauber (Screenshots verglichen). 7 min Series X Spiel
   ohne Absturz (Route `downtown` stoppte: „ground at the corner did not load in 60 s“ → Lauf stand am Startpunkt;
   Route-Problem, kein Absturz). 0 Abstürze in 5 Läufen. Spiel kostet auf der 6600 XT nur −5 % (S) bzw. −14 % (X).
+- **test.28 (07.12. abends, Besitzer: „Spiel auf der 6600 XT Standard, wenn das gut läuft; teste das“):** Auto auf
+  RX 6000 mit 8 GB → Spiel (`LEONUESEN_AUTO_SPIEL=0` = alt, Ausgewogen); Startfenster des Besitzers von Ausgewogen auf
+  Auto gestellt (`menu.conf`, Sicherung daneben). Messung (nativ, Series S): Stand 23,2 vs 24,5, Laufen (`walk`) 26,9 vs
+  28,9 (1 % 15,6 vs 18,0). Mit `tools/run-frames.py`: nach der ersten Minute gleich viele Ruckler ≥100 ms wie
+  Ausgewogen (~2/min beim Laufen); in der ersten Minute nach dem Laden deutlich mehr (42 vs 8, mehr Nachladen). Im
+  Stand sitzt Spiel S knapp unter 25 (Median 23,7–24,2; 5-s-Fenster unter 25: 73–86 % gegen 38 % bei Ausgewogen).
+  11 min Spiel S + Lossless ×2: 45,8 Ausgabe (1 % 30,5), 0 Fehler. Die Routen `downtown`/`drive` gaben nach 60 s ohne
+  Boden auf → `VICTORY_BENCH_GROUND_WAIT` (upstream #757 nachgebaut), `--bench` 180 s.
+- **Spieltest des Besitzers auswerten:** `python3 -I tools/run-frames.py --play` (sichert die neueste Nicht-Bench-
+  Sitzung nach `~/.local/share/leonuesen/play-logs/`, der Launcher behält nur 15 Master-Logs) liefert Einstellungen,
+  Median/Tiefs der 5-s-Fenster, Ruckler je Minute mit Uhrzeit, schlimmste Bilder (mit Textur-/Kopier-/Warteanteil),
+  ERROR-Zeilen. Der Besitzer nennt Uhrzeiten auffälliger Stellen → Zeitleiste vergleichen. VOR jedem Bench-Lauf
+  zuerst sichern.
 - **Kartenprofile (Besitzer 07.12.: „9070 nach wie vor eigenes Profil, Grafikprofil für die 6600 XT“, Stabilität und
   Bild vor allem):** `card_defaults` im Launcher füllt, was das Startfenster leer lässt: RDNA4 Series X/Original/FSR 4 +
   ML-Frame-Gen (`LEONUESEN_FRAMEGEN=1`), kein Lossless; RDNA2 (6600 XT) Series S, Lossless ×2, AMD-Frame-Gen aus. Ein
