@@ -144,3 +144,7 @@ Struktur `VkMemoryAliasInfoRADV`). Ein Prototyp braucht:
 - **Nächster Schritt 2:** RADV
   - Arena an der Titeladresse
   - Compute-Pipeline aus rohem Code (RSRC1/2, LDS, Wellengröße, User-SGPRs aus Push-Konstanten)
+- **Schritt 2a gebaut (07.12. abends):** `RADV_UM_IDENTITY=1` legt die Arena an die Titeladressen. libdrm verwaltet den
+  Bereich unter 4 GiB getrennt, deshalb gibt es zwei Reservierungen, die bei 4 GiB aneinanderstoßen. Ist eine davon
+  belegt, landet die Arena wie bisher hoch. Test: Messlauf mit und ohne Schalter, Bild und fps gleich, stderr-Zeile
+  „arena at the title's addresses … yes“.
