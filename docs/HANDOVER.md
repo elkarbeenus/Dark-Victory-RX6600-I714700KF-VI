@@ -169,6 +169,17 @@ AppImage aktualisieren → messen → auswerten → nächste Änderung, ohne sei
   Lossless Performance-Modus + Flow 0,75: Ausgabe 47,2 vs. 46,8 → kein Gewinn, Standard bleibt. Weiter (07.12.):
   Treiber-Schalter ohne Build testen (`RADV_PERFTEST=cswave32`, `RADV_DEBUG=nobinning`), dann Fixkosten je
   Draw/Dispatch in RADV bzw. vkd3d.
+- **07.12. früh (test.14–17, Route `stand`: Mittag + Sonne fest, Läufe jetzt vergleichbar):** `cswave32` 23,3 vs 23,4,
+  `nobinning` 22,4: aus. test.17 Basis 24,8 / 24,8 / 24,5. `VICTORY_SKIP_BUFFER_BOUNDS=1` 25,5 / 24,8 / 25,5
+  (+2,3 % im Mittel, nimmt eine Schutzprüfung weg → bleibt Schalter, nicht Standard; erster Lauf übersetzt alle
+  Shader neu, ~20 min). `VICTORY_SKIP_MEM_FAULTS=1` 24,5, `VICTORY_PARTS_ONE_CALL=1` 24,9,
+  `VICTORY_INDIRECT_SINGLE_RECORD=1` 24,4: kein Gewinn. Upstream #720/#723/#726 abgeschaltet 24,5: schaden nicht,
+  bleiben an. **Ein Absturz** im Standardlauf (0xc0000005 Lesen im Titel, `victory-image+0x3e7c5`, nach ~3,5 min,
+  1 von 8 Läufen auf test.17, Stelle vorher nie gesehen): beobachten; kommt er wieder, zuerst mit
+  `VICTORY_DEPTH_TWIN_SKIP=0 VICTORY_RASTER_DEDUP=0` gegenprüfen, sonst test.15. FSR-Framegen direkt (coil111/
+  SlaktarnVI) ist schon drin; auf Series S erzeugt es keine Bilder → für die 6600 XT bleibt Lossless der Weg.
+  Kleine Schalter sind ausgereizt; nächster großer Schritt: Fixkosten je Draw/Dispatch (Pipeline-/Zustandswechsel
+  je Bild zählen, dann gezielt bündeln). Renderer-Thread wartet 2–6 ms je Bild auf das Fault-Lock (~58 Faults/Bild).
 - **Messen**: `runs/ab.sh` (nimmt je Lauf Takt/Last/Watt der Karte lesend mit: `runs/<label>.clk`) im lokalen Ordner (nicht im Repo) startet Läufe nacheinander, `LEONUESEN_IN_TERMINAL=1`
   (sonst bleibt je Lauf ein Konsolenfenster mit `--hold` offen). Eigene Runde: `--record` (Besitzer spielt sie
   einmal), dann `--bench replay 3`. Das Spiel lädt nicht am Speicherort, daher setzt replay an den Aufnahme-Start.
