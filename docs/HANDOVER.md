@@ -387,6 +387,12 @@ zweites Paar nur unter 5 % Unterschied. Was nichts bringt, wird hier mit Zahl ab
   jedes Slots (`copy_to`, aus der Staging-Kopie) die Kartenbytes; vor dem Dispatch macht `record_tables` die Texturen
   bereit wie für die Übersetzung. Nur wenn die Heap-Schritte 64/16 sind; `VICTORY_NATIVE_CS_IMAGES=0` schaltet ab.
   Offen danach: indirekte Dispatches, Heap-Programme (bindless).
+  **Ergebnis test.5:** walk 29,3 / 1 % 18,3 und 19,2 (zwei Läufe) gegen 28,0 / 16,9; none 25,6 / 17,5 gegen 24,4 / 16,1;
+  Flimmern still gleich (0,57/0,58), kein Absturz. **Bildfehler:** die Leiter auf dem Balkon (none, along-060/090) ist
+  hell und ohne Schmutzschicht, in allen anderen Läufen dunkel. Ursache vermutlich: der native Weg meldete nicht
+  `buffers_written` (die folgenden Barrieren warteten nicht auf seine Schreibzugriffe) und ließ für reine
+  Puffer-Programme die Tabellen-Vorbereitung aus. **test.6:** beides nachgezogen; Shader mit Licht-/Probe-Pässen
+  und der Strukturbauer bleiben übersetzt. Leiter-Ausschnitt vergleichen (along-060/090, x 1340–1860, y 640–1080).
 - **Spieltest des Besitzers auswerten:** `python3 -I tools/run-frames.py --play` (sichert die neueste Nicht-Bench-
   Sitzung nach `~/.local/share/leonuesen/play-logs/`, der Launcher behält nur 15 Master-Logs) liefert Einstellungen,
   Median/Tiefs der 5-s-Fenster, Ruckler je Minute mit Uhrzeit, schlimmste Bilder (mit Textur-/Kopier-/Warteanteil),

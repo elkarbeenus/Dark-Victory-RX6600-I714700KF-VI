@@ -4734,8 +4734,13 @@ impl State {
         if flags & THREAD_DIMENSIONS == 0
             && crate::native_cs::on()
             && let Some(stage) = p.stages.first()
+            // Our passes after it (indirect light, probes) need its
+            // translation's bindings.
+            && stage.shader.ambient.is_none()
+            && stage.shader.probe.is_none()
+            && !crate::pipeline::is_builder(self.pipeline as This)
             && let Some(native) = stage.translated().native.as_ref()
-            && (!native.images || self.native_tables_ready(list, stage.translated()))
+            && self.native_tables_ready(list, stage.translated())
         {
             let canon = crate::records::canon();
             let samplers = |table: u64| self.heap_of(table).is_some_and(|h| h.samplers());
@@ -4779,6 +4784,11 @@ impl State {
                 self.host_pipeline = 0;
                 self.host_roots[1] = 0;
                 self.root_binds.invalidate(true);
+                // As after a translated dispatch: what it wrote is waited
+                // for by the barriers that follow (`crate::waits`).
+                self.buffers_written();
+                DISPATCHED.fetch_add(1, Ordering::Relaxed);
+                crate::meshruns::brk();
                 return;
             }
         }

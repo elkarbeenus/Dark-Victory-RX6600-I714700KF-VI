@@ -102,8 +102,8 @@ pub(crate) fn hardware_heaps() -> bool {
 pub(crate) struct Native {
     program: NativeProgram,
     pso: OnceLock<Option<ID3D12PipelineState>>,
-    /// It reads images or samplers through tables: the translation's table
-    /// pass makes them ready first (`draw.rs`).
+    /// It reads images or samplers through tables (the log counts them).
+    #[allow(dead_code)]
     pub(crate) images: bool,
 }
 
