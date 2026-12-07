@@ -4730,6 +4730,26 @@ impl State {
             once!("a dispatch with a graphics pipeline");
             return;
         }
+        // 6600xt prototype: the title's own code where it can run.
+        if flags & THREAD_DIMENSIONS == 0
+            && crate::native_cs::on()
+            && let Some(native) = p.stages.first().and_then(|s| s.translated().native.as_ref())
+        {
+            let roots = &self.compute;
+            let args = |slot: u8| match roots.get(usize::from(slot)) {
+                Some(Root::Table(t)) => crate::native_cs::Arg::Table(*t),
+                Some(Root::Constants(c)) => crate::native_cs::Arg::Constants(c),
+                Some(Root::View(a)) => crate::native_cs::Arg::View(*a),
+                _ => crate::native_cs::Arg::None,
+            };
+            if crate::native_cs::dispatch(list, native, &args, [x, y, z]) {
+                // Its root signature and pipeline replaced the list's.
+                self.host_pipeline = 0;
+                self.host_roots[1] = 0;
+                self.root_binds.invalidate(true);
+                return;
+            }
+        }
         #[cfg(feature = "diagnostics")]
         let binding = crate::clock::Instant::now();
         let bound = self.bind(list, p, true) && (!self.planes_due(list) || self.bind(list, p, true));

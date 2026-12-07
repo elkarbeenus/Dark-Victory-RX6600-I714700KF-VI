@@ -157,6 +157,8 @@ pub(crate) struct Translated {
     pub(crate) stores: bool,
     /// Whether it can store through raw addresses ([`stores_by_address`]).
     pub(crate) stores_by_address: bool,
+    /// Its own code to run instead (`VICTORY_NATIVE_CS=1`, 6600xt prototype).
+    pub(crate) native: Option<crate::native_cs::Native>,
 }
 
 #[cfg(windows)]
@@ -231,6 +233,20 @@ fn translate(container: &[u8]) -> Result<Translated, String> {
         _ => None,
     });
     let stores_by_address = programs.is_empty() || programs.iter().any(stores_by_address);
+    let native = if crate::native_cs::on() {
+        programs
+            .iter()
+            .find(|p| p.stage == HwStage::Cs)
+            .and_then(|p| match crate::native_cs::native(p) {
+                Ok(n) => Some(n),
+                Err(why) => {
+                    tracing::debug!(why, "compute program stays translated");
+                    None
+                }
+            })
+    } else {
+        None
+    };
     let used = programs
         .into_iter()
         .find(|p| {
@@ -249,6 +265,7 @@ fn translate(container: &[u8]) -> Result<Translated, String> {
         tables,
         stores,
         stores_by_address,
+        native,
     })
 }
 

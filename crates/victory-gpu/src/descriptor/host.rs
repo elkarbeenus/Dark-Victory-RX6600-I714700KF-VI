@@ -3936,6 +3936,99 @@ pub(crate) fn buffer_range(view: &View) -> Option<(u64, u64)> {
     ))
 }
 
+/// A buffer view as a hardware buffer descriptor needs it
+/// (`crate::native_cs`, 6600xt prototype): where it starts in title memory,
+/// its elements and their bytes, whether it is raw or structured, and its
+/// PC format (typed views).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct BufferShape {
+    pub(crate) address: u64,
+    pub(crate) elements: u32,
+    pub(crate) stride: u32,
+    pub(crate) raw: bool,
+    pub(crate) structured: bool,
+    pub(crate) format: u32,
+}
+
+/// The shape of a constant buffer or buffer view; `None` for any other
+/// view, one of a resource's own description, or an unordered view with a
+/// counter.
+pub(crate) fn buffer_shape(view: &View) -> Option<BufferShape> {
+    let shape = |base: u64, first: u64, elements: u32, stride: u32, raw: bool, format: u32| {
+        let element = if stride > 0 {
+            u64::from(stride)
+        } else if raw {
+            4
+        } else {
+            crate::resource::element(format)?.0
+        };
+        Some(BufferShape {
+            address: base + first * element,
+            elements,
+            stride: element as u32,
+            raw,
+            structured: stride > 0,
+            format,
+        })
+    };
+    match view {
+        View::Constant(address, size) => Some(BufferShape {
+            address: *address,
+            elements: *size,
+            stride: 1,
+            raw: true,
+            structured: false,
+            format: 0,
+        }),
+        View::Shader(..) | View::Placed(false, ..) => {
+            let (base, words): (u64, &[u32; 10]) = match view {
+                View::Shader(r, Some(desc)) => (
+                    crate::resource::buffer_bytes(*r as crate::object::This)?.0 as u64,
+                    desc,
+                ),
+                View::Placed(false, resource, desc) if resource[0] == 1 => (
+                    u64::from(desc[10]) | u64::from(desc[11]) << 32,
+                    desc[..10].try_into().ok()?,
+                ),
+                _ => return None,
+            };
+            let desc = srv_desc(words);
+            if desc.ViewDimension != D3D12_SRV_DIMENSION_BUFFER {
+                return None;
+            }
+            // SAFETY: a buffer view's union member.
+            let b = unsafe { desc.Anonymous.Buffer };
+            let raw = b.Flags.0 & D3D12_BUFFER_SRV_FLAG_RAW.0 != 0;
+            shape(base, b.FirstElement, b.NumElements, b.StructureByteStride, raw, desc.Format.0 as u32)
+        }
+        View::Unordered(..) | View::Placed(true, ..) => {
+            let (base, words): (u64, &[u32; 10]) = match view {
+                View::Unordered(r, 0, Some(desc)) => (
+                    crate::resource::buffer_bytes(*r as crate::object::This)?.0 as u64,
+                    desc,
+                ),
+                View::Placed(true, resource, desc) if resource[0] == 1 => (
+                    u64::from(desc[10]) | u64::from(desc[11]) << 32,
+                    desc[..10].try_into().ok()?,
+                ),
+                _ => return None,
+            };
+            let desc = uav_desc(words);
+            if desc.ViewDimension != D3D12_UAV_DIMENSION_BUFFER {
+                return None;
+            }
+            // SAFETY: a buffer view's union member.
+            let b = unsafe { desc.Anonymous.Buffer };
+            if b.CounterOffsetInBytes != 0 {
+                return None;
+            }
+            let raw = b.Flags.0 & D3D12_BUFFER_UAV_FLAG_RAW.0 != 0;
+            shape(base, b.FirstElement, b.NumElements, b.StructureByteStride, raw, desc.Format.0 as u32)
+        }
+        _ => None,
+    }
+}
+
 /// The address a shader finds in a descriptor of title memory: where a
 /// buffer view starts, or the ray-tracing structure of a structure's view
 /// (no resource: the view's description holds the address, and the shader

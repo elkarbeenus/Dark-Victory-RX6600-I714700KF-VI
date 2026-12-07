@@ -61,6 +61,8 @@ mod inplace;
 mod jobs;
 #[cfg(windows)]
 mod lightprobe;
+#[cfg(windows)]
+mod native_cs;
 pub(crate) mod list;
 #[cfg(windows)]
 mod material_demand;

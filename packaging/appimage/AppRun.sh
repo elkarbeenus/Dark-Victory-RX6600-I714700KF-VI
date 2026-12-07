@@ -552,6 +552,12 @@ setup_proton() {
 	# dxgi and Microsoft's DXC beside victory.exe, where Wine looks first.
 	export RADV_PERFTEST="${RADV_PERFTEST:+$RADV_PERFTEST,}nosam"
 	export GLIBC_TUNABLES="${GLIBC_TUNABLES:-glibc.pthread.rseq=0}"
+	# 6600xt prototype: native compute needs the arena at the title's own
+	# addresses (docs/NATIVE-ISA.md).
+	if [[ "${VICTORY_NATIVE_CS:-}" == 1 ]]; then
+		export RADV_UM_IDENTITY="${RADV_UM_IDENTITY:-1}"
+		log "6600xt: native compute on (VICTORY_NATIVE_CS=1), RADV_UM_IDENTITY=$RADV_UM_IDENTITY"
+	fi
 	export WINEDLLOVERRIDES="mmdevapi=b;d3d12,d3d12core,dxgi=n;winemenubuilder.exe=d${WINEDLLOVERRIDES:+;$WINEDLLOVERRIDES}"
 	# As run.sh: Wine's, vkd3d-proton's and DXVK's own lines off
 	# (LEONUESEN_VERBOSE=1: on).

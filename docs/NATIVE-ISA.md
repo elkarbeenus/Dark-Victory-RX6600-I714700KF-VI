@@ -159,7 +159,7 @@ Alles läuft über gewöhnliches D3D12. vkd3d-proton kümmert sich dabei um Barr
 **Blob `VNAT` (Dwords, little endian):** `0x54414E56` („VNAT“), Version 1, `COMPUTE_PGM_RSRC1`,
 `COMPUTE_PGM_RSRC2`, Threads x/y/z, wave64 (0/1), VGPRs, Code-Dwords, dann der Code (schon mit `rdna2::patch`).
 
-1. **Emulator (Schalter `VICTORY_NATIVE_CS=1`, Standard aus, noch offen).** Für einen Compute-Aufruf, der in Frage
+1. **Emulator (Schalter `VICTORY_NATIVE_CS=1`, Standard aus; `crates/victory-gpu/src/native_cs.rs`, geschrieben 07.12. abends, ungetestet).** Für einen Compute-Aufruf, der in Frage
    kommt:
    - eine Pipeline mit dem Blob als CS-Bytecode anlegen und zwischenspeichern.
    - eine Root-Signatur aus 16 Root-Konstanten (allein, also Push-Offset 0) setzen.
@@ -214,5 +214,13 @@ Alles läuft über gewöhnliches D3D12. vkd3d-proton kümmert sich dabei um Barr
      (strukturiert/typisiert), Format aus dem DXGI-Format, `RESOURCE_LEVEL` 1. Vor dem Dispatch `um::gpu_at` für
      jeden Bereich (sonst Seitenfehler), sonst übersetzt bleiben.
    - Root-Views (`Descriptor`) gehen als 64-Bit-Titeladresse auf 2 SGPRs, Konstanten unverändert.
+   - **Umgesetzt (`native_cs.rs`):** Auswahl beim Übersetzen (`native()`: ≤ 14 User-SGPRs, kein Scratch, nur
+     Konstanten/Root-Views/Tabellen, gelesene Tabellen-Deskriptoren 4 Dwords, kein Sampler). Beim Dispatch
+     (`draw.rs` `dispatch_now`, vor `bind`): Schattentabelle je Tabelle bis zum letzten gelesenen Slot, gelesene Slots
+     müssen Puffer sein, andere bleiben 0; jede Pufferadresse und Root-View muss die Karte an derselben Adresse sehen
+     (`um::gpu_at`/`mirror_at`), sonst übersetzt. Ring 64 MiB aus `um::own` (beim Start geprüft: Kartenadresse =
+     Titeladresse). Danach Root-Signatur/Pipeline-Cache des Emulators ungültig. Log: „native compute: dispatches run
+     as the title's own code“ und „… left to the translation“ mit Grund, beide bei Zweierpotenzen. Der Launcher setzt
+     mit `VICTORY_NATIVE_CS=1` auch `RADV_UM_IDENTITY=1`.
 5. **Erste Prüfung:** nur Compute-Shader, deren Tabellen bloß Puffer enthalten. Danach Bilder über
    Schatten-Tabellen mit den rohen Deskriptor-Bytes der PC-Kopien.
