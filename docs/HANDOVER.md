@@ -300,6 +300,12 @@ zweites Paar nur unter 5 % Unterschied. Was nichts bringt, wird hier mit Zahl ab
   ~5 % der DXIL-Menge (`SKIP_BUFFER_BOUNDS` −4,7 %, `FLAT_MEMORY` −0,4 %, `SHADER_OPT=127` −2 %); der Rest ist die
   Rechenübersetzung (3,5 DXIL-Befehle je Konsolenbefehl, davon 0,6 Bitcasts, 0,85 Selects). Offen: ob die großen
   Shader die heißen sind → test.26 misst die Kartenzeit je Shader (`VICTORY_PASS_SAMPLE_SHADERS=1`, Diagnose-Build).
+  **Ergebnis test.26 (07.12. ~11:40, Diagnose-Build 23,1, Basis 24,7, kein Absturz):** Die großen Shader sind
+  **nicht** die heißen: alle über 15 000 Befehle zusammen 0,29 ms je Bild. Die teuersten Compute-Aufrufe sind
+  mittelgroß (1 400–6 300 Konsolenbefehle, 63–144 VGPRs, meist ein Aufruf je Bild, je 0,15–0,9 ms; Spitze
+  `22f49712…` 0,89 ms), Mesh verteilt sich auf viele Pipelines (je ≤0,27 ms bei 100–300 Aufrufen). Kein einzelner
+  Shader lohnt einen Sonderweg; Übersetzer-Gewinne gehen nur allgemein (z. B. `v_mul_legacy_f32`, Selects) und
+  wirken auf beiden Karten. (`game: draw` an zwei Stellen noch ohne Shader-Namen, 1,95 ms in ~260.)
   **Lokaler Windows-Check geht jetzt** (`cargo check --target x86_64-pc-windows-msvc` mit Stub-C-Compiler/Archiver
   für blake3/mimalloc, siehe Arbeitsweise): Compile-Fehler kosten keine CI-Runde mehr.
 - **M3 Größten Posten abbauen**: z. B. Render-Pass-Brüche/Barrieren zusammenlegen, gleiche Zustände nicht neu
