@@ -84,6 +84,9 @@ AppImage aktualisieren → messen → auswerten → nächste Änderung, ohne sei
 - AppImage: auf der externen SSD neben dem Spielordner (Pfad im Master-Log, Zeile `AppImage:`). Aktualisieren:
   `gh release download <tag> -R elkarbeenus/Dark-Victory-RX6600-I714700KF-VI -p 'Leonuesen-xmem-x86_64.AppImage*'`,
   `sha256sum -c Leonuesen-xmem-x86_64.AppImage.sha256`, das alte als `.bak` behalten, ersetzen, `chmod +x`.
+- **Actions-Speicher** (07.12.2026): Build-Artefakte sind nur Zwischenstücke eines Laufs; der Workflow lässt sie
+  nach 1 Tag verfallen (das AppImage-Artefakt nach 3). Der Besitzer ließ alle alten (921 Stück, 22 GB) löschen,
+  Releases bleiben. Caches (`actions/cache`) zählen nicht zum Speicherkontingent und bleiben.
 - **Messen ohne Hände**: `./Leonuesen-xmem-x86_64.AppImage --bench [downtown|drive|walk|replay|none] [Minuten]` (seit test.7):
   kein Startfenster, die gespeicherten Einstellungen, xmem-Benchmark (`VICTORY_BENCH=nort`, mit `LEONUESEN_RT=1`
   `rt`): Enter bzw. A des Pads gehen selbst durch die Startbildschirme, die Route führt die Figur, nach den Minuten

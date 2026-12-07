@@ -58,6 +58,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: victory-exe
+          retention-days: 1
           path: exe/
 
   mesa:
@@ -97,6 +98,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: mesa
+          retention-days: 1
           path: dist-mesa/
 
   vkd3d:
@@ -198,6 +200,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: vkd3d
+          retention-days: 1
           path: out/
 
   wineserver:
@@ -265,6 +268,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: wineserver
+          retention-days: 1
           path: ws/
 
 
@@ -289,6 +293,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: menu
+          retention-days: 1
           path: packaging/menu/target/release/leonuesen-menu
 
 
@@ -340,6 +345,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: Leonuesen-xmem-AppImage
+          retention-days: 3
           path: dist/*
       - name: Release (pre-release)
         if: startsWith(github.ref, 'refs/heads/xmem-release/') || github.event.inputs.release_tag != ''
