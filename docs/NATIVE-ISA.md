@@ -148,3 +148,41 @@ Struktur `VkMemoryAliasInfoRADV`). Ein Prototyp braucht:
   Bereich unter 4 GiB getrennt, deshalb gibt es zwei Reservierungen, die bei 4 GiB aneinanderstoßen. Ist eine davon
   belegt, landet die Arena wie bisher hoch. Test: Messlauf mit und ohne Schalter, Bild und fps gleich, stderr-Zeile
   „arena at the title's addresses … yes“.
+
+## Entwurf Schritt 2b: rohe Compute-Pipelines (Stand 07.12. abends, noch nicht gebaut)
+
+Alles läuft über gewöhnliches D3D12. vkd3d-proton kümmert sich dabei um Barrieren, Zustand und Residency.
+
+1. **Emulator (Schalter `VICTORY_NATIVE_CS=1`, Standard aus).** Für einen Compute-Aufruf, der in Frage kommt:
+   - eine Pipeline aus einem Bytecode `VNAT` anlegen und zwischenspeichern. Inhalt: Magic, Version, User-SGPRs,
+     `COMPUTE_PGM_RSRC2`, VGPRs und SGPRs der Konsole, Wellengröße, LDS-Bytes, Threads x/y/z, dann der gepatchte Code
+     (`rdna2::patch`).
+   - eine Root-Signatur nur aus 16 Root-Konstanten setzen.
+   - die User-SGPRs der Konsole aus dem gespeicherten Root-Zustand füllen (`draw.rs` `Root`):
+
+     | Root-Typ | User-SGPR-Wert |
+     |---|---|
+     | `Table` | untere 32 Bit von Tabellenadresse + `table_offset_dwords`·4 |
+     | `Constants` | die Werte |
+     | `Descriptor`/`View` | 64-Bit-Adresse auf 2 SGPRs |
+     | `ResourceHeap`/`SamplerHeap` | 32-Bit-Heapbasis |
+
+   - `Dispatch` aufrufen und danach den eigenen Bindungs-Cache ungültig machen.
+2. **vkd3d-proton.** `CreateComputePipelineState` erkennt `VNAT`. Es baut die Pipeline mit einem festen,
+   minimalen SPIR-V-Compute-Shader (leeres `main`, Push-Konstanten 16 Dwords) und hängt
+   `VkPipelineNativeCodeCreateInfoRADV` mit Code und Werten in `pNext`.
+3. **RADV (`radv_pipeline_compute.c`).** Mit dieser Struktur:
+   - Shader-Cache aus.
+   - Nach dem Info-Pass werden überschrieben: `cs.uses_block_id[]` (TGID-Bits aus RSRC2), `cs.uses_thread_id[]`
+     (`TIDIG_COMP_CNT`), `uses_grid_size`/`uses_local_invocation_idx` = 0, `loads_push_constants` = 1,
+     `can_inline_all_push_constants` = 1, `inline_push_constant_mask` = (1 << N) − 1, `desc_set_used_mask` = 0,
+     `wave_size`, `block_size`.
+   - Damit liegt alles so: s0–s1 die Ring-Offsets (auf GFX10.3 immer), s2… die Push-Konstanten, dahinter die
+     Workgroup-IDs, v0–v2 die Thread-IDs.
+   - Nach `radv_shader_nir_to_asm` ersetzt eine neue Legacy-Binärdatei den Code:
+     - Code = Vorspann `s_mov_b32 s[i], s[i+2]` für i < N + Anzahl TGIDs (aufsteigend, Kodierung
+       `0xBE800300 | dst << 16 | src`) + Konsolencode samt Daten dahinter.
+     - Config: `num_vgprs` = max(Konsole, 3), `num_sgprs` = max(Konsole, N + TGIDs + 2), `lds_size` = Konsole.
+   - Compute auf der Konsole: User-SGPRs ≤ 14, also mit den 2 Ring-SGPRs ≤ 16.
+4. **Erste Prüfung:** nur Compute-Shader, deren Tabellen bloß Puffer enthalten. Danach Bilder über
+   Schatten-Tabellen mit den rohen Deskriptor-Bytes der PC-Kopien.
