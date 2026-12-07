@@ -186,3 +186,5 @@ mentioned in its header. Diagnostics settings are listed under
 | `VERBOSE=1` | Turns Wine, vkd3d-proton and DXVK log lines back on |
 | `VICTORY_SKIP_MEM_FAULTS` | `1` leaves out the fault notes of pages without a copy (faster shaders, missing pages are not brought in). Off by default. |
 | `VICTORY_SKIP_BUFFER_BOUNDS` | `1` leaves out the per-access buffer length clamp. Off by default. |
+| `VICTORY_DEPTH_TWIN_SKIP` | `0` brings a depth twin up to date before a full clear or copy overwrites it anyway (before xmem #720/#723). On by default. |
+| `VICTORY_RASTER_DEDUP` | `0` sends repeated viewports, scissors and topology again (before xmem #726). On by default. |

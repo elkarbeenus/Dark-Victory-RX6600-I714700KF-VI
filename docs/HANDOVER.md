@@ -101,7 +101,7 @@ AppImage aktualisieren → messen → auswerten → nächste Änderung, ohne sei
   Historien sind nicht verwandt: Updates per `git diff <alt> <neu> | git apply --3way --index`.
 - PRs holen: `git fetch https://github.com/lobomfz/VIctory-xmem +refs/pull/N/head:refs/pr/N`, dann
   `git diff $(git merge-base xm/main refs/pr/N) refs/pr/N > pN.patch; git apply --3way --index pN.patch`.
-- **Jede Runde prüfen** (Wunsch des Besitzers): neue PRs/Commits upstream. Bis #708 gesichtet (06.12. spät; #704–#708 CPU-seitig bzw. auf #693 aufbauend, für uns derzeit ohne Nutzen: die Karte begrenzt).
+- **Jede Runde prüfen** (Wunsch des Besitzers): neue PRs/Commits upstream. Bis #734 gesichtet (07.12.: #733, #720, #723, #726 übernommen; der Rest #709–#734 ist CPU-seitig oder HWRT-Großumbau, bei uns bremst die GPU) (06.12. spät; #704–#708 CPU-seitig bzw. auf #693 aufbauend, für uns derzeit ohne Nutzen: die Karte begrenzt).
   Übernommen (nicht gemergt upstream): #562, #588, #596, #611, #666, #668, #669, #671,
   #673, #679, #683, #680, #688, #690, #692 (test.12); Kandidaten: #693/#695/#697 (Shader-ABI, groß), #672; #563 und #547/#554/#457 kamen mit upstream main.
 - Andere Forks (erreichbar 06.12.): Slaktarn700/SlaktarnVI (Licht-Fixes 5177642 übernommen), SandBar-developer/

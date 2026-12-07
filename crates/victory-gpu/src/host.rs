@@ -5486,6 +5486,12 @@ impl HostList {
         write: bool,
         overwrite: Option<TwinOverwrite<'_>>,
     ) -> bool {
+        // `VICTORY_DEPTH_TWIN_SKIP=0`: every clear and copy brings the twin
+        // up to date first, as before xmem #720/#723.
+        static SKIP: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        let overwrite = overwrite.filter(|_| {
+            *SKIP.get_or_init(|| std::env::var_os("VICTORY_DEPTH_TWIN_SKIP").is_none_or(|v| v != "0"))
+        });
         const UNORDERED_ACCESS: u32 = 0x8;
         // Asked for every texture a draw reads: most have no twin.
         let Some(twin) = crate::resource::twin(resource) else {

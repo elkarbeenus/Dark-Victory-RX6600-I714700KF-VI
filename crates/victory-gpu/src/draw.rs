@@ -482,6 +482,13 @@ fn argument_copies(first: &std::sync::Arc<crate::shadow::Shadow>) -> Vec<(u64, I
 
 // Compare the values actually sent to D3D12, not float PartialEq:
 // distinct signed zeros and NaN payloads must not be collapsed.
+/// Whether repeated viewports, scissors and topology are left unsent
+/// (xmem #726). `VICTORY_RASTER_DEDUP=0` sends every one again.
+fn raster_dedup() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("VICTORY_RASTER_DEDUP").is_none_or(|v| v != "0"))
+}
+
 fn same_viewports(a: &[D3D12_VIEWPORT], b: &[D3D12_VIEWPORT]) -> bool {
     // All six fields are f32; size checks exclude padding.
     const _: () = assert!(size_of::<D3D12_VIEWPORT>() == 6*size_of::<u32>());
@@ -521,7 +528,7 @@ impl<T: Copy + Default> RasterValues<T> {
     #[inline]
     fn replace(&mut self, values:&[T], same:impl Fn(&[T],&[T])->bool)->bool {
         let n=values.len();
-        if n!=0 && self.len==n {
+        if n!=0 && self.len==n && raster_dedup() {
             let old:&[T]=self;
             // Last element first avoids a complete equality scan when the
             // final viewport/scissor changes, a common multi-view case.
@@ -1457,7 +1464,7 @@ impl State {
     /// The title's topology; console-only ones become host lists (see
     /// [`crate::primitive`]).
     pub(crate) fn set_topology(&mut self, list: &HostList, topology: u32) {
-        if self.topology_set && self.topology == topology {
+        if self.topology_set && self.topology == topology && raster_dedup() {
             return;
         }
         self.topology = topology;
