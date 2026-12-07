@@ -817,7 +817,6 @@ const UAV_BARRIER: Barrier = Barrier {
 
 /// Returns the console's barrier "actions" (none).
 extern "system" fn barrier(this: This, count: u32, barriers: *const Barrier) -> u32 {
-    #[cfg(feature = "diagnostics")]
     crate::meshruns::brk();
     #[cfg(windows)]
     if let Some(list) = host_list(this)
@@ -2390,7 +2389,6 @@ extern "system" fn wait_value64(this: This, address: u64, comparison: u32, refer
 }
 
 extern "system" fn barrier_groups(this: This, count: u32, groups: *const u8) {
-    #[cfg(feature = "diagnostics")]
     crate::meshruns::brk();
     groups_asked(this, count, unsafe {
         crate::waits::Asked::of(count, groups)

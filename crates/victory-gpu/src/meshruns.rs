@@ -6,6 +6,8 @@
 //! those with the same root constants too, and of those the ones whose
 //! arguments start where the previous call's ended (one call could run both).
 
+#![cfg_attr(not(feature = "diagnostics"), allow(dead_code))]
+
 use std::cell::Cell;
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 
@@ -117,6 +119,8 @@ pub(crate) fn note(list: usize, pso: usize, user: &[u32], args: u64, bytes: u64)
 /// Anything else recorded on this thread's list: the run ends.
 pub(crate) fn brk() {
     LAST.with(|l| l.set(None));
+    PREVIOUS.with(|p| p.set(None));
+    #[cfg(feature = "diagnostics")]
     ended();
 }
 
@@ -138,4 +142,35 @@ pub(crate) fn line(frames: f64) {
             d[0], d[1], d[2], d[3], d[4], d[5], if pso > 0.0 { d[6] / pso } else { 0.0 }
         );
     }
+}
+
+thread_local! {
+    /// The last mesh execution's list and pipeline, for [`drop_follower`].
+    static PREVIOUS: Cell<Option<(usize, usize)>> = const { Cell::new(None) };
+}
+
+static DROPPED: AtomicU64 = AtomicU64::new(0);
+
+/// `VICTORY_MESH_RUN_DROP=1`, measuring only (pictures go wrong): whether a
+/// mesh execution of `pso` right after one of the same pipeline on `list` is
+/// left out, to see what merging such runs could win at most.
+pub(crate) fn drop_follower(list: usize, pso: usize) -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    if !*ON.get_or_init(|| {
+        let on = std::env::var_os("VICTORY_MESH_RUN_DROP").is_some_and(|v| v == "1");
+        if on {
+            tracing::warn!("VICTORY_MESH_RUN_DROP=1: mesh executions after one of the same pipeline are left out (measuring only, wrong pictures)");
+        }
+        on
+    }) {
+        return false;
+    }
+    let follows = PREVIOUS.with(|p| p.replace(Some((list, pso)))) == Some((list, pso));
+    if follows {
+        let n = DROPPED.fetch_add(1, Relaxed) + 1;
+        if n.is_power_of_two() && n >= 1 << 16 {
+            tracing::info!("VICTORY_MESH_RUN_DROP: {n} mesh executions left out so far");
+        }
+    }
+    follows
 }

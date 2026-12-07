@@ -235,6 +235,9 @@ zweites Paar nur unter 5 % Unterschied. Was nichts bringt, wird hier mit Zahl ab
   dann ein indirekter Aufruf je Lauf. Schalter `VICTORY_MESH_MERGE`. Alternative geprüft: ExecuteIndirect mit
   Root-Konstanten je Eintrag (vkd3d DGC, RADV kann `VK_EXT_device_generated_commands`), aber bei Läufen von ~3
   frisst die DGC-Vorverarbeitung den Gewinn.
+  **test.20:** indirekt ~1,9 µs je Mesh-Aufruf, direkt ~3,5 µs → Argumente holen ist nicht die Grundgebühr
+  (Annahme widerlegt). Lauflängen je Bild: 774×1, 247×2, 161×3–4, 57×5–8, 52×9–16, 23×17–64, 10× länger.
+  test.21: Obergrenzen-Test `VICTORY_MESH_RUN_DROP=1` (Nachfolger weglassen); bringt er wenig, ist M4 verworfen.
 - **M3 Größten Posten abbauen**: z. B. Render-Pass-Brüche/Barrieren zusammenlegen, gleiche Zustände nicht neu
   setzen, Fault-Lock entschärfen. Ziel: +10–15 % (≈ 27–28 fps). Jede Änderung abschaltbar, Screenshot-Prüfung.
 - **M4 Zweiter Posten / größerer Umbau**: Bündeln gleichartiger Mesh-Draws (ExecuteIndirect mit mehreren

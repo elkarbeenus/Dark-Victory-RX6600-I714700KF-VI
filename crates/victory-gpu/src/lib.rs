@@ -130,7 +130,6 @@ mod watch;
 mod clock;
 #[cfg(windows)]
 pub mod geometry_card;
-#[cfg(feature = "diagnostics")]
 mod meshruns;
 #[cfg(feature = "diagnostics")]
 mod probe;

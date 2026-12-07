@@ -4813,7 +4813,6 @@ impl State {
     }
 
     fn after_dispatch(&mut self, list: &HostList, p: &HostPipeline) {
-        #[cfg(feature = "diagnostics")]
         crate::meshruns::brk();
         #[cfg(feature = "diagnostics")]
         crate::memory::ray_probe::after_dispatch(list, p);
@@ -5763,7 +5762,6 @@ impl State {
             // SAFETY: an open list with everything set.
             #[cfg(feature = "diagnostics")]
             let _sample = crate::host::rtstamps::sample(|| &list.list, "game: draw");
-            #[cfg(feature = "diagnostics")]
             crate::meshruns::brk();
             #[cfg(feature = "diagnostics")]
             if let Some(p) = self.draw_pipeline() {
@@ -5876,7 +5874,6 @@ impl State {
             // SAFETY: an open list with everything set.
             #[cfg(feature = "diagnostics")]
             let _sample = crate::host::rtstamps::sample(|| &list.list, "game: draw");
-            #[cfg(feature = "diagnostics")]
             crate::meshruns::brk();
             #[cfg(feature = "diagnostics")]
             if let Some(p) = self.draw_pipeline() {
@@ -6244,6 +6241,11 @@ impl State {
                 "game: draw"
             },
         );
+        // VICTORY_MESH_RUN_DROP=1 (measuring only, wrong pictures): a mesh
+        // execution right after one of the same pipeline is left out.
+        let dropped_follower = kind == MESH
+            && counter.is_none()
+            && crate::meshruns::drop_follower(list.list.as_raw() as usize, p.pso.as_raw() as usize);
         #[cfg(feature = "diagnostics")]
         if kind == MESH && counter.is_none() {
             crate::meshruns::note(
@@ -6253,7 +6255,8 @@ impl State {
                 arguments,
                 u64::from(stride) * u64::from(max),
             );
-        } else {
+        }
+        if kind != MESH || counter.is_some() {
             crate::meshruns::brk();
         }
         #[cfg(feature = "diagnostics")]
@@ -6264,7 +6267,8 @@ impl State {
             kind == INDEXED,
             Some((kind, stride, max, arguments, count)),
         );
-        unsafe {
+        if !dropped_follower {
+          unsafe {
             list.list.ExecuteIndirect(
                 &signature,
                 max,
@@ -6273,7 +6277,8 @@ impl State {
                 counter.as_ref().map(|(s, _)| &s.buffer),
                 counter.as_ref().map_or(0, |(s, at)| s.offset(*at)),
             )
-        };
+          };
+        }
         #[cfg(feature = "diagnostics")]
         drop(_sample);
         #[cfg(feature = "diagnostics")]

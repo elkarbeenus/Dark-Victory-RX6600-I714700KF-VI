@@ -30,6 +30,7 @@ in RAM and the card reads it over the bus.
 
 ## Versions
 
+- `xmem-v0.1.1-test.21` (07.12.2026): measuring switch `VICTORY_MESH_RUN_DROP=1` (wrong pictures, never for play): a mesh execution right after one of the same pipeline is left out, the upper bound of what merging such runs could win. Off by default: nothing changes.
 - `xmem-v0.1.1-test.20` (07.12.2026): measuring only: the diagnostics build times direct mesh and compute calls apart from indirect ones (`VICTORY_PASS_SAMPLE=1`: "game: mesh direct", "game: compute direct") and counts mesh runs of one pipeline by length.
 - `xmem-v0.1.1-test.19` (07.12.2026): measuring only: the diagnostics build's mesh-run line also tells how many user data words differ between neighbouring mesh calls of one pipeline, and at which positions (to judge merging them into one call).
 - `xmem-v0.1.1-test.18` (07.12.2026): measuring tools only, nothing changes in play. `LEONUESEN_BENCH_DIAG=1` runs `--bench` with the diagnostics build (with `VICTORY_PASS_SAMPLE=1` the card time per kind of call); the diagnostics build counts how mesh calls follow each other ("mesh runs per frame"), to judge merging them.

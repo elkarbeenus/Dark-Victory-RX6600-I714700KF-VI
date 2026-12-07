@@ -166,7 +166,6 @@ pub(crate) const CLAMPED: D3D12_GLOBAL_BARRIER = D3D12_GLOBAL_BARRIER {
 pub(crate) unsafe fn record(list: &ID3D12GraphicsCommandList7, barrier: &D3D12_GLOBAL_BARRIER) {
     #[cfg(feature = "diagnostics")]
     let _sample = crate::host::rtstamps::sample(|| list, "port: named barrier");
-    #[cfg(feature = "diagnostics")]
     crate::meshruns::brk();
     unsafe {
         list.Barrier(&[D3D12_BARRIER_GROUP {
