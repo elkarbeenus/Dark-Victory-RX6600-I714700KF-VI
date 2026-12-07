@@ -226,6 +226,15 @@ zweites Paar nur unter 5 % Unterschied. Was nichts bringt, wird hier mit Zahl ab
   dazwischen), aber 0 mit gleichen Root-Konstanten und 0 mit Argumenten direkt dahinter; ~6 Gruppen je Aufruf.
   Bündeln geht nur als „ein Aufruf, jede Gruppe sucht ihren Teilaufruf“ im Übersetzer; test.19 zählt, wie viele
   Wörter sich unterscheiden (Entscheidungsgrundlage).
+  **test.19:** Nachbarn gleicher Pipeline unterscheiden sich in 1–4 von ~19 Wörtern (Positionen 9–19), Länge immer
+  gleich. Mittlere Lauflänge nur ~3,2. Annahme: Grundkosten je indirektem Aufruf = Argumente holen durch den
+  Befehlsprozessor; test.20 prüft das (direkt vs. indirekt) und die Lauflängen. **Plan M4 bei Bestätigung:**
+  Mesh-Shader-Variante im Übersetzer (Gruppe → Teilaufruf über Tabelle, Nutzerwörter aus Tabelle statt
+  Root-Konstanten, lokale Gruppennummer), Laufzeit sammelt Läufe gleicher Pipeline (Flush in `with_state` bei jedem
+  anderen Listenaufruf), der Klemm-Durchgang je Fenster schreibt Präfixsummen, Gruppentabelle und Gesamtzahl,
+  dann ein indirekter Aufruf je Lauf. Schalter `VICTORY_MESH_MERGE`. Alternative geprüft: ExecuteIndirect mit
+  Root-Konstanten je Eintrag (vkd3d DGC, RADV kann `VK_EXT_device_generated_commands`), aber bei Läufen von ~3
+  frisst die DGC-Vorverarbeitung den Gewinn.
 - **M3 Größten Posten abbauen**: z. B. Render-Pass-Brüche/Barrieren zusammenlegen, gleiche Zustände nicht neu
   setzen, Fault-Lock entschärfen. Ziel: +10–15 % (≈ 27–28 fps). Jede Änderung abschaltbar, Screenshot-Prüfung.
 - **M4 Zweiter Posten / größerer Umbau**: Bündeln gleichartiger Mesh-Draws (ExecuteIndirect mit mehreren

@@ -30,6 +30,7 @@ in RAM and the card reads it over the bus.
 
 ## Versions
 
+- `xmem-v0.1.1-test.20` (07.12.2026): measuring only: the diagnostics build times direct mesh and compute calls apart from indirect ones (`VICTORY_PASS_SAMPLE=1`: "game: mesh direct", "game: compute direct") and counts mesh runs of one pipeline by length.
 - `xmem-v0.1.1-test.19` (07.12.2026): measuring only: the diagnostics build's mesh-run line also tells how many user data words differ between neighbouring mesh calls of one pipeline, and at which positions (to judge merging them into one call).
 - `xmem-v0.1.1-test.18` (07.12.2026): measuring tools only, nothing changes in play. `LEONUESEN_BENCH_DIAG=1` runs `--bench` with the diagnostics build (with `VICTORY_PASS_SAMPLE=1` the card time per kind of call); the diagnostics build counts how mesh calls follow each other ("mesh runs per frame"), to judge merging them.
 - `xmem-v0.1.1-test.17` (07.12.2026): from xmem: #733 (disjoint compact placed textures are no longer falsely thrown away: a fix for wrong pictures), #720/#723 (no twin copy before a full depth clear or copy overwrites it; `VICTORY_DEPTH_TWIN_SKIP=0` turns it off), #726 (repeated viewports, scissors and topology are not sent again; `VICTORY_RASTER_DEDUP=0` turns it off).

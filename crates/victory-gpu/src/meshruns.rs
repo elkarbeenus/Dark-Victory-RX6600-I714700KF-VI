@@ -21,6 +21,27 @@ struct Last {
 
 thread_local! {
     static LAST: Cell<Option<Last>> = const { Cell::new(None) };
+    /// The length of the run going on.
+    static RUN: Cell<u32> = const { Cell::new(0) };
+}
+
+/// Runs of one pipeline by length: 1, 2, 3-4, 5-8, 9-16, 17-64, longer; and
+/// direct mesh dispatches.
+static LENGTHS: [AtomicU64; 8] = [const { AtomicU64::new(0) }; 8];
+
+fn ended() {
+    let n = RUN.with(|r| r.replace(0));
+    let bin = match n {
+        0 => return,
+        1 => 0,
+        2 => 1,
+        3..=4 => 2,
+        5..=8 => 3,
+        9..=16 => 4,
+        17..=64 => 5,
+        _ => 6,
+    };
+    LENGTHS[bin].fetch_add(1, Relaxed);
 }
 
 static COUNTS: [AtomicU64; 4] = [const { AtomicU64::new(0) }; 4];
@@ -42,15 +63,22 @@ pub(crate) fn note(list: usize, pso: usize, user: &[u32], args: u64, bytes: u64)
     let words = user;
     let user = hash(words);
     COUNTS[0].fetch_add(1, Relaxed);
+    if args == 0 {
+        LENGTHS[7].fetch_add(1, Relaxed);
+    }
     let mut kept = [0u32; 32];
     let len = words.len().min(32);
     kept[..len].copy_from_slice(&words[..len]);
     let last = LAST.with(|l| {
         l.replace(Some(Last { list, pso, user, end: args + bytes, words: kept, len }))
     });
+    let same = last.is_some_and(|last| last.list == list && last.pso == pso);
+    if !same {
+        ended();
+    }
+    RUN.with(|r| r.set(r.get() + 1));
     if let Some(last) = last
-        && last.list == list
-        && last.pso == pso
+        && same
     {
         COUNTS[1].fetch_add(1, Relaxed);
         DIFFER[6].fetch_add(len as u64, Relaxed);
@@ -89,6 +117,7 @@ pub(crate) fn note(list: usize, pso: usize, user: &[u32], args: u64, bytes: u64)
 /// Anything else recorded on this thread's list: the run ends.
 pub(crate) fn brk() {
     LAST.with(|l| l.set(None));
+    ended();
 }
 
 pub(crate) fn line(frames: f64) {
@@ -96,6 +125,11 @@ pub(crate) fn line(frames: f64) {
     if calls > 0.0 {
         tracing::info!(
             "mesh runs per frame: {calls:.0} mesh calls, {pso:.0} right after one of the same pipeline, {root:.0} of them with the same root constants, {contiguous:.0} of those with arguments right behind the previous ones"
+        );
+        let n = LENGTHS.each_ref().map(|c| c.swap(0, Relaxed) as f64 / frames);
+        tracing::info!(
+            "mesh runs per frame by length: 1: {:.0}, 2: {:.0}, 3-4: {:.0}, 5-8: {:.0}, 9-16: {:.0}, 17-64: {:.0}, longer: {:.0}; direct mesh dispatches {:.0}",
+            n[0], n[1], n[2], n[3], n[4], n[5], n[6], n[7]
         );
         let d = DIFFER.each_ref().map(|c| c.swap(0, Relaxed) as f64 / frames);
         let at = WHERE.swap(0, Relaxed);

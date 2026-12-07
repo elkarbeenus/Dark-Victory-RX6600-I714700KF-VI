@@ -4785,7 +4785,7 @@ impl State {
         let stamp = crate::host::rtstamps::before(&list.list);
         // SAFETY: an open list with everything set.
         #[cfg(feature = "diagnostics")]
-        let _sample = crate::host::rtstamps::sample(|| &list.list, "game: compute");
+        let _sample = crate::host::rtstamps::sample(|| &list.list, "game: compute direct");
         #[cfg(feature = "diagnostics")]
         self.tiled(list, p, true, false, None);
         unsafe { list.list.Dispatch(x, y, z) };
@@ -5511,7 +5511,7 @@ impl State {
                     }
                     // SAFETY: an open list with everything set.
                     #[cfg(feature = "diagnostics")]
-                    let _sample = crate::host::rtstamps::sample(|| &list.list, "game: mesh");
+                    let _sample = crate::host::rtstamps::sample(|| &list.list, "game: mesh direct");
                     #[cfg(feature = "diagnostics")]
                     if let Some(p) = self.draw_pipeline() {
                         crate::meshruns::note(list.list.as_raw() as usize, p.pso.as_raw() as usize, &self.user, 0, 0);
