@@ -146,8 +146,11 @@ Struktur `VkMemoryAliasInfoRADV`). Ein Prototyp braucht:
   - Compute-Pipeline aus rohem Code (RSRC1/2, LDS, Wellengröße, User-SGPRs aus Push-Konstanten)
 - **Schritt 2a gebaut (07.12. abends):** `RADV_UM_IDENTITY=1` legt die Arena an die Titeladressen. libdrm verwaltet den
   Bereich unter 4 GiB getrennt, deshalb gibt es zwei Reservierungen, die bei 4 GiB aneinanderstoßen. Ist eine davon
-  belegt, landet die Arena wie bisher hoch. Test: Messlauf mit und ohne Schalter, Bild und fps gleich, stderr-Zeile
-  „arena at the title's addresses … yes“.
+  belegt, landet die Arena wie bisher hoch.
+- **Schritt 2a getestet (07.12., `6600xt-v0.1.0-test.1`, walk 3 min):** stderr meldet
+  „arena at the title's addresses (0x400000): yes“. Aus 28,0 fps nativ (1 % 17,2), an 27,9 (1 % 17,7); mit
+  Lossless 55,9 / 55,7. Keine ERROR-Zeilen, Bilder in beiden Läufen sauber. Die Konsolenadressen gelten damit
+  auf der GPU 1:1, Grundlage für Schritt 2b.
 
 ## Entwurf Schritt 2b: rohe Compute-Pipelines (Stand 07.12. abends, noch nicht gebaut)
 

@@ -361,6 +361,9 @@ zweites Paar nur unter 5 % Unterschied. Was nichts bringt, wird hier mit Zahl ab
 - **Zwei Linien ab 07.12. abends** (Besitzer: „Ja, so machen“): siehe `CLAUDE.md`. Build/Launcher/Workflow lesen
   `packaging/appimage/LINE` (fehlt = xmem): Dateiname `Leonuesen-<line>-x86_64.AppImage`, Cache `cache-<line>`,
   Master-Log-Link `Leonuesen-<line>-master.log`; Tags `(xmem|6600xt)-vX.Y.Z-test.N`.
+- **6600xt Schritt 2a getestet (07.12.):** `RADV_UM_IDENTITY=1` legt die Arena auf die Titeladressen (0x400000),
+  fps und Bild unverändert (28,0 / 27,9 nativ, walk). Weiter mit Schritt 2b (rohe Compute-Pipelines), siehe
+  `docs/NATIVE-ISA.md`.
 - **Spieltest des Besitzers auswerten:** `python3 -I tools/run-frames.py --play` (sichert die neueste Nicht-Bench-
   Sitzung nach `~/.local/share/leonuesen/play-logs/`, der Launcher behält nur 15 Master-Logs) liefert Einstellungen,
   Median/Tiefs der 5-s-Fenster, Ruckler je Minute mit Uhrzeit, schlimmste Bilder (mit Textur-/Kopier-/Warteanteil),
