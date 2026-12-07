@@ -245,6 +245,25 @@ zweites Paar nur unter 5 % Unterschied. Was nichts bringt, wird hier mit Zahl ab
   **Neuer M3-Kandidat (test.22):** `VICTORY_FLAT_MEMORY=1` aus clankerVI c8589c9: Titel-Speicher über die flachen
   2-GiB-Fenster der Buffer-Records statt Seitentabelle → Deskriptor → Daten. Danach ggf. clankerVIs
   `memory_flat.rs` (Lese-Läufe teilen eine Ansicht, eine Waterfall-Schleife statt einer je Load).
+  **test.22:** `VICTORY_FLAT_MEMORY=1` 24,5 / 24,3 vs. Basis 25,0 / 24,7 → kein Gewinn, bleibt aus (Seitentabelle und
+  Fault-Zweig sind nicht teuer). Nächster Test ohne Build: `VICTORY_REUSE_GUEST_PAGES=1` (vorhanden, im Cache-
+  Schlüssel; Zugriffe auf dieselbe 64-KiB-Seite teilen Eintrag und Ansicht, verwandt mit clankerVIs `memory_flat.rs`).
+  **07.12. mittags:** `VICTORY_REUSE_GUEST_PAGES=1` 24,9 vs. 24,6 (Rauschen). `LEONUESEN_ASYNC_COMPUTE=1` (Spiel nutzt
+  seine Compute-Queue, wir schicken trotzdem alles auf eine Host-Queue) 23,9 vs. 24,6. Befund: alles läuft über
+  `host.queue` (eine DIRECT-Queue); jede Titel-Barriere wird `SyncAfter=ALL_SHADING`, RADV lässt die Karte an jeder
+  Compute-Barriere leerlaufen → innerhalb einer Queue keine Überlappung möglich (WAITS=none: +16 %, aber weißes Bild).
+- **M3 neu: echtes Async Compute (`VICTORY_ASYNC_QUEUE=1`, braucht `LEONUESEN_ASYNC_COMPUTE=1`).** Design, damit die
+  Lande-Logik (ein Fence, fortlaufende Nummern, `fence ≥ n` = gelandet) unverändert bleibt:
+  A1 Host bekommt eine COMPUTE-Queue + eigenen Fence `cfence`. A2 Titel-Listen der Compute-Queue (`List.kind` 2)
+  werden als COMPUTE-Host-Listen angelegt (eigener Pool, Preludes ebenfalls COMPUTE); Barrieren darin nur mit
+  Compute-Stufen. A3 Submissions der Titel-Compute-Queue (`behind::Job::Run/Joined` mit dieser Queue): Listen auf
+  die Compute-Queue, `Signal(cfence, c)`, dann auf der Haupt-Queue `Wait(cfence, c)` und wie bisher
+  `Signal(fence, n)`: die Nummerierung bleibt geordnet, Compute überlappt mit dem Grafik-Rückstand auf der Karte.
+  A4 Wert-Wartepunkte über Queue-Grenzen: in Phase A per CPU gehalten (wie heute bei nicht erfüllten); Phase B:
+  GPU-seitig per `Wait(cfence, c)`/Gegenrichtung statt Rundreise. A5 Zähler je Queue (Submissions, Halte-Zeiten).
+  Risiken: Hänger (Fence-Wait nie erfüllt), Listen-Inhalte, die auf COMPUTE nicht erlaubt sind (Grafik-Zustände in
+  Preludes), Bildfehler durch fehlende Abhängigkeit. Lokal nicht kompilierbar (blake3/mimalloc brauchen das
+  Windows-SDK) → jede Runde über CI.
 - **M3 Größten Posten abbauen**: z. B. Render-Pass-Brüche/Barrieren zusammenlegen, gleiche Zustände nicht neu
   setzen, Fault-Lock entschärfen. Ziel: +10–15 % (≈ 27–28 fps). Jede Änderung abschaltbar, Screenshot-Prüfung.
 - **M4 Zweiter Posten / größerer Umbau**: Bündeln gleichartiger Mesh-Draws (ExecuteIndirect mit mehreren
