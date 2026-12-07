@@ -190,3 +190,4 @@ mentioned in its header. Diagnostics settings are listed under
 | `VICTORY_RASTER_DEDUP` | `0` sends repeated viewports, scissors and topology again (before xmem #726). On by default. |
 | `LEONUESEN_BENCH_DIAG` | `1` runs `--bench` with the diagnostics build (add `VICTORY_PASS_TIMING=1 VICTORY_AB=0` for the card time per kind of pass) |
 | `VICTORY_MESH_RUN_DROP` | `1`: measuring only, pictures go wrong. Leaves out mesh executions that follow one of the same pipeline (upper bound for merging them). |
+| `VICTORY_FLAT_MEMORY` | `1`: title memory through the flat 2 GiB windows of the buffer records, no page directory or fault notes per access (from clankerVI). Off by default. |

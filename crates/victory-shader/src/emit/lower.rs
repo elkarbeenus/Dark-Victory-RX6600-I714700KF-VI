@@ -2088,7 +2088,8 @@ pub fn host_settings() -> [u32; 5] {
         host_rdna(),
         u32::from(host_bvh())
             | (u32::from(skip_mem_faults()) << 1)
-            | (u32::from(skip_buffer_bounds()) << 2),
+            | (u32::from(skip_buffer_bounds()) << 2)
+            | (u32::from(flat_memory()) << 3),
     ]
 }
 
@@ -2099,6 +2100,14 @@ pub fn host_settings() -> [u32; 5] {
 fn skip_mem_faults() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| std::env::var("VICTORY_SKIP_MEM_FAULTS").ok().as_deref() == Some("1"))
+}
+
+/// Whether title memory is reached through the flat windows of the buffer
+/// records instead of the page directory (`VICTORY_FLAT_MEMORY=1`, from
+/// clankerVI). Off by default: pages without a copy are then not noted.
+fn flat_memory() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("VICTORY_FLAT_MEMORY").ok().as_deref() == Some("1"))
 }
 
 /// Whether `Lower::at` leaves out the per-access clamp to the buffer's length
@@ -4796,6 +4805,24 @@ impl<'a> Lower<'a> {
             MEMORY_FAULTS, MEMORY_PAGES, MEMORY_READ_ONLY, SLOT_FAULTS, SLOT_MEMORY,
             USER_MEMORY_BASE,
         };
+        if flat_memory()
+            && super::shader::records() != 0
+            && !self.ray_probe
+            && !self.loop_probe
+            && self.fault_tag.is_none()
+        {
+            // `VICTORY_FLAT_MEMORY=1` (from clankerVI c8589c9): title memory
+            // through the flat 2 GiB windows the buffer records use, with no
+            // directory entry and no fault notes on the way.
+            let coherent = if crate::spill::is_spilled(self.x.native) {
+                0x4000
+            } else {
+                0
+            };
+            self.page_there = Some(self.s.m.bool(true));
+            let (lo, hi) = address.effective;
+            return self.address_view(lo, hi, nonuniform, 0x1000 | coherent);
+        }
         let c = self.cur;
         let (i32t, res) = (self.s.t.i32, self.s.t.res_ret);
         let k = |l: &mut Self, v: u32| l.s.m.i32(v);

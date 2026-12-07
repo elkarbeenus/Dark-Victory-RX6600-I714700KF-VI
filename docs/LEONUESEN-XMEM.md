@@ -30,6 +30,7 @@ in RAM and the card reads it over the bus.
 
 ## Versions
 
+- `xmem-v0.1.1-test.22` (07.12.2026): `VICTORY_FLAT_MEMORY=1` (from clankerVI c8589c9, opt-in, in the shader cache key): title memory is read and written through the flat 2 GiB windows of the buffer records, with no page directory entry and no fault note on each access. The first run with it translates all shaders anew.
 - `xmem-v0.1.1-test.21` (07.12.2026): measuring switch `VICTORY_MESH_RUN_DROP=1` (wrong pictures, never for play): a mesh execution right after one of the same pipeline is left out, the upper bound of what merging such runs could win. Off by default: nothing changes.
 - `xmem-v0.1.1-test.20` (07.12.2026): measuring only: the diagnostics build times direct mesh and compute calls apart from indirect ones (`VICTORY_PASS_SAMPLE=1`: "game: mesh direct", "game: compute direct") and counts mesh runs of one pipeline by length.
 - `xmem-v0.1.1-test.19` (07.12.2026): measuring only: the diagnostics build's mesh-run line also tells how many user data words differ between neighbouring mesh calls of one pipeline, and at which positions (to judge merging them into one call).

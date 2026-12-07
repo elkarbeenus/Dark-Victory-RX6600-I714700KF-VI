@@ -242,6 +242,9 @@ zweites Paar nur unter 5 % Unterschied. Was nichts bringt, wird hier mit Zahl ab
   weggelassen) → Bündeln brächte höchstens +3–4 %: **M4 verworfen** (07.12.). Die Karte wartet auf Speicher
   (72 von 130 W): nächster Hebel ist der Weg eines Titel-Speicherzugriffs im Übersetzer (Seitentabelle →
   Deskriptor → Daten, bis zu drei Zugriffe nacheinander) = neuer M3.
+  **Neuer M3-Kandidat (test.22):** `VICTORY_FLAT_MEMORY=1` aus clankerVI c8589c9: Titel-Speicher über die flachen
+  2-GiB-Fenster der Buffer-Records statt Seitentabelle → Deskriptor → Daten. Danach ggf. clankerVIs
+  `memory_flat.rs` (Lese-Läufe teilen eine Ansicht, eine Waterfall-Schleife statt einer je Load).
 - **M3 Größten Posten abbauen**: z. B. Render-Pass-Brüche/Barrieren zusammenlegen, gleiche Zustände nicht neu
   setzen, Fault-Lock entschärfen. Ziel: +10–15 % (≈ 27–28 fps). Jede Änderung abschaltbar, Screenshot-Prüfung.
 - **M4 Zweiter Posten / größerer Umbau**: Bündeln gleichartiger Mesh-Draws (ExecuteIndirect mit mehreren
