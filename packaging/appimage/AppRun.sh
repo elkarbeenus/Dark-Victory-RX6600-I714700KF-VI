@@ -1021,7 +1021,7 @@ card_profile_line() {
 	q="${LEONUESEN_QUALITY:-auto}"
 	if [[ "$q" == auto ]]; then xmem_auto_quality; q="$XMEM_AUTO_PICK"; fi
 	case "$q" in original) label="Original" ;; high) label="Schön" ;; medium) label="Ausgewogen" ;; low) label="Schnell" ;; *) label="Eigene" ;; esac
-	[[ "$CARD_GEN" == rdna4 ]] && fg="FSR 4 und ML-Frame-Gen auf der Karte"
+	[[ "$CARD_GEN" == rdna4 && "${LEONUESEN_FRAMEGEN:-1}" =~ ^[1-9] ]] && fg="FSR 4 und ML-Frame-Gen ×2 auf der Karte"
 	[[ "$CARD_GEN" == rdna2 && "${LEONUESEN_LSFG:-2}" =~ ^[234]$ ]] && fg="Lossless Scaling ×${LEONUESEN_LSFG:-2}"
 	case "$console" in series-x) console="Series X" ;; *) console="Series S" ;; esac
 	echo "$(card_profile_name): $console, $label · $fg"
