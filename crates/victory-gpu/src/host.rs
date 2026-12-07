@@ -100,10 +100,27 @@ pub(crate) fn two_queues() -> bool {
 /// has to wait for before its next submission ([`Two`]).
 static DEP: [std::sync::atomic::AtomicU64; 2] = [const { std::sync::atomic::AtomicU64::new(0) }; 2];
 
+thread_local! {
+    /// Whether the queue whose wait is asked about now goes to the compute
+    /// queue ([`asking`]); `None`: not known.
+    static ASKING: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
+}
+
+/// The line asks about a wait of a queue for the compute queue (`compute`)
+/// or the main one, on this thread ([`need`]).
+pub(crate) fn asking(compute: bool) {
+    ASKING.with(|a| a.set(Some(compute)));
+}
+
 /// A wait was met by a flight of queue `compute` (submission `number`)
-/// still in the air.
+/// still in the air. Nothing to wait for if the waiting queue is that
+/// one: it runs in order.
 fn need(compute: bool, number: u64) {
     if two_queues() {
+        if ASKING.with(|a| a.get()) == Some(compute) {
+            TWO_STATS[TWO_SAME].fetch_add(1, Ordering::Relaxed);
+            return;
+        }
         DEP[usize::from(compute)].fetch_max(number, Ordering::Relaxed);
     }
 }
@@ -112,7 +129,7 @@ fn need(compute: bool, number: u64) {
 /// the card of the compute queue for the main queue and back, waits for the
 /// card-memory copies, twins left out on compute lists, submissions of
 /// mixed list types.
-pub(crate) static TWO_STATS: [std::sync::atomic::AtomicU64; 7] = [const { std::sync::atomic::AtomicU64::new(0) }; 7];
+pub(crate) static TWO_STATS: [std::sync::atomic::AtomicU64; 8] = [const { std::sync::atomic::AtomicU64::new(0) }; 8];
 pub(crate) const TWO_MAIN: usize = 0;
 pub(crate) const TWO_COMPUTE: usize = 1;
 pub(crate) const TWO_C_WAITS_M: usize = 2;
@@ -120,6 +137,8 @@ pub(crate) const TWO_M_WAITS_C: usize = 3;
 pub(crate) const TWO_CARD: usize = 4;
 pub(crate) const TWO_TWINS: usize = 5;
 pub(crate) const TWO_MIXED: usize = 6;
+/// Waits met by a flight of the waiting queue's own host queue.
+pub(crate) const TWO_SAME: usize = 7;
 
 // SAFETY: D3D12 devices, queues, fences and descriptor heaps are
 // free-threaded; the event handle is only waited on under `submitted`.
@@ -8565,6 +8584,7 @@ impl Meter {
                     card_copies = t[TWO_CARD],
                     twins_left_out = t[TWO_TWINS],
                     mixed = t[TWO_MIXED],
+                    same_queue = crate::two(t[TWO_SAME] as f64 / frames),
                     "async queue per frame"
                 );
             }

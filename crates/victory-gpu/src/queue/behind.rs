@@ -58,6 +58,9 @@ pub(super) trait Work: Send {
     type Ask;
     fn ask(&self) -> Option<Self::Ask>;
     fn met(ask: &Self::Ask) -> bool;
+    /// Told before [`Work::met`] or [`Work::take_along`] is asked about what
+    /// queue `queue` was given.
+    fn asking(_queue: usize) {}
     /// Whether it is a present: everything before it goes first, met or not.
     fn shows(&self) -> bool;
     /// Whether it is a submission.
@@ -368,8 +371,11 @@ impl<W: Work> Lane<W> {
         let Some(&(first, ..)) = heads.first() else {
             return false;
         };
-        let ready = heads.iter().find(|(number, _, ask, shows)| match ask {
-            Some(ask) => W::met(ask),
+        let ready = heads.iter().find(|(number, queue, ask, shows)| match ask {
+            Some(ask) => {
+                W::asking(*queue);
+                W::met(ask)
+            }
             // A present comes behind everything given before it.
             None => !shows || *number == first,
         });
@@ -446,6 +452,7 @@ impl<W: Work> Lane<W> {
                 break;
             };
             // (Back where it was: parts of one submission share a number.)
+            W::asking(entry.queue);
             if next.what.folded() {
                 let free = next.what.ask().is_none_or(|ask| W::met(&ask));
                 let mut state = self.lock();
@@ -553,6 +560,12 @@ enum Ask {
 
 impl Work for Job {
     type Ask = Ask;
+
+    fn asking(queue: usize) {
+        if crate::host::two_queues() {
+            crate::host::asking(super::queue(queue as This).kind == 2);
+        }
+    }
 
     fn ask(&self) -> Option<Ask> {
         match self {

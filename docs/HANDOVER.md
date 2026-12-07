@@ -105,7 +105,7 @@ AppImage aktualisieren → messen → auswerten → nächste Änderung, ohne sei
   Historien sind nicht verwandt: Updates per `git diff <alt> <neu> | git apply --3way --index`.
 - PRs holen: `git fetch https://github.com/lobomfz/VIctory-xmem +refs/pull/N/head:refs/pr/N`, dann
   `git diff $(git merge-base xm/main refs/pr/N) refs/pr/N > pN.patch; git apply --3way --index pN.patch`.
-- **Jede Runde prüfen** (Wunsch des Besitzers): neue PRs/Commits upstream. Bis #734 gesichtet; dazu beobachtet (07.12.): larpcity/larp (gleiche Abstammung, Crates `larp-*`, bis 6308c71) und iceboerg00/larp-amd (bis 52b2746, 4.5.1): meist CPU/Lock-Arbeit und RDNA2-Shaderfixes; Kandidat klein: larp 81f6c0e (Klemm-Shader ohne Atomics je Thread) (07.12.: #733, #720, #723, #726 übernommen; der Rest #709–#734 ist CPU-seitig oder HWRT-Großumbau, bei uns bremst die GPU) (06.12. spät; #704–#708 CPU-seitig bzw. auf #693 aufbauend, für uns derzeit ohne Nutzen: die Karte begrenzt).
+- **Jede Runde prüfen** (Wunsch des Besitzers): neue PRs/Commits upstream. Bis #736 gesichtet (#735 fehlt, #736 nur Eingabe); dazu beobachtet (07.12.): larpcity/larp (gleiche Abstammung, Crates `larp-*`, bis 6308c71) und iceboerg00/larp-amd (bis 52b2746, 4.5.1): meist CPU/Lock-Arbeit und RDNA2-Shaderfixes; Kandidat klein: larp 81f6c0e (Klemm-Shader ohne Atomics je Thread) (07.12.: #733, #720, #723, #726 übernommen; der Rest #709–#734 ist CPU-seitig oder HWRT-Großumbau, bei uns bremst die GPU) (06.12. spät; #704–#708 CPU-seitig bzw. auf #693 aufbauend, für uns derzeit ohne Nutzen: die Karte begrenzt).
   Übernommen (nicht gemergt upstream): #562, #588, #596, #611, #666, #668, #669, #671,
   #673, #679, #683, #680, #688, #690, #692 (test.12); Kandidaten: #693/#695/#697 (Shader-ABI, groß), #672; #563 und #547/#554/#457 kamen mit upstream main.
 - Andere Forks (erreichbar 06.12.): Slaktarn700/SlaktarnVI (Licht-Fixes 5177642 übernommen), SandBar-developer/
@@ -274,6 +274,11 @@ zweites Paar nur unter 5 % Unterschied. Was nichts bringt, wird hier mit Zahl ab
   erfüllt (`late_met_known`, `late_fence_met`), merken sich dessen Nummer (`DEP`); die nächste Submission der
   anderen Queue wartet auf der Karte darauf. Compute-Listen: eigener Typ in IDLE-, Back- und Prelude-Pool,
   Barrieren nur Compute-Stufen, Tiefen-Zwillinge ausgelassen (gezählt). Statistik-Zeile „async queue per frame“.
+  **Ergebnis test.23 (07.12. ~10:00, `stand`):** Compute-Queue 24,5 / Basis 23,9 / Async alt 25,1 fps (alles im
+  Rauschen), kein Absturz, kein Hänger, `twins_left_out=0`, `mixed=0`. Je Bild ~46 Submissions Haupt-Queue, ~48
+  Compute-Queue; Compute wartet ~24×/Bild auf Haupt, Haupt ~20× auf Compute → kaum Überlappung. Grund (vermutet):
+  `DEP` war grob, auch Wartepunkte, die ein Flug der *eigenen* Queue erfüllt, ließen die andere warten. test.24 gibt
+  der Lane die wartende Queue mit (`Work::asking`), solche zählen als `same_queue` statt zu warten.
   **Lokaler Windows-Check geht jetzt** (`cargo check --target x86_64-pc-windows-msvc` mit Stub-C-Compiler/Archiver
   für blake3/mimalloc, siehe Arbeitsweise): Compile-Fehler kosten keine CI-Runde mehr.
 - **M3 Größten Posten abbauen**: z. B. Render-Pass-Brüche/Barrieren zusammenlegen, gleiche Zustände nicht neu
