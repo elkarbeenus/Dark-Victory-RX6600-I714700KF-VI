@@ -292,6 +292,11 @@ zweites Paar nur unter 5 % Unterschied. Was nichts bringt, wird hier mit Zahl ab
 - **M4 Zweiter Posten / größerer Umbau**: Bündeln gleichartiger Mesh-Draws (ExecuteIndirect mit mehreren
   Einträgen) oder, falls M2 es nahelegt, clankerVIs Vulkan-Backend prüfen. Ziel 30 nativ.
 - **M5 Lossless ×2 ≥ 50 stabil**: fällt mit M3 ab (heute 46–47 bei ~23,5 nativ).
+- **Kartenprofile (Besitzer 07.12.: „9070 nach wie vor eigenes Profil, Grafikprofil für die 6600 XT“, Stabilität und
+  Bild vor allem):** `card_defaults` im Launcher füllt, was das Startfenster leer lässt: RDNA4 Series X/Original/FSR 4 +
+  ML-Frame-Gen (`LEONUESEN_FRAMEGEN=1`), kein Lossless; RDNA2 (6600 XT) Series S, Lossless ×2, AMD-Frame-Gen aus. Ein
+  Kartenwechsel leert Lossless und Frame-Gen wieder (`card_changed`); ein ausdrückliches Lossless 0 bleibt 0. Leistungs-
+  schalter werden erst nach Bildkontrolle zum Standard und dann nur im Profil der Karte, für die sie gemessen sind.
 - **M6 9070 blind vorbereiten** (noch nicht bestellt): Series-X/RDNA4-Profil darf durch keine Änderung brechen;
   Launcher-Tests decken die Kartenwahl ab; Schalter für die 6600 XT greifen nur dort.
 - **Bildkontrolle**: jede übernommene Änderung mit Screenshot aus dem Bench (gleiche Stelle) gegen die Basis.

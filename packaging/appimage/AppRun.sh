@@ -1022,8 +1022,9 @@ card_profile_line() {
 	if [[ "$q" == auto ]]; then xmem_auto_quality; q="$XMEM_AUTO_PICK"; fi
 	case "$q" in original) label="Original" ;; high) label="Schön" ;; medium) label="Ausgewogen" ;; low) label="Schnell" ;; *) label="Eigene" ;; esac
 	[[ "$CARD_GEN" == rdna4 ]] && fg="FSR 4 und ML-Frame-Gen auf der Karte"
+	[[ "$CARD_GEN" == rdna2 && "${LEONUESEN_LSFG:-2}" =~ ^[234]$ ]] && fg="Lossless Scaling ×${LEONUESEN_LSFG:-2}"
 	case "$console" in series-x) console="Series X" ;; *) console="Series S" ;; esac
-	echo "$console, $label · $fg"
+	echo "$(card_profile_name): $console, $label · $fg"
 }
 
 console_choice() {
@@ -1276,7 +1277,7 @@ card_changed() {
 	stamp="$(date +%Y%m%d-%H%M%S)"
 	if [[ -f "$MENU_CONF" ]]; then
 		cp "$MENU_CONF" "$MENU_CONF.before-$stamp"
-		sed -i -E 's/^(LEONUESEN_QUALITY|LEONUESEN_CONSOLE)=.*/\1=auto/' "$MENU_CONF"
+		sed -i -E 's/^(LEONUESEN_QUALITY|LEONUESEN_CONSOLE)=.*/\1=auto/; s/^(LEONUESEN_LSFG|LEONUESEN_FRAMEGEN)=.*/\1=/' "$MENU_CONF"
 	fi
 	local f1="$CONFIG_DIR/xmem/menu.conf"
 	if [[ -f "$f1" ]]; then
@@ -1284,12 +1285,41 @@ card_changed() {
 		keys="$(cat "$HERE"/share/xmem/presets/*.conf 2>/dev/null | sed -n 's/^\([A-Za-z0-9_]*\)=.*/\1/p' | sort -u) VICTORY_PRESET"
 		for k in $keys; do sed -i "/^$k=/d" "$f1"; done
 	fi
-	log "new graphics card: ${was%|*} ($(((${was##*|} + 512) / 1024)) GB) -> ${now%|*} ($(((${now##*|} + 512) / 1024)) GB): quality and console profile back to Auto, the F1 menu's picture settings dropped (kept beside as *.before-$stamp); the pipelines are made anew for this card on the first start"
+	log "new graphics card: ${was%|*} ($(((${was##*|} + 512) / 1024)) GB) -> ${now%|*} ($(((${now##*|} + 512) / 1024)) GB): quality, console profile, Lossless and frame generation back to the card's own profile, the F1 menu's picture settings dropped (kept beside as *.before-$stamp); the pipelines are made anew for this card on the first start"
 }
 
 # For the start window: SCREENS=name@WxH,... left to right.
 screens_arg() {
 	xrandr_screens | sort -k4,4n | awk '{printf "%s%s@%sx%s", (NR > 1 ? "," : ""), $1, $2, $3}'
+}
+
+# Card profiles (owner, 07.12.2026: "for the 9070 its own profile as
+# before, a graphics profile for the 6600 XT"): what the start window leaves
+# empty takes the card's own default. RX 9000 (RDNA4): Series X, Original,
+# FSR 4 and the driver's ML frame generation, no Lossless. RX 6000 (RDNA2,
+# the 6600 XT): Series S, Lossless Scaling x2 instead of AMD's frame
+# generation (that cost 27 % on Series S, test.9). A new card empties these
+# again (`card_changed`), so neither card inherits the other's.
+card_defaults() {
+	case "${CARD_GEN:-}" in
+	rdna4)
+		: "${LEONUESEN_LSFG:=0}" "${LEONUESEN_FRAMEGEN:=1}"
+		;;
+	rdna2)
+		: "${LEONUESEN_LSFG:=2}" "${LEONUESEN_FRAMEGEN:=0}"
+		;;
+	esac
+	export LEONUESEN_LSFG LEONUESEN_FRAMEGEN
+	log "card profile ${CARD_GEN:-other}: LEONUESEN_LSFG=${LEONUESEN_LSFG:-} LEONUESEN_FRAMEGEN=${LEONUESEN_FRAMEGEN:-}"
+}
+
+# The start window's name of the card's profile.
+card_profile_name() {
+	case "${CARD_GEN:-}" in
+	rdna4) echo "Profil RX 9000" ;;
+	rdna2) echo "Profil RX 6000 (6600 XT)" ;;
+	*) echo "Profil allgemein" ;;
+	esac
 }
 
 dark_profile() {
@@ -1299,6 +1329,7 @@ dark_profile() {
 	# too high; VICTORY_BVH_BUILDER=1 turns it on), 1920x1080 output
 	# (the layer's default is 2560x1440; VICTORY_OUTPUT wins).
 	local console="$1" kv set=() line
+	card_defaults
 	# The in-game menu (F1): its definitions from xmem's run.conf.default,
 	# its saved settings applied over everything (as run.sh does).
 	mkdir -p "$XMEM_MENU_DIR"
@@ -1714,8 +1745,9 @@ menu_apply() {
 		if [[ "$MENU_FROM_ENV" == *" $k "* && -z "${LEONUESEN_RESTARTED:-}" ]]; then continue; fi
 		[[ "$v" =~ ^[A-Za-z0-9._-]*$ ]] || continue
 		# 0 is a level for the ambient light, and an "off" that must outlast
-		# the defaults of frame generation and the overlay (both on).
-		if [[ -z "$v" || ( "$v" == 0 && "$k" != VICTORY_AMBIENT && "$k" != LEONUESEN_FRAMEGEN && "$k" != LEONUESEN_HUD ) ]]; then
+		# the defaults of frame generation, Lossless (the card's profile,
+		# `card_defaults`) and the overlay.
+		if [[ -z "$v" || ( "$v" == 0 && "$k" != VICTORY_AMBIENT && "$k" != LEONUESEN_FRAMEGEN && "$k" != LEONUESEN_LSFG && "$k" != LEONUESEN_HUD ) ]]; then
 			unset "$k"
 		else
 			export "$k=$v"
