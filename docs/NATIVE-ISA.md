@@ -196,5 +196,23 @@ Alles läuft über gewöhnliches D3D12. vkd3d-proton kümmert sich dabei um Barr
    - stderr meldet die ersten 8 nativen Pipelines: „radv: native compute pipeline (…)“.
    - Geprüft: SPIR-V-Bau und Auslesen als Einzeltest bitgleich (100, 70.000 und 140.000 Dwords Code). Kompiliert
      wird erst im CI-Build.
-4. **Erste Prüfung:** nur Compute-Shader, deren Tabellen bloß Puffer enthalten. Danach Bilder über
+4. **Emulatorteil, Befunde (07.12. abends, Programmauszug lokal disassembliert):**
+   - Der Konsolencode baut Tabellenzeiger aus **einer** SGPR und setzt das obere Wort fest auf 0
+     (`s_mov_b32 s45, s5; s_mov_b32 s46, 0; s_load_dwordx4 s[36:39], s[45:46], …`). Tabellen und Heaps müssen also
+     unter 4 GiB liegen; der Wert ist aber nur ein User-SGPR, wir setzen ihn selbst.
+   - Die Deskriptor-Heaps des Emulators enthalten **keine** Hardware-Deskriptoren, sondern eigene 12-Byte-Marken
+     (`VIEW_TAG`, Index, Generation; `descriptor::view`). Der Konsolencode braucht deshalb eine **Schattentabelle**:
+     pro Dispatch für jede gelesene Tabelle (`UsedResource`: Slot, Offset, 4 oder 8 Dwords) an denselben
+     Byte-Offsets echte GFX10-Deskriptoren.
+   - Platz dafür: `um::own(bytes, false)` gibt Titelspeicher unter 0xE000_0000, der in der Arena liegt, mit
+     Identitäts-Arena also auch für die Karte an derselben Adresse (beim Start prüfen: `um::gpu_at(x) == x`, sonst
+     Schalter wirkungslos).
+   - Erste Auswahl (statisch über alle 2.734 CS): **512 Programme nur mit Puffern** (alle gelesenen Deskriptoren
+     4 Dwords, kein Sampler). Programme mit `ResourceHeap`/`SamplerHeap` (bindless) bleiben vorerst übersetzt.
+   - Puffer-Deskriptor (V#) aus der View bauen wie Mesas `ac_build_buffer_descriptor` für GFX10.3: Basis = Titeladresse
+     (`descriptor::host::view_address`), `num_records` = Bytes (roh, `OOB_SELECT` raw) bzw. Elemente mit Stride
+     (strukturiert/typisiert), Format aus dem DXGI-Format, `RESOURCE_LEVEL` 1. Vor dem Dispatch `um::gpu_at` für
+     jeden Bereich (sonst Seitenfehler), sonst übersetzt bleiben.
+   - Root-Views (`Descriptor`) gehen als 64-Bit-Titeladresse auf 2 SGPRs, Konstanten unverändert.
+5. **Erste Prüfung:** nur Compute-Shader, deren Tabellen bloß Puffer enthalten. Danach Bilder über
    Schatten-Tabellen mit den rohen Deskriptor-Bytes der PC-Kopien.
