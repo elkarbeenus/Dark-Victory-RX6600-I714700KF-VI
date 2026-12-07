@@ -1202,11 +1202,12 @@ xmem_auto_quality() {
 		# RX 9000 with 16 GB (06.12.2026): the picture as the title makes
 		# it; from test.27 Spiel (Original with the safe extras).
 		pick=game
-	elif ((gib >= 7)) && [[ "${CARD_GEN:-}" == rdna2 && "${LEONUESEN_AUTO_SPIEL:-1}" != 0 ]]; then
-		# RX 6000 with 8 GB (the 6600 XT, test.28, owner 07.12.2026): Spiel
-		# on Series S cost 5 % against Ausgewogen (23.2 / 24.5 fps native,
-		# 46 with Lossless x2) for the full picture; LEONUESEN_AUTO_SPIEL=0
-		# is the old pick (Ausgewogen).
+	elif ((gib >= 7)) && [[ "${CARD_GEN:-}" == rdna2 && "${LEONUESEN_AUTO_SPIEL:-0}" == 1 ]]; then
+		# RX 6000 with 8 GB (the 6600 XT): Spiel only with
+		# LEONUESEN_AUTO_SPIEL=1. Auto picked it in test.28/29; the owner's
+		# own drive through the city (07.12.2026 evening) fell to 18-20 fps
+		# native, about 30 with Lossless x2 at times (city flight: Spiel
+		# 20.3 / 40.7, Ausgewogen 23.2 / 46.5), so Auto is Ausgewogen again.
 		pick=game
 	elif ((gib >= 15 && rebar)); then
 		pick=high

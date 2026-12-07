@@ -344,6 +344,11 @@ zweites Paar nur unter 5 % Unterschied. Was nichts bringt, wird hier mit Zahl ab
   23,2 / 46,5 (1 % 17,8), 20,9/min, 23 von 74. → Spiel kostet beim Fahren kaum etwas, im Stadtflug −13 % und fast
   doppelt so viele Ruckler. 0 Fehler, 0 Abstürze in allen Läufen. Spiel bleibt Standard für den Spieltest des
   Besitzers; danach entscheidet er (Ausgewogen per Startfenster oder `LEONUESEN_AUTO_SPIEL=0`).
+- **Spieltest des Besitzers (07.12. 18:26–18:28, Spiel S + Lossless ×2, Stadt mit Auto):** nativ 18–20 (5-s-Tief
+  13,8), Ausgabe zeitweise ~30, ~8 000 Draws je Bild; Besitzer unzufrieden („mit Lossless teilweise bei 30“). →
+  Startfenster zurück auf Ausgewogen (`menu.conf`, Sicherung daneben), Auto auf RX 6000 wieder Ausgewogen
+  (`LEONUESEN_AUTO_SPIEL=1` = Spiel; ab dem nächsten Build, test.29 hat noch Auto = Spiel). Hebel für Stadt: Draws/
+  Sichtweite; Ziel bleibt M5 (Lossless ×2 ≥ 50).
 - **Spieltest des Besitzers auswerten:** `python3 -I tools/run-frames.py --play` (sichert die neueste Nicht-Bench-
   Sitzung nach `~/.local/share/leonuesen/play-logs/`, der Launcher behält nur 15 Master-Logs) liefert Einstellungen,
   Median/Tiefs der 5-s-Fenster, Ruckler je Minute mit Uhrzeit, schlimmste Bilder (mit Textur-/Kopier-/Warteanteil),
