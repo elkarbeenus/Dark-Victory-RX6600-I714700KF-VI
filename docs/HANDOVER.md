@@ -321,6 +321,11 @@ zweites Paar nur unter 5 % Unterschied. Was nichts bringt, wird hier mit Zahl ab
   **9070-Ziel (Besitzer 07.12.): 60 fps mit Frame-Gen, nativ 30 stabil.** Profil RX 9000: FSR 4 + ML-Frame-Gen ×2 und
   Bildratenbegrenzung 60 (`LEONUESEN_FPS_LIMIT=60`, zählt Frame-Gen-Bilder) → gleichmäßig 30 nativ, 60 Ausgabe.
   Alternative Lossless ×2. Startfenster: Begrenzung Auto/Aus/20/24/30/60, ein ausdrückliches Aus bleibt aus.
+  **Messung test.27 (07.12. ~15:00, 6600 XT, `stand`):** Spiel Series S 23,2 (1 % 14,0), Spiel Series X 21,0 (1 % 12,9,
+  VRAM 5,8 GB), Spiel S + Lossless ×2 23,0 → **46,1 Ausgabe**, Basis (Auto = Ausgewogen) 24,5. Spiel zeichnet ~8 000
+  statt ~5 200 Draws je Bild (mehr Ferne: Boote, Inseln), Bild sauber (Screenshots verglichen). 7 min Series X Spiel
+  ohne Absturz (Route `downtown` stoppte: „ground at the corner did not load in 60 s“ → Lauf stand am Startpunkt;
+  Route-Problem, kein Absturz). 0 Abstürze in 5 Läufen. Spiel kostet auf der 6600 XT nur −5 % (S) bzw. −14 % (X).
 - **Kartenprofile (Besitzer 07.12.: „9070 nach wie vor eigenes Profil, Grafikprofil für die 6600 XT“, Stabilität und
   Bild vor allem):** `card_defaults` im Launcher füllt, was das Startfenster leer lässt: RDNA4 Series X/Original/FSR 4 +
   ML-Frame-Gen (`LEONUESEN_FRAMEGEN=1`), kein Lossless; RDNA2 (6600 XT) Series S, Lossless ×2, AMD-Frame-Gen aus. Ein
