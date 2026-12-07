@@ -130,7 +130,11 @@ echo "${GITHUB_REPOSITORY:-elkarbeenus/Dark-Victory-RX6600-I714700KF-VI}" >"$dir
 echo "update source: $(cat "$dir/lib/REPO")"
 echo "$version" >"$dir/VERSION"
 cp "$here/../../LICENSE" "$dir/LICENSE"
+# The line (07.12.2026): xmem, or 6600xt (the RDNA2 prototype branch, which
+# carries packaging/appimage/LINE): its own file name and caches.
+line="$(head -n 1 "$here/LINE" 2>/dev/null || echo xmem)"
+echo "$line" >"$dir/LINE"
 mkdir -p "$out"
-ARCH=x86_64 "${APPIMAGETOOL:-appimagetool}" --no-appstream "$dir" "$out/Leonuesen-xmem-x86_64.AppImage"
-(cd "$out" && sha256sum Leonuesen-xmem-x86_64.AppImage >Leonuesen-xmem-x86_64.AppImage.sha256)
-echo "built $out/Leonuesen-xmem-x86_64.AppImage ($version)"
+ARCH=x86_64 "${APPIMAGETOOL:-appimagetool}" --no-appstream "$dir" "$out/Leonuesen-$line-x86_64.AppImage"
+(cd "$out" && sha256sum "Leonuesen-$line-x86_64.AppImage" >"Leonuesen-$line-x86_64.AppImage.sha256")
+echo "built $out/Leonuesen-$line-x86_64.AppImage ($version)"

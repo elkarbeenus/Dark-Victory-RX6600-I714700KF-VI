@@ -358,6 +358,9 @@ zweites Paar nur unter 5 % Unterschied. Was nichts bringt, wird hier mit Zahl ab
   (`v_mac/mad/madak_f32` → `fma`-Varianten, VOP3-`v_nop`); Compute ohne Scratch/GDS, ≤14 User-SGPRs; Adressen per
   RADV-Arena an der Titeladresse; Bilder mit XOR-Swizzle (Series S 4 Packer, Karte 8) über Schatten-Deskriptoren.
   Schätzung Compute-Pfad 24 → 28–32 nativ, nur RDNA2. Werkzeuge lokal: `runs/tools/isa_dump.rs`, `isa_compare.py`.
+- **Zwei Linien ab 07.12. abends** (Besitzer: „Ja, so machen“): siehe `CLAUDE.md`. Build/Launcher/Workflow lesen
+  `packaging/appimage/LINE` (fehlt = xmem): Dateiname `Leonuesen-<line>-x86_64.AppImage`, Cache `cache-<line>`,
+  Master-Log-Link `Leonuesen-<line>-master.log`; Tags `(xmem|6600xt)-vX.Y.Z-test.N`.
 - **Spieltest des Besitzers auswerten:** `python3 -I tools/run-frames.py --play` (sichert die neueste Nicht-Bench-
   Sitzung nach `~/.local/share/leonuesen/play-logs/`, der Launcher behält nur 15 Master-Logs) liefert Einstellungen,
   Median/Tiefs der 5-s-Fenster, Ruckler je Minute mit Uhrzeit, schlimmste Bilder (mit Textur-/Kopier-/Warteanteil),

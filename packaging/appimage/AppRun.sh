@@ -69,7 +69,11 @@ XMEM=1
 # in (lib/REPO, written by build.sh), else the Dark fork.
 REPO="${LEONUESEN_REPO:-$(head -n 1 "$HERE/lib/REPO" 2>/dev/null || true)}"
 REPO="${REPO:-elkarbeenus/Dark-Victory-RX6600-I714700KF-VI}"
-ASSET="Leonuesen-xmem-x86_64.AppImage"
+# The line: xmem, or 6600xt (the RDNA2 prototype, 07.12.2026), which keeps
+# caches of its own beside xmem's; saves, settings and the prefix shared.
+LINE="$(head -n 1 "$HERE/LINE" 2>/dev/null || echo xmem)"
+[[ "$LINE" =~ ^[a-z0-9]+$ ]] || LINE=xmem
+ASSET="Leonuesen-$LINE-x86_64.AppImage"
 VERSION="$(cat "$HERE/VERSION" 2>/dev/null || echo v0.0.0-dev)"
 EXE="$HERE/bin/victory.exe"
 DIAG_EXE="$HERE/bin/victory-diag.exe"
@@ -83,7 +87,7 @@ PAD_TAPE="$DATA_ROOT/route.tape"
 PREFIX="$DATA_ROOT/prefix-xmem"
 # The Dark line keeps caches of its own: the other lines' translators and
 # pipeline libraries are not this one's.
-CACHE="$DATA_ROOT/cache-xmem"
+CACHE="$DATA_ROOT/cache-$LINE"
 SAVES="$DATA_ROOT/data"
 STAMP="$CACHE/shaders.stamp"
 
@@ -221,8 +225,8 @@ NEXT_TO=""
 LOG_COPY=""
 if [[ -n "${APPIMAGE:-}" && -w "$(dirname "$APPIMAGE")" ]]; then
 	NEXT_TO="$(dirname "$APPIMAGE")"
-	rm -f "$NEXT_TO/Leonuesen-xmem-master.log" 2>/dev/null
-	if ! ln -sfn "$LOG" "$NEXT_TO/Leonuesen-xmem-master.log" 2>/dev/null; then
+	rm -f "$NEXT_TO/Leonuesen-$LINE-master.log" 2>/dev/null
+	if ! ln -sfn "$LOG" "$NEXT_TO/Leonuesen-$LINE-master.log" 2>/dev/null; then
 		LOG_COPY=1
 	fi
 	ln -sfn "$LOG_DIR" "$NEXT_TO/Leonuesen-logs" 2>/dev/null || true
@@ -231,7 +235,7 @@ fi
 # Copies the master log next to the AppImage where links are not possible.
 publish_log() {
 	keep_log
-	[[ -n "$LOG_COPY" && -n "$NEXT_TO" ]] && cp -f "$LOG" "$NEXT_TO/Leonuesen-xmem-master.log" 2>/dev/null
+	[[ -n "$LOG_COPY" && -n "$NEXT_TO" ]] && cp -f "$LOG" "$NEXT_TO/Leonuesen-$LINE-master.log" 2>/dev/null
 	return 0
 }
 
@@ -387,9 +391,9 @@ system_report() {
 	log "AppImage: ${APPIMAGE:-not run as AppImage ($HERE)}"
 	log "master log: $LOG (launcher process $$, parent $PPID)"
 	if [[ -n "$NEXT_TO" && -z "$LOG_COPY" ]]; then
-		log "also next to the AppImage: Leonuesen-xmem-master.log (link to the current log) and Leonuesen-logs/ (all)"
+		log "also next to the AppImage: Leonuesen-$LINE-master.log (link to the current log) and Leonuesen-logs/ (all)"
 	elif [[ -n "$NEXT_TO" ]]; then
-		log "also next to the AppImage: Leonuesen-xmem-master.log (a copy; this drive cannot hold links), written when the launcher ends"
+		log "also next to the AppImage: Leonuesen-$LINE-master.log (a copy; this drive cannot hold links), written when the launcher ends"
 	fi
 	log "update source: github.com/$REPO"
 	section "System"

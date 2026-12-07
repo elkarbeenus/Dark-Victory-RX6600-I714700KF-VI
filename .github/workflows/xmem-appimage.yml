@@ -18,7 +18,7 @@ on:
   push:
     # auto/**: branches of the Claude Code session on the owner's PC, in the
     # private repo elkarbeenus/test (06.12.2026): built there, not released.
-    branches: ['xmem', 'xmem-release/**', 'auto/**']
+    branches: ['xmem', '6600xt', 'xmem-release/**', 'auto/**']
   workflow_dispatch:
     inputs:
       release_tag:
@@ -316,7 +316,7 @@ jobs:
           RELEASE_TAG: ${{ github.event.inputs.release_tag }}
         run: |
           if [[ -n "${RELEASE_TAG:-}" ]]; then
-            [[ "$RELEASE_TAG" =~ ^xmem-v[0-9]+\.[0-9]+\.[0-9]+-test\.[0-9]+$ ]] || { echo "::error::release_tag $RELEASE_TAG is not xmem-vX.Y.Z-test.N"; exit 1; }
+            [[ "$RELEASE_TAG" =~ ^(xmem|6600xt)-v[0-9]+\.[0-9]+\.[0-9]+-test\.[0-9]+$ ]] || { echo "::error::release_tag $RELEASE_TAG is not xmem-vX.Y.Z-test.N or 6600xt-vX.Y.Z-test.N"; exit 1; }
             v="$RELEASE_TAG"
           elif [[ "$GITHUB_REF" == refs/heads/xmem-release/* ]]; then
             v="${GITHUB_REF#refs/heads/xmem-release/}"
@@ -349,9 +349,10 @@ jobs:
         run: |
           key="$(cat dist/pipelines.key 2>/dev/null || echo unknown)"
           printf -v notes '**xmem line, test build** - VIctory-xmem (lobomfz) with its patched RADV, packed for SteamOS. Not offered by the normal Leonuesen updater.\n\n%s (%s)\n\npipelines-key: %s' "$TAG" "${GITHUB_SHA:0:7}" "$key"
-          files=(dist/Leonuesen-xmem-x86_64.AppImage dist/Leonuesen-xmem-x86_64.AppImage.sha256)
+          line="$(head -n 1 packaging/appimage/LINE 2>/dev/null || echo xmem)"
+          files=(dist/Leonuesen-$line-x86_64.AppImage dist/Leonuesen-$line-x86_64.AppImage.sha256)
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" "${files[@]}" --clobber
           else
-            gh release create "$TAG" "${files[@]}" --target "$GITHUB_SHA" --title "$TAG (xmem test build)" --notes "$notes" --prerelease --latest=false
+            gh release create "$TAG" "${files[@]}" --target "$GITHUB_SHA" --title "$TAG ($line test build)" --notes "$notes" --prerelease --latest=false
           fi

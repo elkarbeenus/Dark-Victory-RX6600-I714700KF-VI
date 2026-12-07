@@ -7,3 +7,10 @@ Messwerte, offene Punkte und Plan der xmem-Linie. Die Versionsliste steht in `do
 - Pflege `docs/HANDOVER.md` und `docs/LEONUESEN-XMEM.md` bei jeder Änderung mit und sichere danach nach
   `elkarbeenus/test` (`git push -f https://github.com/elkarbeenus/test HEAD:xmem`).
 - Releases nur als Pre-Release per `gh workflow run xmem-appimage.yml --ref xmem -f release_tag=xmem-vX.Y.Z-test.N`.
+- **Zwei Linien (Besitzer, 07.12.2026):** `xmem` = Alltag und RX 9070 („optimiere 9070“, alles Normale);
+  `6600xt` = Prototyp „Konsolen-Code direkt auf RDNA2“ (`docs/NATIVE-ISA.md`), nur RX 6600 XT. Push nur auf diese
+  beiden Zweige; Releases `xmem-v…-test.N` bzw. `6600xt-v…-test.N`, immer Pre-Release; Backup je Zweig nach
+  `elkarbeenus/test` (`HEAD:xmem` bzw. `HEAD:6600xt`). xmem-Fixes regelmäßig nach 6600xt holen, nichts von 6600xt
+  nach xmem, bis der Prototyp bewiesen ist (dann per Schalter, nur RDNA2). 6600xt baut
+  `Leonuesen-6600xt-x86_64.AppImage` (eigene Datei neben der normalen im Spielordner, eigener Cache `cache-6600xt`),
+  erkannt an `packaging/appimage/LINE`.
