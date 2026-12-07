@@ -30,6 +30,7 @@ in RAM and the card reads it over the bus.
 
 ## Versions
 
+- `xmem-v0.1.1-test.16` (07.12.2026): two opt-in shader shortcuts from clankerVI, both off by default and in the shader cache key: `VICTORY_SKIP_MEM_FAULTS=1` (no fault-note branch on title-memory reads) and `VICTORY_SKIP_BUFFER_BOUNDS=1` (no per-access length clamp). clankerVI's direct record slot is not taken: our records' slot hint can be stale (the host checks it), so reading it directly would bind wrong textures.
 - `xmem-v0.1.1-test.15` (07.12.2026): bench route **`stand`**: the save as it loads, nothing moved, noon (clock
   stopped) and sunny weather fixed, so runs compare under the same light (without a route the game's time of day
   moves on: the baseline drifted from 25.3 to 21.9 fps over one night). test.12–14: xmem #680 (`VICTORY_RAGE_SETTINGS`),

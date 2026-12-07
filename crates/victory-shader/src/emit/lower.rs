@@ -2086,8 +2086,27 @@ pub fn host_settings() -> [u32; 5] {
         super::shader::view_heap_limit(),
         super::shader::raw_views(),
         host_rdna(),
-        u32::from(host_bvh()),
+        u32::from(host_bvh())
+            | (u32::from(skip_mem_faults()) << 1)
+            | (u32::from(skip_buffer_bounds()) << 2),
     ]
+}
+
+/// Whether a page found without a copy is left unnoted in the faults buffer
+/// (`VICTORY_SKIP_MEM_FAULTS=1`, from clankerVI): drops the divergent store
+/// branch from every title-memory access. Off by default: the notes let the
+/// host bring missing pages in.
+fn skip_mem_faults() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("VICTORY_SKIP_MEM_FAULTS").ok().as_deref() == Some("1"))
+}
+
+/// Whether `Lower::at` leaves out the per-access clamp to the buffer's length
+/// (`VICTORY_SKIP_BUFFER_BOUNDS=1`, from clankerVI). Off by default: reads past
+/// the end then land in a neighbour's bytes instead of zero.
+fn skip_buffer_bounds() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("VICTORY_SKIP_BUFFER_BOUNDS").ok().as_deref() == Some("1"))
 }
 
 static HOST_BVH: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -4824,40 +4843,42 @@ impl<'a> Lower<'a> {
         // The host encodes a bound slot as n + 1 even when it sets the
         // read-only bit. Only an unbound entry has a zero first dword.
         let empty = self.s.m.cmp(c, pred::EQ, number, zero);
-        let mut missing = empty;
-        if let Some(g) = guard {
-            missing = self.s.m.bin(c, Bin::And, missing, g);
+        if !skip_mem_faults() || self.loop_probe || self.fault_tag.is_some() {
+            let mut missing = empty;
+            if let Some(g) = guard {
+                missing = self.s.m.bin(c, Bin::And, missing, g);
+            }
+            let places = k(self, MEMORY_FAULTS - 1);
+            let faults = self.s.root_uav_handle(SLOT_FAULTS);
+            let noting = self.begin_guarded(Some(missing));
+            let c = self.cur;
+            let place = self.s.m.bin(c, Bin::URem, page, places);
+            let one = k(self, 1);
+            let place = self.s.m.bin(c, Bin::Add, place, one);
+            let k2 = k(self, 2);
+            let place = self.s.m.bin(c, Bin::Shl, place, k2);
+            let void = self.s.t.void;
+            let mask = self.s.m.i8(1);
+            for _ in 0..notes {
+                self.s.op(
+                    c,
+                    "rawBufferStore.i32",
+                    Attr::NoUnwind,
+                    void,
+                    140,
+                    &[faults, place, iu, page, iu, iu, iu, mask, align],
+                );
+            }
+            if self.loop_probe {
+                self.loop_probe_missing(lo, hi);
+            }
+            if let Some(tag) = self.fault_tag {
+                let tag = self.s.m.i32(tag);
+                let slot = self.s.m.bin(self.cur, Bin::LShr, place, k2);
+                self.loop_probe_store_at(super::loop_probe::TAGS, slot, 1, 0, tag);
+            }
+            self.end_guarded(noting, &[]);
         }
-        let places = k(self, MEMORY_FAULTS - 1);
-        let faults = self.s.root_uav_handle(SLOT_FAULTS);
-        let noting = self.begin_guarded(Some(missing));
-        let c = self.cur;
-        let place = self.s.m.bin(c, Bin::URem, page, places);
-        let one = k(self, 1);
-        let place = self.s.m.bin(c, Bin::Add, place, one);
-        let k2 = k(self, 2);
-        let place = self.s.m.bin(c, Bin::Shl, place, k2);
-        let void = self.s.t.void;
-        let mask = self.s.m.i8(1);
-        for _ in 0..notes {
-            self.s.op(
-                c,
-                "rawBufferStore.i32",
-                Attr::NoUnwind,
-                void,
-                140,
-                &[faults, place, iu, page, iu, iu, iu, mask, align],
-            );
-        }
-        if self.loop_probe {
-            self.loop_probe_missing(lo, hi);
-        }
-        if let Some(tag) = self.fault_tag {
-            let tag = self.s.m.i32(tag);
-            let slot = self.s.m.bin(self.cur, Bin::LShr, place, k2);
-            self.loop_probe_store_at(super::loop_probe::TAGS, slot, 1, 0, tag);
-        }
-        self.end_guarded(noting, &[]);
         let c = self.cur;
         let yes = self.s.m.bool(true);
         self.page_there = Some(self.s.m.bin(c, Bin::Xor, empty, yes));
@@ -12752,6 +12773,9 @@ impl<'a> Lower<'a> {
         };
         let c = self.cur;
         let at = self.s.m.bin(c, Bin::Add, base, off);
+        if skip_buffer_bounds() {
+            return at;
+        }
         let Some(len) = len else {
             return at;
         };
