@@ -2261,7 +2261,8 @@ bench_run() {
 	if [[ "$route" != none ]]; then export VICTORY_BENCH_ROUTE="$route"; else unset VICTORY_BENCH_ROUTE; fi
 	section "Benchmark"
 	log "benchmark: $VICTORY_BENCH, route $route, $minutes min of frames (the first minute, or 30 s of a route, left out); results: $dir"
-	play
+	# LEONUESEN_BENCH_DIAG=1: the diagnostics build (with VICTORY_PASS_TIMING=1 the card's time per kind of pass).
+	if [[ "${LEONUESEN_BENCH_DIAG:-0}" == 1 ]]; then play diag; else play; fi
 	rc=$?
 	{
 		echo "# Leonuesen xmem $(version_label "$VERSION"), $(date '+%Y-%m-%d %H:%M'), route $route, $minutes min, exit code $rc"

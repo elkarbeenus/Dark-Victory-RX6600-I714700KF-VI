@@ -188,3 +188,4 @@ mentioned in its header. Diagnostics settings are listed under
 | `VICTORY_SKIP_BUFFER_BOUNDS` | `1` leaves out the per-access buffer length clamp. Off by default. |
 | `VICTORY_DEPTH_TWIN_SKIP` | `0` brings a depth twin up to date before a full clear or copy overwrites it anyway (before xmem #720/#723). On by default. |
 | `VICTORY_RASTER_DEDUP` | `0` sends repeated viewports, scissors and topology again (before xmem #726). On by default. |
+| `LEONUESEN_BENCH_DIAG` | `1` runs `--bench` with the diagnostics build (add `VICTORY_PASS_TIMING=1 VICTORY_AB=0` for the card time per kind of pass) |

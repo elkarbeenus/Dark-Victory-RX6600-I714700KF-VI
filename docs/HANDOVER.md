@@ -205,6 +205,32 @@ AppImage aktualisieren → messen → auswerten → nächste Änderung, ohne sei
   Bilder nicht).
 - Feinere Pipeline-Cache-Schlüssel (nicht jede Übersetzer-Änderung soll alles neu bauen) – vorgemerkt.
 
+## Agenda mit Meilensteinen (ab 07.12.2026, vom Besitzer freigegeben: „Du bist der Chef“)
+Ziel: **30 fps nativ auf der 6600 XT** (Series S, 1080p), Bild korrekt und scharf, keine Abstürze. Danach Lossless
+×2 auf 50–60. Regeln dazu: je Runde **ein** Build (alles bündeln), Läufe nur auf `stand`, ein Paar je Variante,
+zweites Paar nur unter 5 % Unterschied. Was nichts bringt, wird hier mit Zahl abgehakt und nicht wieder angefasst.
+
+- **M0 Messbasis** ✅ (07.12.): Route `stand`, Basis test.17 = 24,7 fps, 1 %-Tief ~16. Kleine Schalter ausgereizt
+  (Liste unter Messwerte).
+- **M1 Stabilität im Blick** (läuft mit): `ab.sh` zählt neue Einträge in `crashes.log` je Lauf. Absturzquote
+  je Version in die Versionsliste. Zwei gleiche Abstürze → sofort eingrenzen, vor allem anderen.
+- **M2 Wohin gehen die ~32 ms Fixkosten?** Zähler je Bild: Pipeline-Wechsel, Root-Signatur-/Tabellen-Wechsel,
+  Render-Pass-Brüche, Barrieren, Faults und das Fault-Lock (2–6 ms Warten im Render-Thread). Ergebnis: eine
+  Rangliste der Kosten. Ziel heute.
+  **Ergebnis 07.12. (Diagnose-Build, `VICTORY_PASS_SAMPLE=1`, je 32. Aufruf mit Zeitstempeln):** Karte 38,2 von
+  41 ms belegt (1,6 ms Leerlauf, `VICTORY_CARD_SPANS=1`). Spiel-Compute ~17 ms in ~2 000, Mesh ~11 ms in ~4 500
+  (~2,4 µs je Aufruf = fast nur Grundkosten), Draws ~4,5 ms in ~800, Barrieren 0,4 ms in ~930 (billig).
+  Compute flach verteilt (keine Pipeline über 1 ms). → Hebel: Mesh-Aufrufe bündeln (M4 vorgezogen), dazu
+  allgemein billigere Übersetzung je Zugriff.
+- **M3 Größten Posten abbauen**: z. B. Render-Pass-Brüche/Barrieren zusammenlegen, gleiche Zustände nicht neu
+  setzen, Fault-Lock entschärfen. Ziel: +10–15 % (≈ 27–28 fps). Jede Änderung abschaltbar, Screenshot-Prüfung.
+- **M4 Zweiter Posten / größerer Umbau**: Bündeln gleichartiger Mesh-Draws (ExecuteIndirect mit mehreren
+  Einträgen) oder, falls M2 es nahelegt, clankerVIs Vulkan-Backend prüfen. Ziel 30 nativ.
+- **M5 Lossless ×2 ≥ 50 stabil**: fällt mit M3 ab (heute 46–47 bei ~23,5 nativ).
+- **M6 9070 blind vorbereiten** (noch nicht bestellt): Series-X/RDNA4-Profil darf durch keine Änderung brechen;
+  Launcher-Tests decken die Kartenwahl ab; Schalter für die 6600 XT greifen nur dort.
+- **Bildkontrolle**: jede übernommene Änderung mit Screenshot aus dem Bench (gleiche Stelle) gegen die Basis.
+
 ## Plan und Kandidaten
 - Nach Rückmeldung zu test.7: Heck-Artefakte mit dem Programm-Log bestätigen; ggf. F1-Preset-Vorrang ändern.
 - xmem-PRs noch zu prüfen: #665 (Ambient-Bereitschaft, Textur-Übergabe; groß, 3.200 Zeilen), #623, #597, #626

@@ -414,6 +414,8 @@ pub(crate) fn in_place_indirect_line(frames: f64) {
     crate::indirect::batch::line(frames);
     #[cfg(feature = "diagnostics")]
     crate::waits::line(frames);
+    #[cfg(feature = "diagnostics")]
+    crate::meshruns::line(frames);
     let ranges = std::mem::take(&mut *IN_PLACE_RANGES.lock().unwrap_or_else(|e| e.into_inner()));
     if ranges.is_empty() {
         return;
@@ -4812,6 +4814,8 @@ impl State {
 
     fn after_dispatch(&mut self, list: &HostList, p: &HostPipeline) {
         #[cfg(feature = "diagnostics")]
+        crate::meshruns::brk();
+        #[cfg(feature = "diagnostics")]
         crate::memory::ray_probe::after_dispatch(list, p);
         #[cfg(feature = "diagnostics")]
         crate::memory::loop_probe::after_dispatch(list, p);
@@ -5510,6 +5514,10 @@ impl State {
                     let _sample = crate::host::rtstamps::sample(|| &list.list, "game: mesh");
                     #[cfg(feature = "diagnostics")]
                     if let Some(p) = self.draw_pipeline() {
+                        crate::meshruns::note(list.list.as_raw() as usize, p.pso.as_raw() as usize, &self.user, 0, 0);
+                    }
+                    #[cfg(feature = "diagnostics")]
+                    if let Some(p) = self.draw_pipeline() {
                         self.tiled(list, p, false, false, None);
                     }
                     unsafe { l6.DispatchMesh(x.min(65_535), 1, 1) };
@@ -5756,6 +5764,8 @@ impl State {
             #[cfg(feature = "diagnostics")]
             let _sample = crate::host::rtstamps::sample(|| &list.list, "game: draw");
             #[cfg(feature = "diagnostics")]
+            crate::meshruns::brk();
+            #[cfg(feature = "diagnostics")]
             if let Some(p) = self.draw_pipeline() {
                 self.tiled(list, p, false, false, None);
             }
@@ -5866,6 +5876,8 @@ impl State {
             // SAFETY: an open list with everything set.
             #[cfg(feature = "diagnostics")]
             let _sample = crate::host::rtstamps::sample(|| &list.list, "game: draw");
+            #[cfg(feature = "diagnostics")]
+            crate::meshruns::brk();
             #[cfg(feature = "diagnostics")]
             if let Some(p) = self.draw_pipeline() {
                 self.tiled(list, p, false, true, None);
@@ -6232,6 +6244,18 @@ impl State {
                 "game: draw"
             },
         );
+        #[cfg(feature = "diagnostics")]
+        if kind == MESH && counter.is_none() {
+            crate::meshruns::note(
+                list.list.as_raw() as usize,
+                p.pso.as_raw() as usize,
+                &self.user,
+                arguments,
+                u64::from(stride) * u64::from(max),
+            );
+        } else {
+            crate::meshruns::brk();
+        }
         #[cfg(feature = "diagnostics")]
         self.tiled(
             list,
