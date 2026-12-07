@@ -285,6 +285,11 @@ zweites Paar nur unter 5 % Unterschied. Was nichts bringt, wird hier mit Zahl ab
   (Compute, Draws, speichernde Draws); eine Barriere wartet nur darauf, ganz ohne entfällt sie. Grundlage: 711 von 905
   Barrieren je Bild warten auch auf Draws; `WAITS=compute` +4 %, `WAITS=none` +16 % (Obergrenze, Bild falsch).
   Korrekt, weil Arbeit vor dem letzten Warten fertig und sichtbar ist; Kopien/Clears/Resolve/eigene Pässe zählen als alles.
+  **Ergebnis test.25 (07.12. ~10:50):** je Bild 207 Wartepunkte unverändert, 484 verengt (meist ohne Draws), ~40
+  entfallen – aber 24,2/24,3 gegen Basis 24,6/25,0 (−2 %, beide Paare), kein Absturz. Abgehakt, Schalter bleibt aus.
+  **Folgerung aus M3/M3b:** Die Wartepunkte sind echte Compute→Compute-Abhängigkeiten (Async: echt; Verengen: Grafik-
+  Drains kosten nichts). Was bleibt, ist die Arbeit je Aufruf selbst → nächster Hebel ist der Shader-Übersetzer
+  (Registerdruck/Occupancy, Kosten je Speicherzugriff) der teuersten Compute-Pipelines.
   **Lokaler Windows-Check geht jetzt** (`cargo check --target x86_64-pc-windows-msvc` mit Stub-C-Compiler/Archiver
   für blake3/mimalloc, siehe Arbeitsweise): Compile-Fehler kosten keine CI-Runde mehr.
 - **M3 Größten Posten abbauen**: z. B. Render-Pass-Brüche/Barrieren zusammenlegen, gleiche Zustände nicht neu
