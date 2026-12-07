@@ -152,7 +152,7 @@ Struktur `VkMemoryAliasInfoRADV`). Ein Prototyp braucht:
   Lossless 55,9 / 55,7. Keine ERROR-Zeilen, Bilder in beiden Läufen sauber. Die Konsolenadressen gelten damit
   auf der GPU 1:1, Grundlage für Schritt 2b.
 
-## Schritt 2b: rohe Compute-Pipelines (Treiberteil geschrieben 07.12. abends, Emulatorteil offen)
+## Schritt 2b: rohe Compute-Pipelines (gebaut und getestet 07.12., `6600xt-v0.1.0-test.3`)
 
 Alles läuft über gewöhnliches D3D12. vkd3d-proton kümmert sich dabei um Barrieren, Zustand und Residency.
 
@@ -222,5 +222,11 @@ Alles läuft über gewöhnliches D3D12. vkd3d-proton kümmert sich dabei um Barr
      Titeladresse). Danach Root-Signatur/Pipeline-Cache des Emulators ungültig. Log: „native compute: dispatches run
      as the title's own code“ und „… left to the translation“ mit Grund, beide bei Zweierpotenzen. Der Launcher setzt
      mit `VICTORY_NATIVE_CS=1` auch `RADV_UM_IDENTITY=1`.
-5. **Erste Prüfung:** nur Compute-Shader, deren Tabellen bloß Puffer enthalten. Danach Bilder über
+5. **Im Spiel getestet (07.12., test.3, `--bench none 3`):** stderr „radv: native compute pipeline (…)“, z. B.
+   464 Dwords, 6 User-SGPRs, wave64, 24 VGPRs, 12 KiB LDS. Bis Ende ~1 Mio. Dispatches als Titelcode, übersetzt
+   blieben ~33.000 („a table slot the code reads that is no buffer view“) und ~4.000 („a buffer view without a
+   descriptor (format)“). Keine ERROR-Zeilen, kein Absturz, Bilder gleich. Kalt 23,6 vs. 24,4 fps (der Native-Lauf
+   baute die Caches neu), warm 24,2 / 1 % 16,1 vs. 24,2 / 16,2: **neutral**. Die Karte ist zu ~97 % belegt; die
+   Puffer-Programme sind die billigen. Nutzen erst mit Bild-/Heap-Programmen (Schritt 2c).
+6. **Erste Prüfung:** nur Compute-Shader, deren Tabellen bloß Puffer enthalten. Danach Bilder über
    Schatten-Tabellen mit den rohen Deskriptor-Bytes der PC-Kopien.

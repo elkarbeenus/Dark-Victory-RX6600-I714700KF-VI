@@ -372,6 +372,10 @@ zweites Paar nur unter 5 % Unterschied. Was nichts bringt, wird hier mit Zahl ab
   SGPR-Vorspann ein. Ohne Blob unverändert. Emulatorteil (`VICTORY_NATIVE_CS`) folgt.
 - **6600xt Schritt 2b Emulatorteil geschrieben (07.12. abends):** `native_cs.rs` (Schattentabellen aus V#s unter 4 GiB,
   SGPRs aus Root-Argumenten, Abzweig in `dispatch_now`). Windows-Check grün, im Spiel noch ungetestet.
+- **6600xt Schritt 2b getestet (07.12., `6600xt-v0.1.0-test.3`, none 3 min):** Konsolen-Compute läuft im Spiel,
+  ~1 Mio. Dispatches als Titelcode, keine ERROR-Zeilen, Bilder gleich. Kalt 23,6 vs. 24,4 fps (Native-Lauf baute
+  die Caches), warm 24,2 (1 % 16,1) vs. 24,2 (16,2): neutral. Die reinen Puffer-Programme sind billig; Gewinn erst
+  mit Bild-/Heap-Programmen (Schritt 2c).
 - **Spieltest des Besitzers auswerten:** `python3 -I tools/run-frames.py --play` (sichert die neueste Nicht-Bench-
   Sitzung nach `~/.local/share/leonuesen/play-logs/`, der Launcher behält nur 15 Master-Logs) liefert Einstellungen,
   Median/Tiefs der 5-s-Fenster, Ruckler je Minute mit Uhrzeit, schlimmste Bilder (mit Textur-/Kopier-/Warteanteil),
