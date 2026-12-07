@@ -5,6 +5,96 @@ pub(crate) const COMPUTE: u8 = 1;
 pub(crate) const DRAWS: u8 = 2;
 pub(crate) const SHADERS: u8 = COMPUTE | DRAWS;
 const UNNAMED: u8 = 4;
+/// Asked for: some barrier waits for draws after more than their writes
+/// through unordered access (their reads, targets, depth): draws that store
+/// nothing are waited for too ([`narrowed`]).
+const ANY_DRAWS: u8 = 8;
+
+/// What a list may have running that no wait of its own has waited for
+/// since ([`narrowed`], `VICTORY_NARROW_WAITS=1`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) struct Ran(pub(crate) u8);
+
+/// Dispatches (and anything not known: copies, clears, host passes).
+pub(crate) const RAN_COMPUTE: u8 = 1;
+/// Draws whose shaders can store.
+pub(crate) const RAN_STORING_DRAWS: u8 = 2;
+/// Draws of any kind.
+pub(crate) const RAN_DRAWS: u8 = 4;
+const RAN_ALL: u8 = RAN_COMPUTE | RAN_STORING_DRAWS | RAN_DRAWS;
+
+impl Default for Ran {
+    /// A new or reset list: what went before on its queue may still run.
+    fn default() -> Self {
+        Ran(RAN_ALL)
+    }
+}
+
+impl Ran {
+    pub(crate) fn everything(&mut self) {
+        self.0 = RAN_ALL;
+    }
+
+    /// A wait for `stages` was recorded.
+    pub(crate) fn waited(&mut self, stages: u8) {
+        if stages & COMPUTE != 0 {
+            self.0 &= !RAN_COMPUTE;
+        }
+        if stages & DRAWS != 0 {
+            self.0 &= !(RAN_STORING_DRAWS | RAN_DRAWS);
+        }
+    }
+}
+
+/// `VICTORY_NARROW_WAITS=1`: a wait of the title waits only for the stages
+/// that ran since the list last waited for them; work before that wait is
+/// done and its writes are visible. A wait with nothing left goes.
+pub(crate) fn narrow_on() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| {
+        let on = std::env::var_os("VICTORY_NARROW_WAITS").is_some_and(|v| v == "1");
+        if on {
+            tracing::info!("VICTORY_NARROW_WAITS=1: the title's waits only for what ran since the last");
+        }
+        on
+    })
+}
+
+/// The stages of `asked` still to wait for, after `ran`.
+pub(crate) fn narrowed(asked: Asked, ran: Ran) -> u8 {
+    let mut stages = 0;
+    if asked.0 & COMPUTE != 0 && ran.0 & RAN_COMPUTE != 0 {
+        stages |= COMPUTE;
+    }
+    let draws = if asked.0 & ANY_DRAWS != 0 {
+        RAN_DRAWS | RAN_STORING_DRAWS
+    } else {
+        RAN_STORING_DRAWS
+    };
+    if asked.0 & DRAWS != 0 && ran.0 & draws != 0 {
+        stages |= DRAWS;
+    }
+    stages
+}
+
+/// Narrowed waits per frame: kept whole, narrowed, left out.
+pub(crate) static NARROW: [std::sync::atomic::AtomicU64; 3] =
+    [const { std::sync::atomic::AtomicU64::new(0) }; 3];
+
+pub(crate) fn narrow_line(frames: f64) {
+    if !narrow_on() {
+        return;
+    }
+    let [kept, narrowed, gone] =
+        [0, 1, 2].map(|i| NARROW[i].swap(0, std::sync::atomic::Ordering::Relaxed) as f64 / frames);
+    tracing::info!(
+        target: "stats",
+        kept = crate::two(kept),
+        narrowed = crate::two(narrowed),
+        left_out = crate::two(gone),
+        "narrowed waits per frame"
+    );
+}
 
 const GLOBAL: u32 = 0;
 const TEXTURE: u32 = 1;
@@ -31,7 +121,7 @@ struct Scope {
 pub(crate) struct Asked(u8);
 
 impl Asked {
-    pub(crate) const ALL: Asked = Asked(SHADERS | UNNAMED);
+    pub(crate) const ALL: Asked = Asked(SHADERS | UNNAMED | ANY_DRAWS);
 
     pub(crate) unsafe fn of(count: u32, groups: *const u8) -> Asked {
         if groups.is_null() || count > MOST {
@@ -70,7 +160,7 @@ impl Asked {
     }
 
     pub(crate) fn from_word(word: u64) -> Asked {
-        Asked(word as u8 & (SHADERS | UNNAMED))
+        Asked(word as u8 & (SHADERS | UNNAMED | ANY_DRAWS))
     }
 
     pub(crate) fn stages(self) -> u8 {
@@ -106,7 +196,7 @@ fn waited(kind: u32, scope: Scope) -> u8 {
         }
     }
     if scope.sync_before & !(DRAWING | COMPUTING | SHADING) != 0 {
-        return SHADERS | UNNAMED;
+        return SHADERS | UNNAMED | ANY_DRAWS;
     }
     let mut stages = 0;
     if scope.sync_before & (COMPUTING | SHADING) != 0 {
@@ -114,6 +204,11 @@ fn waited(kind: u32, scope: Scope) -> u8 {
     }
     if scope.sync_before & (DRAWING | SHADING) != 0 {
         stages |= DRAWS;
+        // Only writes through unordered access before: those of shaders
+        // that store.
+        if scope.access_before != UNORDERED {
+            stages |= ANY_DRAWS;
+        }
     }
     stages
 }

@@ -328,6 +328,8 @@ fn back_list(kind: u32) -> This {
     if let Some(back) = taken {
         // SAFETY: a list of ours nobody uses.
         unsafe { (*(back as *mut List)).kind = kind };
+        // (What its last recording ran may still run.)
+        super::with_state(back as This, |_, state| state.ran.everything());
         return back as This;
     }
     let mut back = super::boxed(kind, std::ptr::null(), false);

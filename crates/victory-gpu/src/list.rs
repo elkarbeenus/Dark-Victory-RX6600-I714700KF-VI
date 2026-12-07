@@ -237,6 +237,15 @@ pub(crate) fn idle_pool() -> (u64, u64) {
     (idle.0.len() as u64, idle.1)
 }
 
+/// Something other than the title's draws and dispatches was recorded:
+/// the list's next wait narrows nothing (`crate::waits::narrowed`).
+#[cfg(windows)]
+fn ran_other(this: This) {
+    if crate::waits::narrow_on() {
+        with_state(this, |_, state| state.ran.everything());
+    }
+}
+
 /// Whether the host lists of a title list of type `kind` are compute
 /// lists (`VICTORY_ASYNC_QUEUE=1`, the title's compute lists).
 #[cfg(windows)]
@@ -956,6 +965,8 @@ extern "system" fn copy_buffer_region(
     len: u64,
 ) {
     #[cfg(windows)]
+    ran_other(this);
+    #[cfg(windows)]
     if let Some(list) = host_list(this)
         && let Some(to) = buffer_range(dst, dst_offset, len)
         && let Some(from) = buffer_range(src, src_offset, len)
@@ -991,6 +1002,8 @@ fn unlike(dst: This, src: This) -> bool {
 pub(crate) static SELF_COPIES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 extern "system" fn copy_resource(this: This, dst: This, src: This) {
+    #[cfg(windows)]
+    ran_other(this);
     #[cfg(windows)]
     {
         let Some(list) = host_list(this) else {
@@ -1065,6 +1078,8 @@ extern "system" fn copy_resource(this: This, dst: This, src: This) {
 }
 
 extern "system" fn copy_resource_x(this: This, dst: This, src: This, _flags: u32) {
+    #[cfg(windows)]
+    ran_other(this);
     copy_resource(this, dst, src);
 }
 
@@ -1090,6 +1105,8 @@ extern "system" fn copy_texture_region(
     src: *const CopyLocation,
     source_box: *const [u32; 6],
 ) {
+    #[cfg(windows)]
+    ran_other(this);
     #[cfg(windows)]
     {
         use windows::Win32::Graphics::Direct3D12::{D3D12_BOX, D3D12_TEXTURE_COPY_LOCATION};
@@ -1427,6 +1444,8 @@ extern "system" fn copy_texture_region_x(
     source_box: *const [u32; 6],
     _flags: u32,
 ) {
+    #[cfg(windows)]
+    ran_other(this);
     copy_texture_region(this, dst, x, y, z, src, source_box);
 }
 
@@ -1438,6 +1457,8 @@ extern "system" fn resolve(
     src_sub: u32,
     format: u32,
 ) {
+    #[cfg(windows)]
+    ran_other(this);
     #[cfg(windows)]
     if let Some(list) = host_list(this)
         && let (Some(to), Some((from, src_sub))) = (
@@ -1537,6 +1558,8 @@ extern "system" fn clear_rtv(
     rects: *const Rect,
 ) {
     #[cfg(windows)]
+    ran_other(this);
+    #[cfg(windows)]
     {
         let (Some(list), Some(record)) = (host_list(this), crate::descriptor::rtv_record(handle))
         else {
@@ -1600,6 +1623,8 @@ extern "system" fn clear_dsv(
     rects: *const Rect,
 ) {
     #[cfg(windows)]
+    ran_other(this);
+    #[cfg(windows)]
     {
         use windows::Win32::Graphics::Direct3D12::D3D12_CLEAR_FLAGS;
         let (Some(list), Some(record)) = (host_list(this), crate::descriptor::dsv_record(handle))
@@ -1643,6 +1668,8 @@ extern "system" fn clear_dsv(
 /// `CopyMemoryToMemoryX(destination, source, size, flags)`: GPU addresses
 /// are title memory, copied at submission like buffer copies (if mapped).
 extern "system" fn copy_memory(this: This, dst: u64, src: u64, len: u64, _flags: u32) {
+    #[cfg(windows)]
+    ran_other(this);
     #[cfg(windows)]
     if let Some(list) = host_list(this)
         && dst != 0
@@ -1702,6 +1729,8 @@ extern "system" fn resolve_queries(
     buffer: This,
     offset: u64,
 ) {
+    #[cfg(windows)]
+    ran_other(this);
     const OCCLUSION: u32 = 0;
     const BINARY: u32 = 1;
     const TIMESTAMP: u32 = 2;
@@ -2437,18 +2466,43 @@ pub(crate) fn groups_asked(this: This, count: u32, asked: crate::waits::Asked) {
         crate::copystat::add(crate::copystat::C::WaitsForGroups, 1);
         match precise {
             Some(precise) => {
-                with_state(this, |_, state| state.synced(asked.stages()));
+                let narrow = crate::waits::narrow_on();
+                let mut stages = asked.stages();
+                with_state(this, |_, state| {
+                    state.synced(asked.stages());
+                    if narrow {
+                        stages = crate::waits::narrowed(asked, state.ran);
+                        state.ran.waited(stages);
+                    }
+                });
+                if narrow {
+                    use std::sync::atomic::Ordering::Relaxed;
+                    let at = if stages == asked.stages() {
+                        0
+                    } else if stages != 0 {
+                        1
+                    } else {
+                        2
+                    };
+                    crate::waits::NARROW[at].fetch_add(1, Relaxed);
+                    if stages == 0 {
+                        return;
+                    }
+                }
                 // A compute list ([`crate::host::two_queues`]) has compute
                 // stages only.
                 let stages = if list.compute {
                     crate::waits::COMPUTE
                 } else {
-                    asked.stages()
+                    stages
                 };
                 unsafe { crate::waits::record(precise, &crate::waits::after(stages)) };
             }
             None => {
-                with_state(this, |_, state| state.synced(crate::waits::SHADERS));
+                with_state(this, |_, state| {
+                    state.synced(crate::waits::SHADERS);
+                    state.ran.waited(crate::waits::SHADERS);
+                });
                 let barrier =
                     unsafe { std::mem::transmute::<Barrier, D3D12_RESOURCE_BARRIER>(UAV_BARRIER) };
                 unsafe { list.list.barriers(&[barrier]) };
@@ -2463,10 +2517,14 @@ pub(crate) fn groups_asked(this: This, count: u32, asked: crate::waits::Asked) {
 /// 64 bits: done when the list has run, as the GPU would. Flag 1 writes the
 /// GPU timestamp instead (64-bit form), flag 2 the system timestamp.
 extern "system" fn write32(this: This, address: u64, value: u32, _flush: u32, _flags: u32) {
+    #[cfg(windows)]
+    ran_other(this);
     defer_write(this, address, Written::Value(u64::from(value)), 4);
     value_written(this, address, u64::from(value));
 }
 extern "system" fn write64(this: This, address: u64, value: u64, _flush: u32, flags: u32) {
+    #[cfg(windows)]
+    ran_other(this);
     const GPU_TIMESTAMP: u32 = 1;
     const SYSTEM_TIMESTAMP: u32 = 2;
     let what = match flags {

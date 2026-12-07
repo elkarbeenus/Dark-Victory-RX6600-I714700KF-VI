@@ -279,6 +279,12 @@ zweites Paar nur unter 5 % Unterschied. Was nichts bringt, wird hier mit Zahl ab
   Compute-Queue; Compute wartet ~24×/Bild auf Haupt, Haupt ~20× auf Compute → kaum Überlappung. Grund (vermutet):
   `DEP` war grob, auch Wartepunkte, die ein Flug der *eigenen* Queue erfüllt, ließen die andere warten. test.24 gibt
   der Lane die wartende Queue mit (`Work::asking`), solche zählen als `same_queue` statt zu warten.
+  **test.24:** nur ~5 der ~44 Queue-Waits je Bild waren unnötig (`same_queue`), die übrigen sind echte
+  Abhängigkeiten des Titels → Async bringt hier keine Überlappung (24,2 vs Basis 24,4). M3-Async abgehakt (Schalter bleibt).
+- **M3b Barrieren verengen (test.25, `VICTORY_NARROW_WAITS=1`):** je Liste merken, was seit dem letzten Warten lief
+  (Compute, Draws, speichernde Draws); eine Barriere wartet nur darauf, ganz ohne entfällt sie. Grundlage: 711 von 905
+  Barrieren je Bild warten auch auf Draws; `WAITS=compute` +4 %, `WAITS=none` +16 % (Obergrenze, Bild falsch).
+  Korrekt, weil Arbeit vor dem letzten Warten fertig und sichtbar ist; Kopien/Clears/Resolve/eigene Pässe zählen als alles.
   **Lokaler Windows-Check geht jetzt** (`cargo check --target x86_64-pc-windows-msvc` mit Stub-C-Compiler/Archiver
   für blake3/mimalloc, siehe Arbeitsweise): Compile-Fehler kosten keine CI-Runde mehr.
 - **M3 Größten Posten abbauen**: z. B. Render-Pass-Brüche/Barrieren zusammenlegen, gleiche Zustände nicht neu

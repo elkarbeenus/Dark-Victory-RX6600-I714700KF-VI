@@ -30,6 +30,7 @@ in RAM and the card reads it over the bus.
 
 ## Versions
 
+- `xmem-v0.1.1-test.25` (07.12.2026): `VICTORY_NARROW_WAITS=1` (opt-in): the title's barrier groups wait only for what ran since the list's last wait (compute, draws that store, draws at all), instead of every stage each time (711 of 905 waits a frame drained the draws too). Off by default: nothing changes.
 - `xmem-v0.1.1-test.24` (07.12.2026): `VICTORY_ASYNC_QUEUE=1` waits on the card only for the other queue: a wait met by a flight of the waiting queue's own host queue needs none (counted as `same_queue`). test.23 with it: 24.5 fps vs 23.9 base, no crash; the queues waited for each other ~45 times a frame.
 - `xmem-v0.1.1-test.23` (07.12.2026): experiment `VICTORY_ASYNC_QUEUE=1` (needs `LEONUESEN_ASYNC_COMPUTE=1`): real async compute. The title's compute lists are recorded as host compute lists and sent to a host compute queue; a join queue that runs nothing signals the one fence in submission order, so landing works as before. Off by default: nothing changes.
 - `xmem-v0.1.1-test.22` (07.12.2026): `VICTORY_FLAT_MEMORY=1` (from clankerVI c8589c9, opt-in, in the shader cache key): title memory is read and written through the flat 2 GiB windows of the buffer records, with no page directory entry and no fault note on each access. The first run with it translates all shaders anew.

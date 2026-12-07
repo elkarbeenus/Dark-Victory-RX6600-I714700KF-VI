@@ -598,6 +598,9 @@ pub(crate) struct State {
     /// The records clamped in a batch, if later executions may still read
     /// them ([`batches`]).
     batch: Option<Batch>,
+    /// What may run that the list's waits have not waited for
+    /// (`VICTORY_NARROW_WAITS`).
+    pub(crate) ran: crate::waits::Ran,
     /// The user data bound last, of the last stage that has some (for the
     /// report of a removed device, `crate::host::indirects`).
     #[cfg(feature = "diagnostics")]
@@ -2010,6 +2013,7 @@ impl State {
                 );
             }
         }
+        self.ran.everything();
         list.planes_now(&late);
         let set = self.targets_set.then(|| self.host_targets.clone());
         self.replay(list);
@@ -4839,6 +4843,8 @@ impl State {
     /// The stand-in for the indirect light after a dispatch of `p`
     /// (`crate::ambient`). Whether it recorded anything.
     fn ambient(&mut self, list: &HostList, p: &HostPipeline, role: crate::ambient::Role) -> bool {
+        // Passes of ours: what they run is not told apart.
+        self.ran.everything();
         use crate::ambient::{AIR, ALPHA, DEPTH, LIGHT, RADIANCE, Role, Views};
         let Some(t) = p.stages.first().map(|s| s.translated()) else {
             return false;
@@ -5111,6 +5117,8 @@ impl State {
 
     /// The light probe after a draw or dispatch (`crate::lightprobe`).
     fn light_probe(&mut self, list: &HostList, p: &HostPipeline, compute: bool) {
+        // Passes of ours: what they run is not told apart.
+        self.ran.everything();
         use crate::lightprobe::{AVERAGE, BEFORE, LUX_IN, LUX_OUT, Role};
         let Some(stage) = p.stages.iter().find(|s| s.shader.probe.is_some()) else {
             return;
@@ -5900,6 +5908,7 @@ impl State {
     /// Shaders that can write buffers were recorded: arguments may be others
     /// from here on.
     fn buffers_written(&mut self) {
+        self.ran.0 |= crate::waits::RAN_COMPUTE;
         match &mut self.batch {
             Some(batch) => batch.wrote |= crate::waits::COMPUTE,
             batch => *batch = None,
@@ -5911,7 +5920,9 @@ impl State {
     fn drew(&mut self, list: &HostList, p: Option<&HostPipeline>) {
         #[cfg(feature = "diagnostics")]
         self.follow(list, false, "after");
+        self.ran.0 |= crate::waits::RAN_DRAWS;
         if p.is_none_or(|p| p.stages.iter().any(|stage| stage.translated().stores)) {
+            self.ran.0 |= crate::waits::RAN_STORING_DRAWS;
             match &mut self.batch {
                 Some(batch) => batch.wrote |= crate::waits::DRAWS,
                 batch => *batch = None,

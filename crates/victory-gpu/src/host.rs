@@ -8375,6 +8375,7 @@ impl Meter {
             card_clock_line(frames, ms);
             crate::framegen::direct_line(frames * ms / 1000.0);
             rec::line(frames);
+            crate::waits::narrow_line(frames);
             #[cfg(feature = "diagnostics")]
             spans::line(frames);
             crate::shadow::back_line(frames);
