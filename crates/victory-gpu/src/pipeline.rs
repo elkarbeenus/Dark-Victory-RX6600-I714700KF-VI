@@ -159,6 +159,10 @@ pub(crate) struct Translated {
     pub(crate) stores_by_address: bool,
     /// Its own code to run instead (`VICTORY_NATIVE_CS=1`, 6600xt prototype).
     pub(crate) native: Option<crate::native_cs::Native>,
+    /// Why a compute program stays translated with `VICTORY_NATIVE_CS=1`
+    /// (the diagnostics' sample names carry it).
+    #[cfg_attr(not(feature = "diagnostics"), allow(dead_code))]
+    pub(crate) native_why: Option<&'static str>,
 }
 
 #[cfg(windows)]
@@ -233,17 +237,18 @@ fn translate(container: &[u8]) -> Result<Translated, String> {
         _ => None,
     });
     let stores_by_address = programs.is_empty() || programs.iter().any(stores_by_address);
+    let mut native_why = None;
     let native = if crate::native_cs::on() {
-        programs
-            .iter()
-            .find(|p| p.stage == HwStage::Cs)
-            .and_then(|p| match crate::native_cs::native(p) {
+        programs.iter().find(|p| p.stage == HwStage::Cs).and_then(
+            |p| match crate::native_cs::native(p) {
                 Ok(n) => Some(n),
                 Err(why) => {
-                    tracing::debug!(why, "compute program stays translated");
+                    crate::native_cs::refused(why);
+                    native_why = Some(why);
                     None
                 }
-            })
+            },
+        )
     } else {
         None
     };
@@ -266,6 +271,7 @@ fn translate(container: &[u8]) -> Result<Translated, String> {
         stores,
         stores_by_address,
         native,
+        native_why,
     })
 }
 

@@ -4742,7 +4742,13 @@ impl State {
                 Some(Root::View(a)) => crate::native_cs::Arg::View(*a),
                 _ => crate::native_cs::Arg::None,
             };
-            if crate::native_cs::dispatch(list, native, &args, [x, y, z]) {
+            #[cfg(feature = "diagnostics")]
+            let this = self.pipeline as This;
+            #[cfg(feature = "diagnostics")]
+            let label = || crate::pipeline::sample_name(this, "game: compute native");
+            #[cfg(not(feature = "diagnostics"))]
+            let label = || "";
+            if crate::native_cs::dispatch(list, native, &args, [x, y, z], &label) {
                 // Its root signature and pipeline replaced the list's.
                 self.host_pipeline = 0;
                 self.host_roots[1] = 0;
@@ -4810,7 +4816,14 @@ impl State {
         // SAFETY: an open list with everything set.
         #[cfg(feature = "diagnostics")]
         let _sample = crate::host::rtstamps::sample_named(|| &list.list, || {
-            crate::pipeline::sample_name(self.pipeline as This, "game: compute direct")
+            let label = if crate::native_cs::on() {
+                crate::native_cs::kept_label(
+                    p.stages.first().and_then(|s| s.translated().native_why),
+                )
+            } else {
+                "game: compute direct"
+            };
+            crate::pipeline::sample_name(self.pipeline as This, label)
         });
         #[cfg(feature = "diagnostics")]
         self.tiled(list, p, true, false, None);

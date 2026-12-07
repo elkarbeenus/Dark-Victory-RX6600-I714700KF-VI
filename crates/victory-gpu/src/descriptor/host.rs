@@ -551,6 +551,7 @@ fn neutral_at(
         host.device
             .CreateShaderResourceView(texture, Some(&desc), at)
     };
+    crate::native_cs::show_descriptor(at.ptr, "neutral RGBA8 texture SRV");
     true
 }
 

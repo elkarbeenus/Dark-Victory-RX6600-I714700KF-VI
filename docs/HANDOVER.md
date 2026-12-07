@@ -376,6 +376,10 @@ zweites Paar nur unter 5 % Unterschied. Was nichts bringt, wird hier mit Zahl ab
   ~1 Mio. Dispatches als Titelcode, keine ERROR-Zeilen, Bilder gleich. Kalt 23,6 vs. 24,4 fps (Native-Lauf baute
   die Caches), warm 24,2 (1 % 16,1) vs. 24,2 (16,2): neutral. Die reinen Puffer-Programme sind billig; Gewinn erst
   mit Bild-/Heap-Programmen (Schritt 2c).
+- **6600xt test.4 (Messbau vor Schritt 2c):** Diagnose-Bench (`LEONUESEN_BENCH_DIAG=1 VICTORY_PASS_SAMPLE=1
+  VICTORY_PASS_SAMPLE_SHADERS=1`) nennt Compute-Zeit je Programm als „game: compute native“ bzw. „game: compute
+  kept (<Grund>)“; Log zählt Programme je Ablehnungsgrund und zeigt einmal die Bytes eines vkd3d-Textur-Deskriptors
+  (eingebettete 64-Byte-Slots auf RDNA2?). Ziel des Besitzers: stabil 30 auch beim Gehen mit Kamera → walk messen.
 - **Spieltest des Besitzers auswerten:** `python3 -I tools/run-frames.py --play` (sichert die neueste Nicht-Bench-
   Sitzung nach `~/.local/share/leonuesen/play-logs/`, der Launcher behält nur 15 Master-Logs) liefert Einstellungen,
   Median/Tiefs der 5-s-Fenster, Ruckler je Minute mit Uhrzeit, schlimmste Bilder (mit Textur-/Kopier-/Warteanteil),

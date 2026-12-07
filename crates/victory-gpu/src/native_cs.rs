@@ -117,6 +117,74 @@ pub(crate) fn native(program: &NativeProgram) -> Result<Native, &'static str> {
     })
 }
 
+/// Step 2c groundwork: logs the bytes vkd3d-proton wrote for a view at
+/// `at` (a CPU descriptor handle), the first four times, with the heap's
+/// descriptor sizes: whether its slots hold the card's own descriptors
+/// (embedded descriptors, 64 bytes a slot on RDNA2) that a shadow table
+/// could take over.
+pub(crate) fn show_descriptor(at: usize, what: &'static str) {
+    static SHOWN: AtomicUsize = AtomicUsize::new(0);
+    if !on() || SHOWN.fetch_add(1, Ordering::Relaxed) >= 4 {
+        return;
+    }
+    let Some(host) = crate::host::host() else {
+        return;
+    };
+    // SAFETY: plain queries.
+    let (views, samplers) = unsafe {
+        (
+            host.device
+                .GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV),
+            host.device
+                .GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER),
+        )
+    };
+    // vkd3d-proton keeps flags in a handle's low bits; slots are 32-byte
+    // aligned.
+    let base = at & !31;
+    let len = views.clamp(32, 64) as usize / 4;
+    // SAFETY: a slot just written, at least one increment long.
+    let words = unsafe { std::slice::from_raw_parts(base as *const u32, len) };
+    let hex: Vec<String> = words.iter().map(|w| format!("{w:08x}")).collect();
+    tracing::info!(
+        what,
+        views,
+        samplers,
+        handle = format_args!("{at:#x}"),
+        words = %hex.join(" "),
+        "native compute: a host descriptor's bytes"
+    );
+}
+
+/// Counts a compute program left to the translation at translating, by
+/// why; logged at powers of two.
+pub(crate) fn refused(why: &'static str) {
+    static BY: Mutex<Option<HashMap<&'static str, u64>>> = Mutex::new(None);
+    let mut by = BY.lock().unwrap_or_else(|e| e.into_inner());
+    let n = by.get_or_insert_with(HashMap::new).entry(why).or_default();
+    *n += 1;
+    if n.is_power_of_two() {
+        tracing::info!(
+            why,
+            programs = *n,
+            "native compute: programs left to the translation"
+        );
+    }
+}
+
+/// The diagnostics' sample label of a translated dispatch: why it was not
+/// native (`None`: the dispatch was left at its recording).
+#[cfg(feature = "diagnostics")]
+pub(crate) fn kept_label(why: Option<&'static str>) -> &'static str {
+    static LABELS: Mutex<Option<HashMap<&'static str, &'static str>>> = Mutex::new(None);
+    let why = why.unwrap_or("left at the dispatch");
+    let mut labels = LABELS.lock().unwrap_or_else(|e| e.into_inner());
+    labels
+        .get_or_insert_with(HashMap::new)
+        .entry(why)
+        .or_insert_with(|| Box::leak(format!("game: compute kept ({why})").into_boxed_str()))
+}
+
 /// The `VNAT` blob of a program.
 fn blob(program: &NativeProgram) -> Option<Vec<u8>> {
     let StageIo::Cs(cs) = &program.io else {
@@ -331,7 +399,10 @@ pub(crate) fn dispatch<'a>(
     native: &Native,
     args: &dyn Fn(u8) -> Arg<'a>,
     groups: [u32; 3],
+    label: &dyn Fn() -> &'static str,
 ) -> bool {
+    #[cfg(not(feature = "diagnostics"))]
+    let _ = label;
     let Some(shared) = shared() else {
         return false;
     };
@@ -450,6 +521,10 @@ pub(crate) fn dispatch<'a>(
             sgprs.as_ptr().cast(),
             0,
         );
+        // Diagnostics: the card's time of a sampled dispatch, by program
+        // (`VICTORY_PASS_SAMPLE=1`, `VICTORY_PASS_SAMPLE_SHADERS=1`).
+        #[cfg(feature = "diagnostics")]
+        let _sample = crate::host::rtstamps::sample_named(|| &list.list, label);
         list.list.Dispatch(groups[0], groups[1], groups[2]);
     }
     let n = NATIVE.fetch_add(1, Ordering::Relaxed) + 1;
