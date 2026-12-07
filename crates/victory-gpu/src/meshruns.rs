@@ -15,6 +15,8 @@ struct Last {
     pso: usize,
     user: u64,
     end: u64,
+    words: [u32; 32],
+    len: usize,
 }
 
 thread_local! {
@@ -22,6 +24,11 @@ thread_local! {
 }
 
 static COUNTS: [AtomicU64; 4] = [const { AtomicU64::new(0) }; 4];
+/// Same-pipeline neighbours by how many user data words differ: 1, 2, 3-4,
+/// 5-8, more, other length; and the sum of the user data's length.
+static DIFFER: [AtomicU64; 7] = [const { AtomicU64::new(0) }; 7];
+/// Which word positions differ (bit n: word n), over the line.
+static WHERE: AtomicU64 = AtomicU64::new(0);
 
 fn hash(words: &[u32]) -> u64 {
     words.iter().fold(0xcbf2_9ce4_8422_2325_u64, |h, &w| {
@@ -32,14 +39,44 @@ fn hash(words: &[u32]) -> u64 {
 /// A mesh execution: `args` and `bytes` the span of its argument records
 /// (0 for a direct dispatch).
 pub(crate) fn note(list: usize, pso: usize, user: &[u32], args: u64, bytes: u64) {
-    let user = hash(user);
+    let words = user;
+    let user = hash(words);
     COUNTS[0].fetch_add(1, Relaxed);
-    let last = LAST.with(|l| l.replace(Some(Last { list, pso, user, end: args + bytes })));
+    let mut kept = [0u32; 32];
+    let len = words.len().min(32);
+    kept[..len].copy_from_slice(&words[..len]);
+    let last = LAST.with(|l| {
+        l.replace(Some(Last { list, pso, user, end: args + bytes, words: kept, len }))
+    });
     if let Some(last) = last
         && last.list == list
         && last.pso == pso
     {
         COUNTS[1].fetch_add(1, Relaxed);
+        DIFFER[6].fetch_add(len as u64, Relaxed);
+        if last.len == len {
+            let mut mask = 0u64;
+            for i in 0..len {
+                if last.words[i] != kept[i] {
+                    mask |= 1 << i;
+                }
+            }
+            WHERE.fetch_or(mask, Relaxed);
+            let n = mask.count_ones();
+            let bin = match n {
+                0 => None,
+                1 => Some(0),
+                2 => Some(1),
+                3..=4 => Some(2),
+                5..=8 => Some(3),
+                _ => Some(4),
+            };
+            if let Some(b) = bin {
+                DIFFER[b].fetch_add(1, Relaxed);
+            }
+        } else {
+            DIFFER[5].fetch_add(1, Relaxed);
+        }
         if last.user == user {
             COUNTS[2].fetch_add(1, Relaxed);
             if args != 0 && last.end == args {
@@ -59,6 +96,12 @@ pub(crate) fn line(frames: f64) {
     if calls > 0.0 {
         tracing::info!(
             "mesh runs per frame: {calls:.0} mesh calls, {pso:.0} right after one of the same pipeline, {root:.0} of them with the same root constants, {contiguous:.0} of those with arguments right behind the previous ones"
+        );
+        let d = DIFFER.each_ref().map(|c| c.swap(0, Relaxed) as f64 / frames);
+        let at = WHERE.swap(0, Relaxed);
+        tracing::info!(
+            "mesh runs per frame: of the same-pipeline neighbours, user data words differing: 1 in {:.0}, 2 in {:.0}, 3-4 in {:.0}, 5-8 in {:.0}, more in {:.0}, another length {:.0}; words per call {:.1}; positions that differed {at:#x}",
+            d[0], d[1], d[2], d[3], d[4], d[5], if pso > 0.0 { d[6] / pso } else { 0.0 }
         );
     }
 }

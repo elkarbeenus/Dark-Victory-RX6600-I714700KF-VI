@@ -101,7 +101,7 @@ AppImage aktualisieren → messen → auswerten → nächste Änderung, ohne sei
   Historien sind nicht verwandt: Updates per `git diff <alt> <neu> | git apply --3way --index`.
 - PRs holen: `git fetch https://github.com/lobomfz/VIctory-xmem +refs/pull/N/head:refs/pr/N`, dann
   `git diff $(git merge-base xm/main refs/pr/N) refs/pr/N > pN.patch; git apply --3way --index pN.patch`.
-- **Jede Runde prüfen** (Wunsch des Besitzers): neue PRs/Commits upstream. Bis #734 gesichtet (07.12.: #733, #720, #723, #726 übernommen; der Rest #709–#734 ist CPU-seitig oder HWRT-Großumbau, bei uns bremst die GPU) (06.12. spät; #704–#708 CPU-seitig bzw. auf #693 aufbauend, für uns derzeit ohne Nutzen: die Karte begrenzt).
+- **Jede Runde prüfen** (Wunsch des Besitzers): neue PRs/Commits upstream. Bis #734 gesichtet; dazu beobachtet (07.12.): larpcity/larp (gleiche Abstammung, Crates `larp-*`, bis 6308c71) und iceboerg00/larp-amd (bis 52b2746, 4.5.1): meist CPU/Lock-Arbeit und RDNA2-Shaderfixes; Kandidat klein: larp 81f6c0e (Klemm-Shader ohne Atomics je Thread) (07.12.: #733, #720, #723, #726 übernommen; der Rest #709–#734 ist CPU-seitig oder HWRT-Großumbau, bei uns bremst die GPU) (06.12. spät; #704–#708 CPU-seitig bzw. auf #693 aufbauend, für uns derzeit ohne Nutzen: die Karte begrenzt).
   Übernommen (nicht gemergt upstream): #562, #588, #596, #611, #666, #668, #669, #671,
   #673, #679, #683, #680, #688, #690, #692 (test.12); Kandidaten: #693/#695/#697 (Shader-ABI, groß), #672; #563 und #547/#554/#457 kamen mit upstream main.
 - Andere Forks (erreichbar 06.12.): Slaktarn700/SlaktarnVI (Licht-Fixes 5177642 übernommen), SandBar-developer/
@@ -222,6 +222,10 @@ zweites Paar nur unter 5 % Unterschied. Was nichts bringt, wird hier mit Zahl ab
   (~2,4 µs je Aufruf = fast nur Grundkosten), Draws ~4,5 ms in ~800, Barrieren 0,4 ms in ~930 (billig).
   Compute flach verteilt (keine Pipeline über 1 ms). → Hebel: Mesh-Aufrufe bündeln (M4 vorgezogen), dazu
   allgemein billigere Übersetzung je Zugriff.
+  **Mesh-Läufe (test.18):** 4 400 Mesh-Aufrufe/Bild, 3 160 direkt nach einem der gleichen Pipeline (ohne Barriere
+  dazwischen), aber 0 mit gleichen Root-Konstanten und 0 mit Argumenten direkt dahinter; ~6 Gruppen je Aufruf.
+  Bündeln geht nur als „ein Aufruf, jede Gruppe sucht ihren Teilaufruf“ im Übersetzer; test.19 zählt, wie viele
+  Wörter sich unterscheiden (Entscheidungsgrundlage).
 - **M3 Größten Posten abbauen**: z. B. Render-Pass-Brüche/Barrieren zusammenlegen, gleiche Zustände nicht neu
   setzen, Fault-Lock entschärfen. Ziel: +10–15 % (≈ 27–28 fps). Jede Änderung abschaltbar, Screenshot-Prüfung.
 - **M4 Zweiter Posten / größerer Umbau**: Bündeln gleichartiger Mesh-Draws (ExecuteIndirect mit mehreren
