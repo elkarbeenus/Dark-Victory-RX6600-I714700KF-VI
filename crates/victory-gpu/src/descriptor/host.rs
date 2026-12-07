@@ -192,6 +192,11 @@ pub(crate) struct HostHeap {
     /// The same for a slot whose descriptor is made and stays (else 0): what
     /// [`HostHeap::mirror`] asks first, without the lock. Changed under it.
     quick: Vec<std::sync::atomic::AtomicU64>,
+    /// 6600xt prototype (`VICTORY_NATIVE_CS=1`, `crate::native_cs`): the
+    /// card's own descriptor bytes each slot was last given (an image's
+    /// 8 dwords, a sampler's 4), kept beside the heap, whose memory the
+    /// PC reads slowly. Empty otherwise.
+    hardware: Box<[[std::sync::atomic::AtomicU32; 8]]>,
     /// The slots made from a texture whose memory was found away, with what
     /// they were made from and when that was
     /// ([`HostHeap::texture_slot_gone`]).
@@ -1941,6 +1946,13 @@ impl HostHeap {
             quick: (0..count)
                 .map(|_| std::sync::atomic::AtomicU64::new(0))
                 .collect(),
+            hardware: (0..if crate::native_cs::hardware_heaps() {
+                count + extra
+            } else {
+                0
+            })
+                .map(|_| Default::default())
+                .collect(),
             away: Mutex::default(),
             kept: (0..count + extra).map(|_| Mutex::new(None)).collect(),
             next: Mutex::new((0, vec![false; extra as usize])),
@@ -3491,6 +3503,11 @@ impl HostHeap {
                 std::sync::atomic::Ordering::Relaxed,
             );
         }
+        if which == 0 {
+            // Staged in plain memory, or made in place.
+            let from = staged(self.sampler, 0).unwrap_or_else(|| self.cpu(to));
+            self.keep_hardware(to, from.ptr);
+        }
         let (Some(from), Some(host)) = (staged(self.sampler, which), host()) else {
             return; // made in place
         };
@@ -3504,6 +3521,37 @@ impl HostHeap {
             host.device
                 .CopyDescriptorsSimple(1, self.cpu(to), from, kind)
         };
+    }
+
+    /// Keeps the card's bytes of the descriptor at `handle` as slot
+    /// `index`'s ([`HostHeap::hardware`]).
+    fn keep_hardware(&self, index: u32, handle: usize) {
+        let Some(kept) = self.hardware.get(index as usize) else {
+            return;
+        };
+        // vkd3d-proton keeps flags in a handle's low bits; view slots are
+        // 32-byte aligned, sampler slots 16.
+        let base = handle & !if self.sampler { 15 } else { 31 };
+        let n = if self.sampler { 4 } else { 8 };
+        for (k, word) in kept.iter().enumerate() {
+            let value = if k < n {
+                // SAFETY: a descriptor just written, `step` (at least `n`
+                // dwords: `native_cs::hardware_heaps`) long.
+                unsafe { (base as *const u32).add(k).read_volatile() }
+            } else {
+                0
+            };
+            word.store(value, std::sync::atomic::Ordering::Relaxed);
+        }
+    }
+
+    /// The card's bytes slot `index` was last given
+    /// ([`HostHeap::hardware`]), if they are kept.
+    pub(crate) fn hardware_words(&self, index: u32) -> Option<[u32; 8]> {
+        let kept = self.hardware.get(index as usize)?;
+        Some(std::array::from_fn(|k| {
+            kept[k].load(std::sync::atomic::Ordering::Relaxed)
+        }))
     }
 
     fn cpu(&self, index: u32) -> D3D12_CPU_DESCRIPTOR_HANDLE {

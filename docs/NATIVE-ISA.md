@@ -228,5 +228,12 @@ Alles läuft über gewöhnliches D3D12. vkd3d-proton kümmert sich dabei um Barr
    descriptor (format)“). Keine ERROR-Zeilen, kein Absturz, Bilder gleich. Kalt 23,6 vs. 24,4 fps (der Native-Lauf
    baute die Caches neu), warm 24,2 / 1 % 16,1 vs. 24,2 / 16,2: **neutral**. Die Karte ist zu ~97 % belegt; die
    Puffer-Programme sind die billigen. Nutzen erst mit Bild-/Heap-Programmen (Schritt 2c).
-6. **Erste Prüfung:** nur Compute-Shader, deren Tabellen bloß Puffer enthalten. Danach Bilder über
+6. **Schritt 2c (test.5):** test.4 zeigte, dass vkd3d-proton auf RDNA2 eingebettete Deskriptoren nutzt: ein View-Slot
+   ist 64 Byte, vorne das echte T# (8 Dwords), ein Sampler-Slot 16 Byte (das S#). Der Emulator hält deshalb beim
+   Schreiben jedes Host-Slots dessen Kartenbytes in einer eigenen Kopie (`HostHeap::hardware`, aus der Staging-Kopie
+   in normalem Speicher; der Heap selbst liegt in langsam lesbarem Speicher). Für ein Bild im Titel-Tisch:
+   Marke → `records::resolve` → Host-Slot → 8 Dwords in die Schattentabelle; Sampler-Tabellen: Slot des
+   Sampler-Heaps → 4 Dwords an dieselbe Stelle. Vorher läuft `record_tables` wie für die Übersetzung (Texturen
+   aktuell, Zustände). Leere Kopie (Slot nie so geschrieben) → übersetzt.
+7. **Erste Prüfung:** nur Compute-Shader, deren Tabellen bloß Puffer enthalten. Danach Bilder über
    Schatten-Tabellen mit den rohen Deskriptor-Bytes der PC-Kopien.

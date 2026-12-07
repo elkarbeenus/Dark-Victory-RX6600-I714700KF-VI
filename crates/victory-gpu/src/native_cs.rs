@@ -66,10 +66,45 @@ pub(crate) fn on() -> bool {
     })
 }
 
+/// Whether vkd3d-proton's descriptor heaps hold the card's own descriptors
+/// (embedded descriptors: 64-byte view slots, an image's 8 dwords first,
+/// and 16-byte sampler slots, as on RDNA2 - seen in test.4), so a shadow
+/// table can take an image's or sampler's bytes over (step 2c). Else only
+/// buffer-only programs run natively.
+pub(crate) fn hardware_heaps() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| {
+        if !on() || std::env::var("VICTORY_NATIVE_CS_IMAGES").as_deref() == Ok("0") {
+            return false;
+        }
+        let Some(host) = crate::host::host() else {
+            return false;
+        };
+        // SAFETY: plain queries.
+        let (views, samplers) = unsafe {
+            (
+                host.device.GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV),
+                host.device.GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER),
+            )
+        };
+        let fits = views == 64 && samplers == 16;
+        tracing::info!(
+            views,
+            samplers,
+            fits,
+            "native compute: images and samplers from the host heaps' own descriptors"
+        );
+        fits
+    })
+}
+
 /// A program's native form, made on first use.
 pub(crate) struct Native {
     program: NativeProgram,
     pso: OnceLock<Option<ID3D12PipelineState>>,
+    /// It reads images or samplers through tables: the translation's table
+    /// pass makes them ready first (`draw.rs`).
+    pub(crate) images: bool,
 }
 
 // SAFETY: D3D12 objects are free-threaded.
@@ -103,10 +138,23 @@ pub(crate) fn native(program: &NativeProgram) -> Result<Native, &'static str> {
             _ => return Err("a heap or another root type"),
         }
     }
+    let mut images = false;
     for u in &program.used {
         match (u.kind, u.root) {
-            (ResourceType::Sampler, _) => return Err("a sampler"),
-            (_, RootType::Table) if u.dwords != 4 => return Err("an image"),
+            (ResourceType::Sampler, RootType::Table) if u.dwords == 4 => {
+                if !hardware_heaps() {
+                    return Err("a sampler");
+                }
+                images = true;
+            }
+            (ResourceType::Sampler, _) => return Err("a sampler of another root type"),
+            (_, RootType::Table) if u.dwords == 8 => {
+                if !hardware_heaps() {
+                    return Err("an image");
+                }
+                images = true;
+            }
+            (_, RootType::Table) if u.dwords != 4 => return Err("a table entry of another size"),
             (_, RootType::Table | RootType::Descriptor | RootType::Constants) => {}
             _ => return Err("a resource of another root type"),
         }
@@ -114,6 +162,7 @@ pub(crate) fn native(program: &NativeProgram) -> Result<Native, &'static str> {
     Ok(Native {
         program: program.clone(),
         pso: OnceLock::new(),
+        images,
     })
 }
 
@@ -383,6 +432,16 @@ fn left(why: &'static str) -> bool {
     false
 }
 
+/// The host heaps as the dispatch asks them (`draw.rs` looks up).
+pub(crate) struct Hardware<'a> {
+    /// Whether a table lies in a sampler heap.
+    pub(crate) samplers: &'a dyn Fn(u64) -> bool,
+    /// The card's bytes of the image or sampler named at an address: an
+    /// image's 8 dwords, a sampler's 4 (then zeros); `None`: not an image or
+    /// sampler the host heaps hold.
+    pub(crate) words: &'a dyn Fn(u64) -> Option<[u32; 8]>,
+}
+
 /// What a root argument holds, as the dispatch sees it.
 pub(crate) enum Arg<'a> {
     None,
@@ -398,6 +457,7 @@ pub(crate) fn dispatch<'a>(
     list: &HostList,
     native: &Native,
     args: &dyn Fn(u8) -> Arg<'a>,
+    hardware: &Hardware,
     groups: [u32; 3],
     label: &dyn Fn() -> &'static str,
 ) -> bool {
@@ -441,24 +501,60 @@ pub(crate) fn dispatch<'a>(
         }
     }
     // Each table: every 32-byte slot up to the last one the code reads,
-    // buffer views as descriptors, others zero (a zero descriptor reads 0).
+    // buffer views as descriptors, images and samplers as the host heaps
+    // hold them, others zero (a zero descriptor reads 0).
     for (slot, table, bytes) in &mut tables {
-        let end = program
-            .used
-            .iter()
-            .filter(|u| u.root == RootType::Table && u.slot == *slot)
+        let entries = || {
+            program
+                .used
+                .iter()
+                .filter(|u| u.root == RootType::Table && u.slot == *slot)
+        };
+        let end = entries()
             .map(|u| u64::from(u.table_offset_dwords) * 4 + u64::from(u.dwords) * 4)
             .max()
             .unwrap_or(0)
             .next_multiple_of(SLOT);
+        // A sampler table: each sampler the code reads where it reads it.
+        if (hardware.samplers)(*table) {
+            bytes.resize(end as usize, 0);
+            for u in entries() {
+                let at = u64::from(u.table_offset_dwords) * 4;
+                let Some(words) = (hardware.words)(*table + at) else {
+                    return left("a sampler the host heap does not hold");
+                };
+                for (i, w) in words.iter().take(u.dwords as usize).enumerate() {
+                    let o = at as usize + 4 * i;
+                    bytes[o..o + 4].copy_from_slice(&w.to_le_bytes());
+                }
+            }
+            continue;
+        }
+        // Images the code reads, by their slot's offset.
+        let images: Vec<u64> = entries()
+            .filter(|u| u.dwords == 8)
+            .map(|u| u64::from(u.table_offset_dwords) * 4)
+            .collect();
+        for &at in &images {
+            if at % SLOT != 0 {
+                return left("an image off a slot's start");
+            }
+        }
         bytes.resize(end as usize, 0);
-        let read: Vec<u64> = program
-            .used
-            .iter()
-            .filter(|u| u.root == RootType::Table && u.slot == *slot)
+        let read: Vec<u64> = entries()
             .map(|u| u64::from(u.table_offset_dwords) * 4 / SLOT * SLOT)
             .collect();
         for at in (0..end).step_by(SLOT as usize) {
+            if images.contains(&at) {
+                let Some(words) = (hardware.words)(*table + at) else {
+                    return left("an image the host heap does not hold");
+                };
+                for (i, w) in words.iter().enumerate() {
+                    let o = at as usize + 4 * i;
+                    bytes[o..o + 4].copy_from_slice(&w.to_le_bytes());
+                }
+                continue;
+            }
             let Some(view) = crate::descriptor::view(*table + at) else {
                 continue;
             };

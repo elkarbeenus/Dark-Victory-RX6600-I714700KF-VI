@@ -380,6 +380,13 @@ zweites Paar nur unter 5 % Unterschied. Was nichts bringt, wird hier mit Zahl ab
   VICTORY_PASS_SAMPLE_SHADERS=1`) nennt Compute-Zeit je Programm als „game: compute native“ bzw. „game: compute
   kept (<Grund>)“; Log zählt Programme je Ablehnungsgrund und zeigt einmal die Bytes eines vkd3d-Textur-Deskriptors
   (eingebettete 64-Byte-Slots auf RDNA2?). Ziel des Besitzers: stabil 30 auch beim Gehen mit Kamera → walk messen.
+  **Ergebnis (walk, Diagnose):** vkd3d hält echte GFX10-T# (64-Byte-Slots, Sampler 16; RGBA8 = Format 56, Typ 2D).
+  Nativ je Aufruf 7–25 % schneller (31 vs. 40, 60 vs. 65, 119 vs. 158 µs). Compute-Zeit (Stichprobe): direkt ~1 140
+  (Sampler-Tabellen 56 %, Heap/bindless 36 %, Bilder 7 %, nativ 1 %), indirekt ~760, Mesh ~810, Draws ~650.
+- **6600xt test.5 (Schritt 2c):** Bilder und Sampler in Tabellen nativ. `HostHeap::hardware` hält beim Schreiben
+  jedes Slots (`copy_to`, aus der Staging-Kopie) die Kartenbytes; vor dem Dispatch macht `record_tables` die Texturen
+  bereit wie für die Übersetzung. Nur wenn die Heap-Schritte 64/16 sind; `VICTORY_NATIVE_CS_IMAGES=0` schaltet ab.
+  Offen danach: indirekte Dispatches, Heap-Programme (bindless).
 - **Spieltest des Besitzers auswerten:** `python3 -I tools/run-frames.py --play` (sichert die neueste Nicht-Bench-
   Sitzung nach `~/.local/share/leonuesen/play-logs/`, der Launcher behält nur 15 Master-Logs) liefert Einstellungen,
   Median/Tiefs der 5-s-Fenster, Ruckler je Minute mit Uhrzeit, schlimmste Bilder (mit Textur-/Kopier-/Warteanteil),

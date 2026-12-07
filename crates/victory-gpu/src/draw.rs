@@ -4733,8 +4733,34 @@ impl State {
         // 6600xt prototype: the title's own code where it can run.
         if flags & THREAD_DIMENSIONS == 0
             && crate::native_cs::on()
-            && let Some(native) = p.stages.first().and_then(|s| s.translated().native.as_ref())
+            && let Some(stage) = p.stages.first()
+            && let Some(native) = stage.translated().native.as_ref()
+            && (!native.images || self.native_tables_ready(list, stage.translated()))
         {
+            let canon = crate::records::canon();
+            let samplers = |table: u64| self.heap_of(table).is_some_and(|h| h.samplers());
+            let words = |at: u64| -> Option<[u32; 8]> {
+                if let Some(heap) = self.heap_of(at)
+                    && heap.samplers()
+                {
+                    return heap.host()?.hardware_words(heap.index(at)?);
+                }
+                // SAFETY: a table slot of title memory the table pass read.
+                let tag = unsafe { (at as *const [u32; 4]).read_volatile() };
+                if tag[0] != crate::descriptor::VIEW_TAG || tag[3] & crate::records::BUFFER != 0 {
+                    return None;
+                }
+                let slot = crate::records::resolve(canon, &tag);
+                if slot == 0 {
+                    return None;
+                }
+                canon.host.hardware_words(slot)
+            };
+            let words = |at: u64| words(at).filter(|w| w.iter().any(|&x| x != 0));
+            let hardware = crate::native_cs::Hardware {
+                samplers: &samplers,
+                words: &words,
+            };
             let roots = &self.compute;
             let args = |slot: u8| match roots.get(usize::from(slot)) {
                 Some(Root::Table(t)) => crate::native_cs::Arg::Table(*t),
@@ -4748,7 +4774,7 @@ impl State {
             let label = || crate::pipeline::sample_name(this, "game: compute native");
             #[cfg(not(feature = "diagnostics"))]
             let label = || "";
-            if crate::native_cs::dispatch(list, native, &args, [x, y, z], &label) {
+            if crate::native_cs::dispatch(list, native, &args, &hardware, [x, y, z], &label) {
                 // Its root signature and pipeline replaced the list's.
                 self.host_pipeline = 0;
                 self.host_roots[1] = 0;
@@ -5658,6 +5684,17 @@ impl State {
         } else {
             &self.graphics
         }
+    }
+
+    /// 6600xt prototype: what the tables of a native compute program read,
+    /// made ready as for its translation (textures up to date, states,
+    /// samplers); false if a table found no room.
+    fn native_tables_ready(&mut self, list: &HostList, t: &crate::pipeline::Translated) -> bool {
+        let canon = crate::records::canon();
+        STORES.set(t.stores);
+        let made = self.record_tables(list, canon, &t.tables, true);
+        STORES.set(true);
+        !made.iter().any(|m| m.1 == u32::MAX)
     }
 
     fn table_entry(&self, list: &HostList, u: &UsedResource, compute: bool) {
