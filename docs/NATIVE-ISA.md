@@ -152,15 +152,17 @@ Struktur `VkMemoryAliasInfoRADV`). Ein Prototyp braucht:
   Lossless 55,9 / 55,7. Keine ERROR-Zeilen, Bilder in beiden Läufen sauber. Die Konsolenadressen gelten damit
   auf der GPU 1:1, Grundlage für Schritt 2b.
 
-## Entwurf Schritt 2b: rohe Compute-Pipelines (Stand 07.12. abends, noch nicht gebaut)
+## Schritt 2b: rohe Compute-Pipelines (Treiberteil geschrieben 07.12. abends, Emulatorteil offen)
 
 Alles läuft über gewöhnliches D3D12. vkd3d-proton kümmert sich dabei um Barrieren, Zustand und Residency.
 
-1. **Emulator (Schalter `VICTORY_NATIVE_CS=1`, Standard aus).** Für einen Compute-Aufruf, der in Frage kommt:
-   - eine Pipeline aus einem Bytecode `VNAT` anlegen und zwischenspeichern. Inhalt: Magic, Version, User-SGPRs,
-     `COMPUTE_PGM_RSRC2`, VGPRs und SGPRs der Konsole, Wellengröße, LDS-Bytes, Threads x/y/z, dann der gepatchte Code
-     (`rdna2::patch`).
-   - eine Root-Signatur nur aus 16 Root-Konstanten setzen.
+**Blob `VNAT` (Dwords, little endian):** `0x54414E56` („VNAT“), Version 1, `COMPUTE_PGM_RSRC1`,
+`COMPUTE_PGM_RSRC2`, Threads x/y/z, wave64 (0/1), VGPRs, Code-Dwords, dann der Code (schon mit `rdna2::patch`).
+
+1. **Emulator (Schalter `VICTORY_NATIVE_CS=1`, Standard aus, noch offen).** Für einen Compute-Aufruf, der in Frage
+   kommt:
+   - eine Pipeline mit dem Blob als CS-Bytecode anlegen und zwischenspeichern.
+   - eine Root-Signatur aus 16 Root-Konstanten (allein, also Push-Offset 0) setzen.
    - die User-SGPRs der Konsole aus dem gespeicherten Root-Zustand füllen (`draw.rs` `Root`):
 
      | Root-Typ | User-SGPR-Wert |
@@ -171,21 +173,28 @@ Alles läuft über gewöhnliches D3D12. vkd3d-proton kümmert sich dabei um Barr
      | `ResourceHeap`/`SamplerHeap` | 32-Bit-Heapbasis |
 
    - `Dispatch` aufrufen und danach den eigenen Bindungs-Cache ungültig machen.
-2. **vkd3d-proton.** `CreateComputePipelineState` erkennt `VNAT`. Es baut die Pipeline mit einem festen,
-   minimalen SPIR-V-Compute-Shader (leeres `main`, Push-Konstanten 16 Dwords) und hängt
-   `VkPipelineNativeCodeCreateInfoRADV` mit Code und Werten in `pNext`.
-3. **RADV (`radv_pipeline_compute.c`).** Mit dieser Struktur:
-   - Shader-Cache aus.
-   - Nach dem Info-Pass werden überschrieben: `cs.uses_block_id[]` (TGID-Bits aus RSRC2), `cs.uses_thread_id[]`
-     (`TIDIG_COMP_CNT`), `uses_grid_size`/`uses_local_invocation_idx` = 0, `loads_push_constants` = 1,
-     `can_inline_all_push_constants` = 1, `inline_push_constant_mask` = (1 << N) − 1, `desc_set_used_mask` = 0,
-     `wave_size`, `block_size`.
+2. **vkd3d-proton (`patches/vkd3d.patch`, `state.c`).** `vkd3d_compile_shader_stage` erkennt den Blob bei Compute
+   und baut statt DXIL→SPIR-V einen leeren SPIR-V-Compute-Shader (`LocalSize` = Threads). Der Blob steckt hex-kodiert
+   in `OpSourceExtension "VNAT<hex>"` (Stücke zu 131.000 Bytes; `spirv-val` sauber). Wellengröße über
+   `cs_wave_size_*`.
+   - **Warum nicht `pNext`:** Wines Vulkan-Thunks (aus Proton, nicht änderbar) wandeln `VkComputePipelineCreateInfo`
+     um und lassen unbekannte Strukturen weg. Die Modul-Wörter kommen unverändert durch und stecken im Pipeline-Hash,
+     also darf RADV normal cachen.
+3. **RADV (`patches/mesa.patch`, `radv_shader.c` `radv_native_cs_*`, Haken in `radv_pipeline_compute.c`).**
+   - Nach `radv_pipeline_stage_init` wird der Blob aus dem SPIR-V gelesen und geprüft (User-SGPRs ≤ 14, kein Scratch,
+     ≤ 1024 Threads). Kaputter Blob: Pipeline-Fehler statt stillem Leerlauf.
+   - Nach dem Info-Pass werden überschrieben: Blockgröße, Wellengröße, `cs.uses_block_id[]` (TGID-Bits),
+     `cs.uses_thread_id[]` (`TIDIG_COMP_CNT`), `uses_local_invocation_idx` (TG_SIZE), `uses_grid_size` = 0,
+     Push-Konstanten 0…N−1 alle inline, keine Deskriptor-Sets/-Heaps.
    - Damit liegt alles so: s0–s1 die Ring-Offsets (auf GFX10.3 immer), s2… die Push-Konstanten, dahinter die
-     Workgroup-IDs, v0–v2 die Thread-IDs.
-   - Nach `radv_shader_nir_to_asm` ersetzt eine neue Legacy-Binärdatei den Code:
-     - Code = Vorspann `s_mov_b32 s[i], s[i+2]` für i < N + Anzahl TGIDs (aufsteigend, Kodierung
-       `0xBE800300 | dst << 16 | src`) + Konsolencode samt Daten dahinter.
-     - Config: `num_vgprs` = max(Konsole, 3), `num_sgprs` = max(Konsole, N + TGIDs + 2), `lds_size` = Konsole.
-   - Compute auf der Konsole: User-SGPRs ≤ 14, also mit den 2 Ring-SGPRs ≤ 16.
+     Workgroup-IDs und TG_SIZE, v0–v2 die Thread-IDs.
+   - Nach `radv_shader_nir_to_asm` ersetzt eine neue Legacy-Binärdatei den Code: Vorspann `s_mov_b32` (aus den
+     tatsächlichen Arg-Offsets, aufsteigend), dann der Konsolencode samt Daten, dann 64 `s_code_end`.
+   - Config: VGPRs, LDS (Granulat 512 B), `FLOAT_MODE`, `WGP_MODE`, `MEM_ORDERED` aus der Konsole; danach rechnet
+     RADVs `radv_postprocess_binary_config` RSRC1/2 neu. `DX10_CLAMP`, `IEEE_MODE` und `FP16_OVFL` werden wieder
+     auf die Werte der Konsole gesetzt.
+   - stderr meldet die ersten 8 nativen Pipelines: „radv: native compute pipeline (…)“.
+   - Geprüft: SPIR-V-Bau und Auslesen als Einzeltest bitgleich (100, 70.000 und 140.000 Dwords Code). Kompiliert
+     wird erst im CI-Build.
 4. **Erste Prüfung:** nur Compute-Shader, deren Tabellen bloß Puffer enthalten. Danach Bilder über
    Schatten-Tabellen mit den rohen Deskriptor-Bytes der PC-Kopien.

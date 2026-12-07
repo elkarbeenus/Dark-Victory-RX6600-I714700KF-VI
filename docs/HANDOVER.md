@@ -364,6 +364,9 @@ zweites Paar nur unter 5 % Unterschied. Was nichts bringt, wird hier mit Zahl ab
 - **6600xt Schritt 2a getestet (07.12.):** `RADV_UM_IDENTITY=1` legt die Arena auf die Titeladressen (0x400000),
   fps und Bild unverändert (28,0 / 27,9 nativ, walk). Weiter mit Schritt 2b (rohe Compute-Pipelines), siehe
   `docs/NATIVE-ISA.md`.
+- **6600xt Schritt 2b Treiberteil (07.12. abends):** vkd3d packt einen `VNAT`-Blob als leeren SPIR-V-Compute-Shader
+  (Blob hex in `OpSourceExtension`, weil Wine unbekannte `pNext`-Strukturen verwirft), RADV setzt Konsolencode samt
+  SGPR-Vorspann ein. Ohne Blob unverändert. Emulatorteil (`VICTORY_NATIVE_CS`) folgt.
 - **Spieltest des Besitzers auswerten:** `python3 -I tools/run-frames.py --play` (sichert die neueste Nicht-Bench-
   Sitzung nach `~/.local/share/leonuesen/play-logs/`, der Launcher behält nur 15 Master-Logs) liefert Einstellungen,
   Median/Tiefs der 5-s-Fenster, Ruckler je Minute mit Uhrzeit, schlimmste Bilder (mit Textur-/Kopier-/Warteanteil),

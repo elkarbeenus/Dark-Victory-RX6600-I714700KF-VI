@@ -63,3 +63,106 @@ index 08b9e26..9b25f15 100644
              {
                  VkDeviceSize useable_size =
                      device->device_info.descriptor_heap_properties.maxResourceHeapSize -
+diff --git a/libs/vkd3d/state.c b/libs/vkd3d/state.c
+index 8a552e2..4f26fa7 100644
+--- a/libs/vkd3d/state.c
++++ b/libs/vkd3d/state.c
+@@ -3292,6 +3292,88 @@ static HRESULT vkd3d_setup_shader_stage(struct d3d12_pipeline_state *state, stru
+         return S_OK;
+ }
+ 
++/* Leonuesen 6600xt: a compute "shader" that is the title's own machine code, a 'VNAT' blob (version 1, then
++ * COMPUTE_PGM_RSRC1, COMPUTE_PGM_RSRC2, numthreads x/y/z, wave64, VGPRs, code dwords, the code). It becomes an empty
++ * SPIR-V compute shader that carries the blob, in hex, in OpSourceExtension strings that start with "VNAT"; the
++ * patched RADV runs the code in its place (radv_native_cs_*). A SPIR-V payload, not a pNext struct: Wine's Vulkan
++ * thunks drop unknown structs, the module's words pass unchanged (and are part of the pipeline hash). */
++#define VKD3D_NATIVE_CS_MAGIC 0x54414e56u
++#define VKD3D_NATIVE_CS_HEADER_DW 10
++#define VKD3D_NATIVE_CS_CHUNK_BYTES 131000u
++
++static bool vkd3d_native_cs_blob(const D3D12_SHADER_BYTECODE *code)
++{
++    const uint32_t *w = code->pShaderBytecode;
++
++    if (!w || code->BytecodeLength < VKD3D_NATIVE_CS_HEADER_DW * sizeof(uint32_t) ||
++            (code->BytecodeLength & 3) || w[0] != VKD3D_NATIVE_CS_MAGIC || w[1] != 1)
++        return false;
++    return w[4] && w[5] && w[6] && w[4] <= 1024 && w[5] <= 1024 && w[6] <= 64 &&
++            (uint64_t)w[9] + VKD3D_NATIVE_CS_HEADER_DW <= code->BytecodeLength / sizeof(uint32_t);
++}
++
++static HRESULT vkd3d_native_cs_spirv(const D3D12_SHADER_BYTECODE *code, struct vkd3d_shader_code *spirv_code)
++{
++    static const char hex[] = "0123456789abcdef";
++    const size_t chunk_words = (4 + 2 * VKD3D_NATIVE_CS_CHUNK_BYTES + 1 + 3) / 4;
++    struct vkd3d_shader_code dxbc = {code->pShaderBytecode, code->BytecodeLength};
++    const uint32_t *blob = code->pShaderBytecode;
++    const uint8_t *bytes = code->pShaderBytecode;
++    size_t blob_bytes = code->BytecodeLength;
++    size_t chunks = (blob_bytes + VKD3D_NATIVE_CS_CHUNK_BYTES - 1) / VKD3D_NATIVE_CS_CHUNK_BYTES;
++    size_t at = 0, done, n, k, str_words;
++    uint32_t *w;
++    char *str;
++
++    /* Zeroed: string padding and terminators. */
++    if (!(w = vkd3d_calloc(35 + chunks * (1 + chunk_words), sizeof(uint32_t))))
++        return E_OUTOFMEMORY;
++
++    /* Header: magic, 1.0, generator, bound 5, schema. */
++    w[at++] = 0x07230203u; w[at++] = 0x00010000u; w[at++] = 0; w[at++] = 5; w[at++] = 0;
++    /* OpCapability Shader; OpMemoryModel Logical GLSL450. */
++    w[at++] = (2u << 16) | 17; w[at++] = 1;
++    w[at++] = (3u << 16) | 14; w[at++] = 0; w[at++] = 1;
++    /* OpEntryPoint GLCompute %3 "main"; OpExecutionMode %3 LocalSize x y z. */
++    w[at++] = (5u << 16) | 15; w[at++] = 5; w[at++] = 3; w[at++] = 0x6e69616du; w[at++] = 0;
++    w[at++] = (6u << 16) | 16; w[at++] = 3; w[at++] = 17; w[at++] = blob[4]; w[at++] = blob[5]; w[at++] = blob[6];
++    /* OpSourceExtension "VNAT<hex>", in order. */
++    for (done = 0; done < blob_bytes; done += n)
++    {
++        n = min(blob_bytes - done, VKD3D_NATIVE_CS_CHUNK_BYTES);
++        str_words = (4 + 2 * n + 1 + 3) / 4;
++        w[at++] = ((uint32_t)(str_words + 1) << 16) | 4;
++        str = (char *)(w + at);
++        memcpy(str, "VNAT", 4);
++        for (k = 0; k < n; k++)
++        {
++            str[4 + 2 * k] = hex[bytes[done + k] >> 4];
++            str[5 + 2 * k] = hex[bytes[done + k] & 15];
++        }
++        at += str_words;
++    }
++    /* %1 = OpTypeVoid; %2 = OpTypeFunction %1; %3 = OpFunction %1 None %2; %4 = OpLabel; OpReturn; OpFunctionEnd. */
++    w[at++] = (2u << 16) | 19; w[at++] = 1;
++    w[at++] = (3u << 16) | 33; w[at++] = 2; w[at++] = 1;
++    w[at++] = (5u << 16) | 54; w[at++] = 1; w[at++] = 3; w[at++] = 0; w[at++] = 2;
++    w[at++] = (2u << 16) | 248; w[at++] = 4;
++    w[at++] = (1u << 16) | 253;
++    w[at++] = (1u << 16) | 56;
++
++    memset(spirv_code, 0, sizeof(*spirv_code));
++    spirv_code->code = w;
++    spirv_code->size = at * sizeof(uint32_t);
++    spirv_code->meta.hash = vkd3d_shader_hash(&dxbc);
++    spirv_code->meta.cs_workgroup_size[0] = blob[4];
++    spirv_code->meta.cs_workgroup_size[1] = blob[5];
++    spirv_code->meta.cs_workgroup_size[2] = blob[6];
++    /* The title's wave size, as the code needs it. */
++    spirv_code->meta.cs_wave_size_min = blob[7] ? 64 : 32;
++    spirv_code->meta.cs_wave_size_max = spirv_code->meta.cs_wave_size_min;
++    spirv_code->meta.cs_wave_size_preferred = spirv_code->meta.cs_wave_size_min;
++    return S_OK;
++}
++
+ static HRESULT vkd3d_compile_shader_stage(struct d3d12_pipeline_state *state, struct d3d12_device *device,
+         VkShaderStageFlagBits stage, const D3D12_SHADER_BYTECODE *code,
+         struct vkd3d_shader_code *spirv_code, struct vkd3d_shader_code_debug *spirv_code_debug)
+@@ -3310,6 +3392,9 @@ static HRESULT vkd3d_compile_shader_stage(struct d3d12_pipeline_state *state, st
+         memset(spirv_code, 0, sizeof(*spirv_code));
+     }
+ 
++    if (!spirv_code->code && stage == VK_SHADER_STAGE_COMPUTE_BIT && vkd3d_native_cs_blob(code))
++        return vkd3d_native_cs_spirv(code, spirv_code);
++
+     if (!spirv_code->code)
+     {
+         TRACE("Calling vkd3d_shader_compile_dxbc.\n");

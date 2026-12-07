@@ -159,6 +159,79 @@ index dcc1717..d1d3947 100644
     vk_rmv_log_cpu_map(&device->vk, radv_buffer_get_va(mem->bo), true);
     if (mem->vk.host_ptr == NULL)
        device->ws->buffer_unmap(device->ws, mem->bo, (pMemoryUnmapInfo->flags & VK_MEMORY_UNMAP_RESERVE_BIT_EXT));
+diff --git a/src/amd/vulkan/radv_pipeline_compute.c b/src/amd/vulkan/radv_pipeline_compute.c
+index 5770fc4..473c6a4 100644
+--- a/src/amd/vulkan/radv_pipeline_compute.c
++++ b/src/amd/vulkan/radv_pipeline_compute.c
+@@ -87,9 +87,9 @@ radv_compute_pipeline_init(struct radv_compute_pipeline *pipeline, const struct
+       pipeline->base.dynamic_offset_count = layout->dynamic_offset_count;
+ }
+ 
+-struct radv_shader_binary *
+-radv_compile_cs(const struct radv_compiler_info *compiler_info, struct radv_shader_stage *cs_stage, bool is_internal,
+-                struct radv_shader_debug_info *dbg)
++static struct radv_shader_binary *
++radv_compile_cs_impl(const struct radv_compiler_info *compiler_info, struct radv_shader_stage *cs_stage,
++                     bool is_internal, struct radv_shader_debug_info *dbg, const struct radv_native_cs *native)
+ {
+ 
+    /* Compile SPIR-V shader to NIR. */
+@@ -105,6 +105,9 @@ radv_compile_cs(const struct radv_compiler_info *compiler_info, struct radv_shad
+    radv_nir_shader_info_pass(compiler_info, cs_stage->nir, &cs_stage->layout, &cs_stage->key, NULL,
+                              RADV_PIPELINE_COMPUTE, false, &cs_stage->info);
+ 
++   if (native)
++      radv_native_cs_override_info(&cs_stage->info, native);
++
+    radv_declare_shader_args(compiler_info, NULL, cs_stage, MESA_SHADER_NONE, dbg);
+ 
+    cs_stage->info.user_sgprs_locs = cs_stage->args.user_sgprs_locs;
+@@ -149,6 +152,13 @@ radv_compile_cs(const struct radv_compiler_info *compiler_info, struct radv_shad
+    return cs_binary;
+ }
+ 
++struct radv_shader_binary *
++radv_compile_cs(const struct radv_compiler_info *compiler_info, struct radv_shader_stage *cs_stage, bool is_internal,
++                struct radv_shader_debug_info *dbg)
++{
++   return radv_compile_cs_impl(compiler_info, cs_stage, is_internal, dbg, NULL);
++}
++
+ void
+ radv_compute_pipeline_hash(const struct radv_device *device, const VkComputePipelineCreateInfo *pCreateInfo,
+                            unsigned char *hash)
+@@ -206,9 +216,29 @@ radv_compute_pipeline_compile(const VkComputePipelineCreateInfo *pCreateInfo, st
+ 
+    radv_pipeline_stage_init(pipeline->base.create_flags, pStage, pipeline_layout, &stage_key, &cs_stage);
+ 
++   struct radv_native_cs native;
++   const int native_found = radv_native_cs_find(cs_stage.spirv.data, cs_stage.spirv.size, &native);
++   if (native_found < 0) {
++      radv_native_cs_finish(&native);
++      radv_pipeline_stage_finish(&cs_stage);
++      return VK_ERROR_INITIALIZATION_FAILED;
++   }
++
+    struct radv_shader_debug_info cs_dbg = {0};
+-   struct radv_shader_binary *cs_binary =
+-      radv_compile_cs(compiler_info, &cs_stage, pipeline->base.is_internal, &cs_dbg);
++   struct radv_shader_binary *cs_binary = radv_compile_cs_impl(compiler_info, &cs_stage, pipeline->base.is_internal,
++                                                               &cs_dbg, native_found ? &native : NULL);
++   if (native_found && cs_binary) {
++      struct radv_shader_binary *native_binary = radv_native_cs_binary(compiler_info, cs_binary, &cs_stage.args, &native);
++      free(cs_binary);
++      cs_binary = native_binary;
++   }
++   radv_native_cs_finish(&native);
++   if (!cs_binary) {
++      free(cs_dbg.nir_string);
++      free(cs_dbg.spirv);
++      radv_pipeline_stage_finish(&cs_stage);
++      return VK_ERROR_INITIALIZATION_FAILED;
++   }
+    pipeline->base.shaders[MESA_SHADER_COMPUTE] =
+       radv_shader_create(device, cache, cs_binary, skip_shaders_cache, &cs_dbg);
+ 
 diff --git a/src/amd/vulkan/radv_radeon_winsys.h b/src/amd/vulkan/radv_radeon_winsys.h
 index e200bcb..f50274d 100644
 --- a/src/amd/vulkan/radv_radeon_winsys.h
@@ -176,7 +249,7 @@ index e200bcb..f50274d 100644
     void (*ctx_destroy)(struct radeon_winsys_ctx *ctx);
  
 diff --git a/src/amd/vulkan/radv_shader.c b/src/amd/vulkan/radv_shader.c
-index a47775a..cfd6520 100644
+index a47775a..43576ec 100644
 --- a/src/amd/vulkan/radv_shader.c
 +++ b/src/amd/vulkan/radv_shader.c
 @@ -472,6 +472,17 @@ ycbcr_conversion_lookup(const void *data, uint32_t set, uint32_t binding, uint32
@@ -207,6 +280,260 @@ index a47775a..cfd6520 100644
        const struct nir_lower_sysvals_to_varyings_options sysvals_to_varyings = {
           .point_coord = true,
           .primitive_id = nir->info.stage == MESA_SHADER_FRAGMENT,
+@@ -3576,6 +3590,215 @@ radv_shader_nir_to_asm(const struct radv_compiler_info *compiler_info, struct ra
+    return binary;
+ }
+ 
++/* Leonuesen 6600xt: a compute pipeline that runs the title's own machine code (see radv_shader.h). */
++static int
++radv_native_cs_hex(char c)
++{
++   if (c >= '0' && c <= '9')
++      return c - '0';
++   if (c >= 'a' && c <= 'f')
++      return c - 'a' + 10;
++   return -1;
++}
++
++int
++radv_native_cs_find(const void *spirv, size_t spirv_size, struct radv_native_cs *out)
++{
++   const uint32_t *w = spirv;
++   const size_t n = spirv_size / 4;
++   size_t blob_bytes = 0;
++
++   memset(out, 0, sizeof(*out));
++   if (!w || n < 5 || w[0] != 0x07230203u)
++      return 0;
++
++   /* Pass 1: size of the payload, carried in hex by OpSourceExtension strings that start with "VNAT". */
++   for (size_t i = 5; i < n;) {
++      const unsigned op = w[i] & 0xffff, wc = w[i] >> 16;
++      if (!wc || i + wc > n)
++         return 0;
++      if (op == 4 && wc >= 2 && w[i + 1] == RADV_NATIVE_CS_MAGIC) {
++         const size_t len = strnlen((const char *)(w + i + 1), (wc - 1) * 4);
++         if (len == (size_t)(wc - 1) * 4 || (len - 4) % 2)
++            return -1;
++         blob_bytes += (len - 4) / 2;
++      }
++      i += wc;
++   }
++   if (!blob_bytes)
++      return 0;
++   if (blob_bytes < RADV_NATIVE_CS_HEADER_DW * 4 || blob_bytes % 4)
++      return -1;
++
++   uint32_t *blob = malloc(blob_bytes);
++   if (!blob)
++      return -1;
++   out->storage = blob;
++
++   uint8_t *bytes = (uint8_t *)blob;
++   size_t at = 0;
++   for (size_t i = 5; i < n;) {
++      const unsigned op = w[i] & 0xffff, wc = w[i] >> 16;
++      if (op == 4 && wc >= 2 && w[i + 1] == RADV_NATIVE_CS_MAGIC) {
++         const char *str = (const char *)(w + i + 1) + 4;
++         const size_t len = strnlen(str, (wc - 1) * 4 - 4);
++         for (size_t k = 0; k + 1 < len; k += 2) {
++            const int hi = radv_native_cs_hex(str[k]), lo = radv_native_cs_hex(str[k + 1]);
++            if (hi < 0 || lo < 0)
++               return -1;
++            bytes[at++] = hi << 4 | lo;
++         }
++      }
++      i += wc;
++   }
++
++   const size_t blob_dw = blob_bytes / 4;
++   out->rsrc1 = blob[2];
++   out->rsrc2 = blob[3];
++   out->threads[0] = blob[4];
++   out->threads[1] = blob[5];
++   out->threads[2] = blob[6];
++   out->wave64 = blob[7] != 0;
++   out->vgprs = blob[8];
++   out->code_dw = blob[9];
++   out->code = blob + RADV_NATIVE_CS_HEADER_DW;
++
++   const unsigned user_sgprs = (out->rsrc2 >> 1) & 0x1f;
++   if (blob[0] != RADV_NATIVE_CS_MAGIC || blob[1] != 1 || !out->code_dw ||
++       out->code_dw > blob_dw - RADV_NATIVE_CS_HEADER_DW || user_sgprs > RADV_NATIVE_CS_MAX_USER_SGPRS ||
++       (out->rsrc2 & 1) || !out->threads[0] || !out->threads[1] || !out->threads[2] ||
++       out->threads[0] * out->threads[1] * out->threads[2] > 1024 || out->vgprs > 256)
++      return -1;
++
++   return 1;
++}
++
++void
++radv_native_cs_finish(struct radv_native_cs *n)
++{
++   free(n->storage);
++   n->storage = NULL;
++}
++
++void
++radv_native_cs_override_info(struct radv_shader_info *info, const struct radv_native_cs *n)
++{
++   const unsigned user_sgprs = (n->rsrc2 >> 1) & 0x1f;
++   const unsigned tidig = (n->rsrc2 >> 11) & 3;
++
++   for (unsigned i = 0; i < 3; i++) {
++      info->cs.block_size[i] = n->threads[i];
++      info->cs.uses_block_id[i] = (n->rsrc2 >> (7 + i)) & 1;
++      info->cs.uses_thread_id[i] = i <= tidig;
++   }
++   info->workgroup_size = n->threads[0] * n->threads[1] * n->threads[2];
++   info->wave_size = n->wave64 ? 64 : 32;
++   info->cs.uses_grid_size = false;
++   info->cs.uses_local_invocation_idx = (n->rsrc2 >> 10) & 1;
++
++   /* The user SGPRs come from the first push constants, all inlined. */
++   info->loads_push_constants = user_sgprs > 0;
++   info->can_inline_all_push_constants = true;
++   info->inline_push_constant_mask = user_sgprs ? BITFIELD64_MASK(user_sgprs) : 0;
++   info->push_constant_size = user_sgprs * 4;
++
++   info->desc_set_used_mask = 0;
++   info->descriptor_heap = false;
++   info->loads_dynamic_offsets = false;
++   info->loads_dynamic_descriptors_offset_addr = false;
++   info->force_indirect_descriptors = false;
++   info->uses_sampler = false;
++}
++
++struct radv_shader_binary *
++radv_native_cs_binary(const struct radv_compiler_info *compiler_info, const struct radv_shader_binary *compiled,
++                      const struct radv_shader_args *args, const struct radv_native_cs *n)
++{
++   const unsigned user_sgprs = (n->rsrc2 >> 1) & 0x1f;
++   uint32_t movs[RADV_NATIVE_CS_MAX_USER_SGPRS + 4];
++   unsigned num_movs = 0, dst = 0;
++
++   if (compiled->type != RADV_BINARY_TYPE_LEGACY ||
++       util_bitcount64(args->ac.inline_push_const_mask) != user_sgprs)
++      return NULL;
++
++   /* Move what RADV loads (after its ring offsets) down to where the title's code expects it: its user SGPRs,
++    * then the enabled thread-group ids, then the thread-group info. Sources only ever lie above their
++    * destinations and rise in the same order, so moving upwards is safe. */
++   const struct ac_arg *srcs[RADV_NATIVE_CS_MAX_USER_SGPRS + 4];
++   unsigned num_srcs = 0;
++   for (unsigned i = 0; i < user_sgprs; i++)
++      srcs[num_srcs++] = &args->ac.inline_push_consts[i];
++   for (unsigned i = 0; i < 3; i++) {
++      if ((n->rsrc2 >> (7 + i)) & 1)
++         srcs[num_srcs++] = &args->ac.workgroup_ids[i];
++   }
++   if ((n->rsrc2 >> 10) & 1)
++      srcs[num_srcs++] = &args->ac.tg_size;
++
++   for (unsigned i = 0; i < num_srcs; i++, dst++) {
++      if (!srcs[i]->used || args->ac.args[srcs[i]->arg_index].file != AC_ARG_SGPR)
++         return NULL;
++      const unsigned src = args->ac.args[srcs[i]->arg_index].offset;
++      if (src < dst || src > 105)
++         return NULL;
++      if (src != dst)
++         movs[num_movs++] = 0xbe800300u | (dst << 16) | src; /* s_mov_b32 s[dst], s[src] */
++   }
++
++   /* s_code_end padding after the program, as ACO emits it against instruction prefetch past the end. */
++   const unsigned pad_dw = 64;
++   const unsigned code_dw = num_movs + n->code_dw + pad_dw;
++   const size_t size = sizeof(struct radv_shader_binary_legacy) + code_dw * 4;
++
++   struct radv_shader_binary_legacy *bin = calloc(size, 1);
++   if (!bin)
++      return NULL;
++
++   bin->base.type = RADV_BINARY_TYPE_LEGACY;
++   bin->base.config = compiled->config;
++   bin->base.info = compiled->info;
++   bin->base.total_size = size;
++   bin->code_size = code_dw * 4;
++   bin->exec_size = (num_movs + n->code_dw) * 4;
++
++   uint32_t *code = radv_shader_binary_get_layout(bin).code;
++   memcpy(code, movs, num_movs * 4);
++   memcpy(code + num_movs, n->code, n->code_dw * 4);
++   for (unsigned i = 0; i < pad_dw; i++)
++      code[num_movs + n->code_dw + i] = 0xbf9f0000u; /* s_code_end */
++
++   struct ac_shader_config *config = &bin->base.config;
++   config->num_vgprs = MAX2(n->vgprs, 1);
++   config->num_sgprs = 0;
++   config->num_shared_vgprs = 0;
++   config->scratch_bytes_per_wave = 0;
++   config->lds_size = ((n->rsrc2 >> 15) & 0x1ff) * 512;
++   config->float_mode = (n->rsrc1 >> 12) & 0xff;
++   config->wgp_mode = (n->rsrc1 >> 29) & 1;
++   config->mem_ordered = (n->rsrc1 >> 30) & 1;
++   config->rsrc1 = config->rsrc2 = config->rsrc3 = 0;
++
++   if (config->lds_size > compiler_info->ac->lds_size_per_workgroup ||
++       !radv_postprocess_binary_config(compiler_info, &bin->base, args)) {
++      free(bin);
++      return NULL;
++   }
++
++   /* Clamp and IEEE behaviour as the title set them. */
++   const uint32_t keep = (1u << 21) | (1u << 23) | (1u << 26);
++   config->rsrc1 = (config->rsrc1 & ~keep) | (n->rsrc1 & keep);
++
++   static unsigned logged;
++   if (logged < 8) {
++      logged++;
++      fprintf(stderr, "radv: native compute pipeline (%u dwords, %u user SGPRs, %u moves, wave%u, %u VGPRs, %u LDS)\n",
++              n->code_dw, user_sgprs, num_movs, n->wave64 ? 64 : 32, config->num_vgprs, config->lds_size);
++   }
++
++   return &bin->base;
++}
++
+ void
+ radv_shader_dump_asm(const struct radv_compiler_info *compiler_info, struct radv_shader_debug_info *debug,
+                      const struct radv_shader_binary *binary, const struct radv_shader_info *info)
+diff --git a/src/amd/vulkan/radv_shader.h b/src/amd/vulkan/radv_shader.h
+index b4e89f9..f746e4a 100644
+--- a/src/amd/vulkan/radv_shader.h
++++ b/src/amd/vulkan/radv_shader.h
+@@ -681,6 +681,33 @@ VkResult radv_shader_create_uncached(struct radv_device *device, const struct ra
+                                      bool replayable, struct radv_serialized_shader_arena_block *replay_block,
+                                      struct radv_shader_debug_info *dbg, struct radv_shader **out_shader);
+ 
++/* Leonuesen 6600xt: raw compute code of the title (gfx10, patched for gfx10.3), handed in by vkd3d-proton inside the
++ * SPIR-V module of an otherwise empty compute shader: OpSourceExtension strings "VNAT<hex>" carry, in order, the
++ * blob 'VNAT', version 1, COMPUTE_PGM_RSRC1, COMPUTE_PGM_RSRC2, numthreads x/y/z, wave64, VGPRs,
++ * code dwords, then the code. (The module, unlike a pNext struct, passes Wine's Vulkan thunks unchanged and is part
++ * of the pipeline hash.) Its user SGPRs are the first push constants. */
++#define RADV_NATIVE_CS_MAGIC          0x54414e56u /* "VNAT" */
++#define RADV_NATIVE_CS_HEADER_DW      10
++#define RADV_NATIVE_CS_MAX_USER_SGPRS 14
++
++struct radv_native_cs {
++   uint32_t *storage;
++   uint32_t rsrc1, rsrc2;
++   uint32_t threads[3];
++   bool wave64;
++   uint32_t vgprs;
++   uint32_t code_dw;
++   const uint32_t *code;
++};
++
++/* 1 found and valid (free with radv_native_cs_finish), 0 not there, -1 malformed (also free). */
++int radv_native_cs_find(const void *spirv, size_t spirv_size, struct radv_native_cs *out);
++void radv_native_cs_finish(struct radv_native_cs *n);
++void radv_native_cs_override_info(struct radv_shader_info *info, const struct radv_native_cs *n);
++struct radv_shader_binary *radv_native_cs_binary(const struct radv_compiler_info *compiler_info,
++                                                 const struct radv_shader_binary *compiled,
++                                                 const struct radv_shader_args *args, const struct radv_native_cs *n);
++
+ struct radv_shader_binary *radv_shader_nir_to_asm(const struct radv_compiler_info *compiler_info,
+                                                   struct radv_shader_stage *pl_stage, struct nir_shader *const *shaders,
+                                                   int shader_count, const struct radv_graphics_state_key *gfx_state);
 diff --git a/src/amd/vulkan/radv_um.h b/src/amd/vulkan/radv_um.h
 new file mode 100644
 index 0000000..ec14814
@@ -243,7 +570,7 @@ index 0000000..ec14814
 +
 +#endif
 diff --git a/src/amd/vulkan/winsys/amdgpu/radv_amdgpu_bo.c b/src/amd/vulkan/winsys/amdgpu/radv_amdgpu_bo.c
-index ea78270..0bde52c 100644
+index ea78270..0939aad 100644
 --- a/src/amd/vulkan/winsys/amdgpu/radv_amdgpu_bo.c
 +++ b/src/amd/vulkan/winsys/amdgpu/radv_amdgpu_bo.c
 @@ -14,6 +14,7 @@
