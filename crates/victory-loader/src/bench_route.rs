@@ -1061,7 +1061,7 @@ impl Driver {
         Ok(())
     }
 
-    /// record, replay: the route starts with the pad tape's clock.
+    /// record, replay, stand: the route starts with the pad tape's clock.
     fn start_tape(&mut self) -> Step<Phase> {
         if !bench::try_start_route() {
             return Err(RouteError::Failed(
@@ -1139,6 +1139,10 @@ impl Driver {
                 }
                 None => self.start_tape()?,
             },
+            Route::Stand => {
+                tracing::info!("bench route: stand: the save where it loaded, nothing moved");
+                self.start_tape()?
+            }
             Route::Walk => {
                 let (x, y) = bench::DRIVE_WAYPOINTS[0];
                 // Held over the start while the street streams in.

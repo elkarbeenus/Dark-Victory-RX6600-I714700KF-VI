@@ -166,9 +166,9 @@ AppImage aktualisieren → messen → auswerten → nächste Änderung, ohne sei
 - **06.12. ~22:45 (test.13/14):** Root-Bind-Cache (#677) 23,9 vs 24,0: aus. Lossless ×2, zwei Paare: Ausgabe
   45,9–47,2 fps; fester Takt 40 ms ohne Wirkung (Paare widersprüchlich). Renderskala 0,5: 26,8 (+7 % bei −44 %
   Pixeln) → Fixkosten je Aufruf dominieren; Skala 1,0 stürzt auf Series S ab (exit 3). **Offen/nächster Schritt:**
-  Ergebnis `t14-lsfg-perf` (LSFGVK_PERFORMANCE_MODE=1, FLOW_SCALE=0.75) gegen `t14-lsfg-c` in `runs/ab.log`
-  auswerten; wenn billiger und ohne sichtbare Artefakte → im Launcher als Standard für LSFG setzen (Ziel 50).
-  Danach: Fixkosten je Draw/Dispatch im Treiber (RADV) bzw. vkd3d untersuchen.
+  Lossless Performance-Modus + Flow 0,75: Ausgabe 47,2 vs. 46,8 → kein Gewinn, Standard bleibt. Weiter (07.12.):
+  Treiber-Schalter ohne Build testen (`RADV_PERFTEST=cswave32`, `RADV_DEBUG=nobinning`), dann Fixkosten je
+  Draw/Dispatch in RADV bzw. vkd3d.
 - **Messen**: `runs/ab.sh` (nimmt je Lauf Takt/Last/Watt der Karte lesend mit: `runs/<label>.clk`) im lokalen Ordner (nicht im Repo) startet Läufe nacheinander, `LEONUESEN_IN_TERMINAL=1`
   (sonst bleibt je Lauf ein Konsolenfenster mit `--hold` offen). Eigene Runde: `--record` (Besitzer spielt sie
   einmal), dann `--bench replay 3`. Das Spiel lädt nicht am Speicherort, daher setzt replay an den Aufnahme-Start.

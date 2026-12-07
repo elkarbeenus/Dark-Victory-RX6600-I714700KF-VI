@@ -30,6 +30,11 @@ in RAM and the card reads it over the bus.
 
 ## Versions
 
+- `xmem-v0.1.1-test.15` (07.12.2026): bench route **`stand`**: the save as it loads, nothing moved, noon (clock
+  stopped) and sunny weather fixed, so runs compare under the same light (without a route the game's time of day
+  moves on: the baseline drifted from 25.3 to 21.9 fps over one night). test.12–14: xmem #680 (`VICTORY_RAGE_SETTINGS`),
+  #688, #690, #692, #677 (`VICTORY_ROOT_BIND_CACHE`), `VICTORY_CARD_FOR_TITLE_MB`; Lossless Scaling's frames counted
+  in the HUD (`LSFG x2: N FPS out`) and in `bench_stats.txt` (`output_average`).
 - `xmem-v0.1.1-test.10` (06.12.2026): the bench saves a frame every 30 s along the run (`along-<s>.png`,
   `VICTORY_BENCH_SHOT_EVERY`, 0 = off) and four frames at the end with a **flicker**
   figure in `bench_stats.txt` (mean change between consecutive frames); route `walk` holds the player low after 15 s

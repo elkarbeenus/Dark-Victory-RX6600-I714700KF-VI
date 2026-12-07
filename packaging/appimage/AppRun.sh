@@ -22,7 +22,8 @@
 #   --run starts the title with the saved settings, no start window;
 #   --record plays with the saved settings and records the first pad from
 #   the moment the player is in the world (route.tape in the data folder);
-#   --bench [downtown|drive|walk|replay|none] [minutes] a measuring run without hands
+#   --bench [downtown|drive|walk|replay|stand|none] [minutes] a measuring run without hands
+#   (stand: the save as it loads, noon and sunny fixed: runs compare under the same light)
 #   (replay: the recorded pad played back, the player as the person played)
 #   (xmem's benchmark: the start screens passed by itself, the player taken
 #   along a route, the game ends by itself after the minutes, 5 by default;
@@ -2244,7 +2245,7 @@ play() {
 # written beside them.
 bench_run() {
 	local route="$1" minutes="$2" dir rc
-	[[ "$route" =~ ^(downtown|drive|walk|replay|none)$ ]] || die "--bench: route downtown, drive, walk, replay or none (got $route)"
+	[[ "$route" =~ ^(downtown|drive|walk|replay|stand|none)$ ]] || die "--bench: route downtown, drive, walk, replay, stand or none (got $route)"
 	if [[ "$route" == replay ]]; then
 		[[ -s "$PAD_TAPE" ]] || die "--bench replay: no pad tape yet ($PAD_TAPE): record one with --record"
 		export VICTORY_PAD_REPLAY

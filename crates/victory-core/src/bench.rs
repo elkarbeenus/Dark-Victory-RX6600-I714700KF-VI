@@ -80,6 +80,10 @@ pub enum Route {
     /// `replay`: the tape `VICTORY_PAD_REPLAY` names played back as the first
     /// pad from the route's start: the player as the person played.
     Replay,
+    /// `stand`: the save as it loads, nothing moved; only the time (noon,
+    /// clock stopped) and weather (sunny) fixed, so runs compare under the
+    /// same light (without a route the game's time of day moves on).
+    Stand,
 }
 
 impl Route {
@@ -91,6 +95,7 @@ impl Route {
             "walk" => Some(Route::Walk),
             "record" => Some(Route::Record),
             "replay" => Some(Route::Replay),
+            "stand" => Some(Route::Stand),
             _ => None,
         }
     }
@@ -103,6 +108,7 @@ impl Route {
             Route::Walk => "walk",
             Route::Record => "record",
             Route::Replay => "replay",
+            Route::Stand => "stand",
         }
     }
 }
