@@ -353,6 +353,11 @@ zweites Paar nur unter 5 % Unterschied. Was nichts bringt, wird hier mit Zahl ab
   oder die 9070 eingebaut ist. Stand: test.29 installiert, Startfenster Ausgewogen; letzter Commit (Auto auf RX 6000 =
   Ausgewogen) noch ungebaut – beim nächsten Build mitnehmen. Beim Wiedereinstieg: upstream ab #771 sichten, larp ab
   v1.2.3, larp-amd ab 4.5.1; bei 9070: Kartenprofil prüfen (Spiel, Series X, FSR 4 + ML-FG ×2, Limit 60).
+- **Machbarkeit „Konsolen-Code direkt auf RDNA2“ (07.12. abends, Besitzer: „von Grund auf neu für die 6600 XT“):**
+  Bericht `docs/NATIVE-ISA.md`. 98,9 % der 44 Mio. Befehle gfx1032-gültig, Rest gleich lang ersetzbar
+  (`v_mac/mad/madak_f32` → `fma`-Varianten, VOP3-`v_nop`); Compute ohne Scratch/GDS, ≤14 User-SGPRs; Adressen per
+  RADV-Arena an der Titeladresse; Bilder mit XOR-Swizzle (Series S 4 Packer, Karte 8) über Schatten-Deskriptoren.
+  Schätzung Compute-Pfad 24 → 28–32 nativ, nur RDNA2. Werkzeuge lokal: `runs/tools/isa_dump.rs`, `isa_compare.py`.
 - **Spieltest des Besitzers auswerten:** `python3 -I tools/run-frames.py --play` (sichert die neueste Nicht-Bench-
   Sitzung nach `~/.local/share/leonuesen/play-logs/`, der Launcher behält nur 15 Master-Logs) liefert Einstellungen,
   Median/Tiefs der 5-s-Fenster, Ruckler je Minute mit Uhrzeit, schlimmste Bilder (mit Textur-/Kopier-/Warteanteil),
