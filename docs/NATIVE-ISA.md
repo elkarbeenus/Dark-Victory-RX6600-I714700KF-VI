@@ -131,3 +131,16 @@ Struktur `VkMemoryAliasInfoRADV`). Ein Prototyp braucht:
 3. Emulator-Schalter `VICTORY_NATIVE_CS`: zuerst nur Puffer-Compute (ohne Bilder), Gleichheitsprüfung gegen den
    Übersetzer.
 4. Messen auf der 6600 XT (A/B mit `runs/ab.sh`). Danach Bilder über Schatten-Tabellen, danach Mesh.
+
+## Stand des Prototyps (Zweig `6600xt`)
+
+- **Schritt 1 erledigt (07.12. abends):** `victory_shader::rdna2::patch` ersetzt die Befehle aus der Tabelle oben.
+  - Tests prüfen jeden Ersatz bitgleich gegen den gfx1032-Assembler von LLVM 22.
+  - Über alle 25.985 Programme ersetzt: 250.207 `v_mac_f32`, 8.418 `v_madak_f32`, 140.829 `v_mad_f32`, 51.999
+    VOP3-`v_nop`.
+  - Danach sind **alle Befehle für gfx1032 gültig.** Was LLVM noch ablehnt, ist nur der BVH-Befehl; der ist
+    assemblergeprüft identisch und wird nur vom Disassembler nicht erkannt. `v_mad_legacy_f32` trägt bei LLVM bloß
+    den neuen Namen `v_fma_legacy_f32`, die Bits sind gleich.
+- **Nächster Schritt 2:** RADV
+  - Arena an der Titeladresse
+  - Compute-Pipeline aus rohem Code (RSRC1/2, LDS, Wellengröße, User-SGPRs aus Push-Konstanten)
