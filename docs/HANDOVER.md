@@ -349,6 +349,10 @@ zweites Paar nur unter 5 % Unterschied. Was nichts bringt, wird hier mit Zahl ab
   Startfenster zurück auf Ausgewogen (`menu.conf`, Sicherung daneben), Auto auf RX 6000 wieder Ausgewogen
   (`LEONUESEN_AUTO_SPIEL=1` = Spiel; ab dem nächsten Build, test.29 hat noch Auto = Spiel). Hebel für Stadt: Draws/
   Sichtweite; Ziel bleibt M5 (Lossless ×2 ≥ 50).
+- **PAUSE (Besitzer 07.12. 18:35):** Arbeit ruht, bis upstream/larp/larp-amd neue Ansätze für die Stadt liefern
+  oder die 9070 eingebaut ist. Stand: test.29 installiert, Startfenster Ausgewogen; letzter Commit (Auto auf RX 6000 =
+  Ausgewogen) noch ungebaut – beim nächsten Build mitnehmen. Beim Wiedereinstieg: upstream ab #771 sichten, larp ab
+  v1.2.3, larp-amd ab 4.5.1; bei 9070: Kartenprofil prüfen (Spiel, Series X, FSR 4 + ML-FG ×2, Limit 60).
 - **Spieltest des Besitzers auswerten:** `python3 -I tools/run-frames.py --play` (sichert die neueste Nicht-Bench-
   Sitzung nach `~/.local/share/leonuesen/play-logs/`, der Launcher behält nur 15 Master-Logs) liefert Einstellungen,
   Median/Tiefs der 5-s-Fenster, Ruckler je Minute mit Uhrzeit, schlimmste Bilder (mit Textur-/Kopier-/Warteanteil),
