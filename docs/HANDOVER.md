@@ -238,6 +238,10 @@ zweites Paar nur unter 5 % Unterschied. Was nichts bringt, wird hier mit Zahl ab
   **test.20:** indirekt ~1,9 µs je Mesh-Aufruf, direkt ~3,5 µs → Argumente holen ist nicht die Grundgebühr
   (Annahme widerlegt). Lauflängen je Bild: 774×1, 247×2, 161×3–4, 57×5–8, 52×9–16, 23×17–64, 10× länger.
   test.21: Obergrenzen-Test `VICTORY_MESH_RUN_DROP=1` (Nachfolger weglassen); bringt er wenig, ist M4 verworfen.
+  **test.21 Obergrenze:** `VICTORY_MESH_RUN_DROP=1` 26,6 vs. 24,6 (+8 %, ~70 % der Mesh-Aufrufe samt Arbeit
+  weggelassen) → Bündeln brächte höchstens +3–4 %: **M4 verworfen** (07.12.). Die Karte wartet auf Speicher
+  (72 von 130 W): nächster Hebel ist der Weg eines Titel-Speicherzugriffs im Übersetzer (Seitentabelle →
+  Deskriptor → Daten, bis zu drei Zugriffe nacheinander) = neuer M3.
 - **M3 Größten Posten abbauen**: z. B. Render-Pass-Brüche/Barrieren zusammenlegen, gleiche Zustände nicht neu
   setzen, Fault-Lock entschärfen. Ziel: +10–15 % (≈ 27–28 fps). Jede Änderung abschaltbar, Screenshot-Prüfung.
 - **M4 Zweiter Posten / größerer Umbau**: Bündeln gleichartiger Mesh-Draws (ExecuteIndirect mit mehreren
