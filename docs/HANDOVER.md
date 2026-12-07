@@ -290,6 +290,16 @@ zweites Paar nur unter 5 % Unterschied. Was nichts bringt, wird hier mit Zahl ab
   **Folgerung aus M3/M3b:** Die Wartepunkte sind echte Compute→Compute-Abhängigkeiten (Async: echt; Verengen: Grafik-
   Drains kosten nichts). Was bleibt, ist die Arbeit je Aufruf selbst → nächster Hebel ist der Shader-Übersetzer
   (Registerdruck/Occupancy, Kosten je Speicherzugriff) der teuersten Compute-Pipelines.
+  **Shader-Befund (07.12. mittags, ohne Build):** Treiber-Statistik (`RADV_DEBUG=shaderstats,nocache`, ein Lauf) und
+  Offline-Zählung aller 2 763 bekannten Compute-Shader (`runs/tools/known_census.rs`, als Example nach
+  `crates/victory-shader/examples/` kopieren; liest `known-shaders.bin`, übersetzt unter Linux in ~40 s, mit
+  `VICTORY_SHADER_CENSUS=1` die DXIL-Befehle nach Art). Ergebnis: Die großen Shader (591 über 15 000 Befehle,
+  bis 46 000) sind schon auf der Konsole groß; die Karte bekommt ~1,5 Befehle je Konsolenbefehl (70 000 vs. 46 000),
+  keine ausgelagerten VGPRs, kein Scratch (142 Compute-Shader lagern SGPRs aus). **Aber Register:** Konsole 128–146
+  VGPRs, Karte 192–256 → 4–5 statt 6–7 Wellen je SIMD. Speicherzugriff (Seitentabelle, Grenzen, Faults) macht nur
+  ~5 % der DXIL-Menge (`SKIP_BUFFER_BOUNDS` −4,7 %, `FLAT_MEMORY` −0,4 %, `SHADER_OPT=127` −2 %); der Rest ist die
+  Rechenübersetzung (3,5 DXIL-Befehle je Konsolenbefehl, davon 0,6 Bitcasts, 0,85 Selects). Offen: ob die großen
+  Shader die heißen sind → test.26 misst die Kartenzeit je Shader (`VICTORY_PASS_SAMPLE_SHADERS=1`, Diagnose-Build).
   **Lokaler Windows-Check geht jetzt** (`cargo check --target x86_64-pc-windows-msvc` mit Stub-C-Compiler/Archiver
   für blake3/mimalloc, siehe Arbeitsweise): Compile-Fehler kosten keine CI-Runde mehr.
 - **M3 Größten Posten abbauen**: z. B. Render-Pass-Brüche/Barrieren zusammenlegen, gleiche Zustände nicht neu

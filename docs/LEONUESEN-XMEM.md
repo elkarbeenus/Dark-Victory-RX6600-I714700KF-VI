@@ -30,6 +30,7 @@ in RAM and the card reads it over the bus.
 
 ## Versions
 
+- `xmem-v0.1.1-test.26` (07.12.2026): card profiles in the launcher (RX 9000: Series X, Original, FSR 4 and ML frame generation ×2 on the card, no Lossless; RX 6000/6600 XT: Lossless Scaling ×2), named in the profile line. Diagnostics build: `VICTORY_PASS_SAMPLE_SHADERS=1` sums the sampled passes by their shaders (`label stage:hash`, 60 lines), to lay the card's time beside the shaders' sizes. No translator change: the shader and pipeline caches stay.
 - `xmem-v0.1.1-test.25` (07.12.2026): `VICTORY_NARROW_WAITS=1` (opt-in): the title's barrier groups wait only for what ran since the list's last wait (compute, draws that store, draws at all), instead of every stage each time (711 of 905 waits a frame drained the draws too). Off by default: nothing changes.
 - `xmem-v0.1.1-test.24` (07.12.2026): `VICTORY_ASYNC_QUEUE=1` waits on the card only for the other queue: a wait met by a flight of the waiting queue's own host queue needs none (counted as `same_queue`). test.23 with it: 24.5 fps vs 23.9 base, no crash; the queues waited for each other ~45 times a frame.
 - `xmem-v0.1.1-test.23` (07.12.2026): experiment `VICTORY_ASYNC_QUEUE=1` (needs `LEONUESEN_ASYNC_COMPUTE=1`): real async compute. The title's compute lists are recorded as host compute lists and sent to a host compute queue; a join queue that runs nothing signals the one fence in submission order, so landing works as before. Off by default: nothing changes.

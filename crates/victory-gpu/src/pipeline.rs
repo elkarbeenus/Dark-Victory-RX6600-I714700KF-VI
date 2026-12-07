@@ -675,6 +675,35 @@ fn skipped_shader(p: &Pipeline) -> Option<&str> {
         .map(|shader| shader.hash.as_str())
 }
 
+/// `VICTORY_PASS_SAMPLE_SHADERS=1` (diagnostics, with `VICTORY_PASS_SAMPLE=1`):
+/// the sampled passes are summed by their shaders, named `label stage:hash`,
+/// so the card's time per frame can be laid beside the shaders' sizes.
+#[cfg(all(windows, feature = "diagnostics"))]
+pub(crate) fn sample_name(this: This, label: &'static str) -> &'static str {
+    static ON: OnceLock<bool> = OnceLock::new();
+    static NAMES: Mutex<Option<HashMap<String, &'static str>>> = Mutex::new(None);
+    if this.is_null()
+        || !*ON.get_or_init(|| {
+            std::env::var_os("VICTORY_PASS_SAMPLE_SHADERS").is_some_and(|v| v == "1")
+        })
+    {
+        return label;
+    }
+    let p = pipeline(this);
+    let mut name = label.to_owned();
+    for shader in &p.shaders {
+        name.push(' ');
+        name.push_str(shader.stage);
+        name.push(':');
+        name.push_str(&shader.hash);
+    }
+    let mut names = NAMES.lock().unwrap_or_else(|e| e.into_inner());
+    names
+        .get_or_insert_with(HashMap::new)
+        .entry(name)
+        .or_insert_with_key(|n| Box::leak(n.clone().into_boxed_str()))
+}
+
 #[cfg(all(windows, feature = "diagnostics"))]
 pub(crate) fn is_skipped(this: This) -> bool {
     !this.is_null() && skipped_shader(pipeline(this)).is_some()

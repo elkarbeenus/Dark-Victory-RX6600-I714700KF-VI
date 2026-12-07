@@ -187,6 +187,14 @@ pub(crate) fn sample<'a>(
     get: impl FnOnce() -> &'a ID3D12GraphicsCommandList,
     label: &'static str,
 ) -> Option<Scope<'a>> {
+    sample_named(get, || label)
+}
+
+/// [`sample`], the label made only for a sampled pass (`pipeline::sample_name`).
+pub(crate) fn sample_named<'a>(
+    get: impl FnOnce() -> &'a ID3D12GraphicsCommandList,
+    label: impl FnOnce() -> &'static str,
+) -> Option<Scope<'a>> {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     static SEQ: AtomicU64 = AtomicU64::new(0);
     if !*ON.get_or_init(|| std::env::var_os("VICTORY_PASS_SAMPLE").is_some_and(|v| v == "1")) {
@@ -199,6 +207,7 @@ pub(crate) fn sample<'a>(
         return None;
     }
     let list = get();
+    let label = label();
     start(list).map(|pair| Scope(Some((list, pair, label, 32)), None))
 }
 
@@ -317,7 +326,12 @@ pub(crate) fn line(frames: f64) {
     );
     let mut top: Vec<(usize, (Kind, u64, u64))> = sums.pipelines.drain().collect();
     top.sort_unstable_by_key(|(_, (_, _, t))| std::cmp::Reverse(*t));
-    for (pso, (kind, n, t)) in top.into_iter().take(12) {
+    let shown = if std::env::var_os("VICTORY_PASS_SAMPLE_SHADERS").is_some_and(|v| v == "1") {
+        60
+    } else {
+        12
+    };
+    for (pso, (kind, n, t)) in top.into_iter().take(shown) {
         let name = sums.names.get(&pso).map_or("?", String::as_str);
         tracing::info!(
             "renderer port RT: dispatches by their own stamps per frame: {:.2} ms in {:.1} ({}) {name}",

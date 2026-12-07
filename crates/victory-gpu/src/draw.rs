@@ -4789,7 +4789,9 @@ impl State {
         let stamp = crate::host::rtstamps::before(&list.list);
         // SAFETY: an open list with everything set.
         #[cfg(feature = "diagnostics")]
-        let _sample = crate::host::rtstamps::sample(|| &list.list, "game: compute direct");
+        let _sample = crate::host::rtstamps::sample_named(|| &list.list, || {
+            crate::pipeline::sample_name(self.pipeline as This, "game: compute direct")
+        });
         #[cfg(feature = "diagnostics")]
         self.tiled(list, p, true, false, None);
         unsafe { list.list.Dispatch(x, y, z) };
@@ -5518,7 +5520,9 @@ impl State {
                     }
                     // SAFETY: an open list with everything set.
                     #[cfg(feature = "diagnostics")]
-                    let _sample = crate::host::rtstamps::sample(|| &list.list, "game: mesh direct");
+                    let _sample = crate::host::rtstamps::sample_named(|| &list.list, || {
+                        crate::pipeline::sample_name(self.pipeline as This, "game: mesh direct")
+                    });
                     #[cfg(feature = "diagnostics")]
                     if let Some(p) = self.draw_pipeline() {
                         crate::meshruns::note(list.list.as_raw() as usize, p.pso.as_raw() as usize, &self.user, 0, 0);
@@ -6242,14 +6246,19 @@ impl State {
             None
         };
         #[cfg(feature = "diagnostics")]
-        let _sample = crate::host::rtstamps::sample(
+        let _sample = crate::host::rtstamps::sample_named(
             || &list.list,
-            if kind == DISPATCH {
-                "game: compute"
-            } else if kind == MESH {
-                "game: mesh"
-            } else {
-                "game: draw"
+            || {
+                crate::pipeline::sample_name(
+                    self.pipeline as This,
+                    if kind == DISPATCH {
+                        "game: compute"
+                    } else if kind == MESH {
+                        "game: mesh"
+                    } else {
+                        "game: draw"
+                    },
+                )
             },
         );
         // VICTORY_MESH_RUN_DROP=1 (measuring only, wrong pictures): a mesh
