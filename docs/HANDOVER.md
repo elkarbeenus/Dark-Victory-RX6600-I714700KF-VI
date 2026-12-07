@@ -51,8 +51,12 @@ eigene bessere Ideen sind erwünscht.
 - Commits enden mit `Co-Authored-By:` und der Session-Zeile der Umgebung.
 
 ## Bauen und Veröffentlichen
-- Lokal geht kein Windows-Build; die Rust-Toolchain des Workspace (1.98.1) lässt sich hier nicht laden. Rust prüft
-  nur CI. Lokal gehen: `cargo check` in `packaging/menu` (Startfenster, Edition 2021: keine let-chains) und
+- Lokal geht kein Windows-Build (Linken), aber seit 07.12. ein **Windows-`cargo check`**: die C-Teile von blake3 und
+  mimalloc brauchen sonst das Windows-SDK, ein Stub-Compiler/-Archiver legt nur leere Ausgabedateien an
+  (`check` linkt nicht). Skripte `cc`/`ar` im Scratchpad: `cc` legt die Datei hinter `-o`/`-Fo` leer an, `ar` die
+  hinter `/OUT:` bzw. `*.lib`/`*.a`. Aufruf: `CC_x86_64_pc_windows_msvc=…/cc CXX_x86_64_pc_windows_msvc=…/cc
+  AR_x86_64_pc_windows_msvc=…/ar cargo check -p victory-gpu --target x86_64-pc-windows-msvc [--features diagnostics]`
+  (~15 s). Vor jedem Push von victory-gpu-Änderungen. Außerdem gehen lokal: `cargo check` in `packaging/menu` (Startfenster, Edition 2021: keine let-chains) und
   `bash packaging/appimage/test_launcher.sh` (Launcher-Tests), `bash -n packaging/appimage/AppRun.sh`.
 - **Push auf `xmem`** startet `.github/workflows/xmem-appimage.yml`: Jobs windows (victory.exe + Diagnose-Build),
   mesa (RADV, Cache-Schlüssel aus `build-radv.sh` + `mesa.patch`), vkd3d (Cache aus `VKD3D_COMMIT` + Patches),
@@ -264,6 +268,14 @@ zweites Paar nur unter 5 % Unterschied. Was nichts bringt, wird hier mit Zahl ab
   Risiken: Hänger (Fence-Wait nie erfüllt), Listen-Inhalte, die auf COMPUTE nicht erlaubt sind (Grafik-Zustände in
   Preludes), Bildfehler durch fehlende Abhängigkeit. Lokal nicht kompilierbar (blake3/mimalloc brauchen das
   Windows-SDK) → jede Runde über CI.
+  **Umsetzung test.23 (Phase A):** statt `Wait(cfence)` auf der Haupt-Queue (würde den Grafik-Rückstand blockieren)
+  eine dritte, leere Join-Queue: jede Queue signalisiert ihren eigenen Fence mit der Submission-Nummer, die
+  Join-Queue wartet in Nummernreihenfolge darauf und setzt `fence`. Wartepunkte, die ein Flug der anderen Queue
+  erfüllt (`late_met_known`, `late_fence_met`), merken sich dessen Nummer (`DEP`); die nächste Submission der
+  anderen Queue wartet auf der Karte darauf. Compute-Listen: eigener Typ in IDLE-, Back- und Prelude-Pool,
+  Barrieren nur Compute-Stufen, Tiefen-Zwillinge ausgelassen (gezählt). Statistik-Zeile „async queue per frame“.
+  **Lokaler Windows-Check geht jetzt** (`cargo check --target x86_64-pc-windows-msvc` mit Stub-C-Compiler/Archiver
+  für blake3/mimalloc, siehe Arbeitsweise): Compile-Fehler kosten keine CI-Runde mehr.
 - **M3 Größten Posten abbauen**: z. B. Render-Pass-Brüche/Barrieren zusammenlegen, gleiche Zustände nicht neu
   setzen, Fault-Lock entschärfen. Ziel: +10–15 % (≈ 27–28 fps). Jede Änderung abschaltbar, Screenshot-Prüfung.
 - **M4 Zweiter Posten / größerer Umbau**: Bündeln gleichartiger Mesh-Draws (ExecuteIndirect mit mehreren

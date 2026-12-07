@@ -237,13 +237,26 @@ pub(crate) fn idle_pool() -> (u64, u64) {
     (idle.0.len() as u64, idle.1)
 }
 
-/// A host list open for recording: one that has run, as a title's list is
-/// after its reset, or a new one.
+/// Whether the host lists of a title list of type `kind` are compute
+/// lists (`VICTORY_ASYNC_QUEUE=1`, the title's compute lists).
 #[cfg(windows)]
-fn fresh_list() -> Option<crate::host::HostList> {
+pub(crate) fn compute_kind(kind: u32) -> bool {
+    kind == 2 && crate::host::two_queues()
+}
+
+/// A host list open for recording: one that has run, as a title's list is
+/// after its reset, or a new one; of the type a title list of type `kind`
+/// records into ([`compute_kind`]).
+#[cfg(windows)]
+fn fresh_list(kind: u32) -> Option<crate::host::HostList> {
+    let compute = compute_kind(kind);
     let idle = {
         let mut idle = IDLE.lock().unwrap_or_else(|e| e.into_inner());
-        let taken = idle.0.pop();
+        let taken = idle
+            .0
+            .iter()
+            .rposition(|i| i.0.compute == compute)
+            .map(|at| idle.0.remove(at));
         if let Some(Idle(_, bytes, _)) = &taken {
             idle.1 -= bytes;
         }
@@ -251,7 +264,7 @@ fn fresh_list() -> Option<crate::host::HostList> {
     };
     match idle {
         Some(Idle(list, _, _)) => Some(list),
-        None => crate::host::host().and_then(|h| h.new_list().ok()),
+        None => crate::host::host().and_then(|h| h.new_list_of(compute).ok()),
     }
 }
 
@@ -262,7 +275,7 @@ fn detach_host(list: &mut List) -> Option<crate::host::HostList> {
     {
         return Some(recorded);
     }
-    let empty = fresh_list()?;
+    let empty = fresh_list(list.kind)?;
     empty.close();
     if list.borrow_recording {
         Some(empty)
@@ -356,7 +369,7 @@ fn cut(this: This, wait: ValueWait) {
         list.gate.push(wait);
         return;
     }
-    let Some(fresh) = fresh_list() else {
+    let Some(fresh) = fresh_list(list.kind) else {
         // shortcut: without a new host list the wait stands before the part
         // it was recorded in.
         static ONCE: std::sync::Once = std::sync::Once::new();
@@ -633,7 +646,7 @@ fn boxed(kind: u32, pipeline: This, thin: bool) -> Box<List> {
         #[cfg(windows)]
         host: crate::host::host()
             .filter(|_| !thin)
-            .and_then(|h| match h.new_list() {
+            .and_then(|h| match h.new_list_of(compute_kind(kind)) {
                 Ok(list) => Some(list),
                 Err(e) => {
                     tracing::warn!(error = %e, "no host command list");
@@ -715,7 +728,7 @@ extern "system" fn reset(this: This, allocator: This, pipeline: This) -> HRESULT
         list.earlier.clear();
         list.gate.clear();
         if list.borrow_recording && list.host.is_none() {
-            list.host = fresh_list();
+            list.host = fresh_list(list.kind);
             if list.host.is_none() {
                 crate::host::fail(format_args!("no command list for the next recording"));
             }
@@ -2425,7 +2438,14 @@ pub(crate) fn groups_asked(this: This, count: u32, asked: crate::waits::Asked) {
         match precise {
             Some(precise) => {
                 with_state(this, |_, state| state.synced(asked.stages()));
-                unsafe { crate::waits::record(precise, &crate::waits::after(asked.stages())) };
+                // A compute list ([`crate::host::two_queues`]) has compute
+                // stages only.
+                let stages = if list.compute {
+                    crate::waits::COMPUTE
+                } else {
+                    asked.stages()
+                };
+                unsafe { crate::waits::record(precise, &crate::waits::after(stages)) };
             }
             None => {
                 with_state(this, |_, state| state.synced(crate::waits::SHADERS));
