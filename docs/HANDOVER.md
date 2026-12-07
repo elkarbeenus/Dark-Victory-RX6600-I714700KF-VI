@@ -334,6 +334,10 @@ zweites Paar nur unter 5 % Unterschied. Was nichts bringt, wird hier mit Zahl ab
   Stand sitzt Spiel S knapp unter 25 (Median 23,7–24,2; 5-s-Fenster unter 25: 73–86 % gegen 38 % bei Ausgewogen).
   11 min Spiel S + Lossless ×2: 45,8 Ausgabe (1 % 30,5), 0 Fehler. Die Routen `downtown`/`drive` gaben nach 60 s ohne
   Boden auf → `VICTORY_BENCH_GROUND_WAIT` (upstream #757 nachgebaut), `--bench` 180 s.
+- **test.28 installiert, Startfenster auf Auto → „quality: Spiel (start window: auto, card 8176 MB, ReBAR on)“.** Mit
+  180 s Bodenwartezeit scheiterten `drive`/`downtown` trotzdem: Ursache die 300 m Haltehöhe (`walk` senkt nach 15 s auf
+  40 m und lädt am selben Punkt in 17 s) → test.29 senkt auch dort (`VICTORY_BENCH_HOLD_LOW`). Die beiden Stand-Läufe
+  (je 9 min, Spiel S + Lossless ×2): 22,7/21,8 nativ, 45,5/43,6 Ausgabe, 0 Fehler.
 - **Spieltest des Besitzers auswerten:** `python3 -I tools/run-frames.py --play` (sichert die neueste Nicht-Bench-
   Sitzung nach `~/.local/share/leonuesen/play-logs/`, der Launcher behält nur 15 Master-Logs) liefert Einstellungen,
   Median/Tiefs der 5-s-Fenster, Ruckler je Minute mit Uhrzeit, schlimmste Bilder (mit Textur-/Kopier-/Warteanteil),

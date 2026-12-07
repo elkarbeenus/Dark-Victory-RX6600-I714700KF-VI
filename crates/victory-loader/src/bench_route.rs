@@ -129,6 +129,14 @@ fn ground_wait() -> Duration {
 /// low (metres; over the street there).
 const LOWER_AFTER: Duration = Duration::from_secs(15);
 const LOW_HOLD_Z: f32 = 40.0;
+/// Whether the drive and downtown starts lower the held player as the walk's
+/// does (test.29: held 300 m up their ground never loaded, not in 180 s; the
+/// walk's start, the drive's too, loads in 17 s once lowered).
+/// `VICTORY_BENCH_HOLD_LOW=0`: held high as before.
+fn hold_low() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| std::env::var("VICTORY_BENCH_HOLD_LOW").map_or(true, |v| v.trim() != "0"))
+}
 
 /// Whether a drive leg has run past its limit without reaching its goal.
 fn leg_stalled(taken: Duration, dist: f32) -> bool {
@@ -919,6 +927,9 @@ impl Driver {
                 let (x, y) = bench::DOWNTOWN_CORNER;
                 let v = vector(x, y, HOLD_Z - 200.0);
                 call(REQUEST_COLLISION_AT_COORD, &[v[0], v[1]])?;
+                if hold_low() && since.elapsed() > LOWER_AFTER {
+                    teleport(player()?, x, y, LOW_HOLD_Z)?;
+                }
                 match ground_z(x, y)? {
                     Some(z) => {
                         // The player beside the corner, the car on it.
@@ -956,6 +967,9 @@ impl Driver {
                 let (x, y) = bench::DRIVE_WAYPOINTS[0];
                 let v = vector(x, y, HOLD_Z - 200.0);
                 call(REQUEST_COLLISION_AT_COORD, &[v[0], v[1]])?;
+                if hold_low() && since.elapsed() > LOWER_AFTER {
+                    teleport(player()?, x, y, LOW_HOLD_Z)?;
+                }
                 match ground_z(x, y)? {
                     Some(z) => {
                         // The player beside the start, the car on it.

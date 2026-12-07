@@ -190,6 +190,7 @@ mentioned in its header. Diagnostics settings are listed under
 | `VICTORY_RASTER_DEDUP` | `0` sends repeated viewports, scissors and topology again (before xmem #726). On by default. |
 | `LEONUESEN_BENCH_DIAG` | `1` runs `--bench` with the diagnostics build (add `VICTORY_PASS_TIMING=1 VICTORY_AB=0` for the card time per kind of pass) |
 | `VICTORY_BENCH_GROUND_WAIT` | Seconds a benchmark route waits at its start for the ground to stream in, 60 to 300 (upstream #757). The launcher's `--bench` sets 180 when unset; the game alone waits 60. Use the same value in both arms of an A/B |
+| `VICTORY_BENCH_HOLD_LOW` | `0`: the drive and downtown routes hold the player 300 m over their start while its ground loads, as before test.29; by default lowered to 40 m after 15 s, as the walk does (held high, the ground never loaded) |
 | `LEONUESEN_AUTO_SPIEL` | `0`: Auto on an RX 6000 with 8 GB picks Ausgewogen again (before test.28); by default it picks Spiel |
 | `VICTORY_MESH_RUN_DROP` | `1`: measuring only, pictures go wrong. Leaves out mesh executions that follow one of the same pipeline (upper bound for merging them). |
 | `VICTORY_FLAT_MEMORY` | `1`: title memory through the flat 2 GiB windows of the buffer records, no page directory or fault notes per access (from clankerVI). Off by default. |
