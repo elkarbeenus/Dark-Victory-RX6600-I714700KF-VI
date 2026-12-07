@@ -338,6 +338,12 @@ zweites Paar nur unter 5 % Unterschied. Was nichts bringt, wird hier mit Zahl ab
   180 s Bodenwartezeit scheiterten `drive`/`downtown` trotzdem: Ursache die 300 m Haltehöhe (`walk` senkt nach 15 s auf
   40 m und lädt am selben Punkt in 17 s) → test.29 senkt auch dort (`VICTORY_BENCH_HOLD_LOW`). Die beiden Stand-Läufe
   (je 9 min, Spiel S + Lossless ×2): 22,7/21,8 nativ, 45,5/43,6 Ausgabe, 0 Fehler.
+- **test.29 (07.12. ~17:40, Routen laufen wieder echt, Auto = Spiel S, Lossless ×2):** `drive` 24,3 nativ / **48,6
+  Ausgabe** (1 % 31,3), Ruckler ≥100 ms 3,4/min, gleichmäßig 23,7–25,0 je Minute. `downtown` (schneller Stadtflug,
+  viel Nachladen): Spiel 20,3 / 40,7 (1 % 15,3), ≥100 ms 37,7/min, 5-s-Fenster unter 20: 39 von 75; Ausgewogen
+  23,2 / 46,5 (1 % 17,8), 20,9/min, 23 von 74. → Spiel kostet beim Fahren kaum etwas, im Stadtflug −13 % und fast
+  doppelt so viele Ruckler. 0 Fehler, 0 Abstürze in allen Läufen. Spiel bleibt Standard für den Spieltest des
+  Besitzers; danach entscheidet er (Ausgewogen per Startfenster oder `LEONUESEN_AUTO_SPIEL=0`).
 - **Spieltest des Besitzers auswerten:** `python3 -I tools/run-frames.py --play` (sichert die neueste Nicht-Bench-
   Sitzung nach `~/.local/share/leonuesen/play-logs/`, der Launcher behält nur 15 Master-Logs) liefert Einstellungen,
   Median/Tiefs der 5-s-Fenster, Ruckler je Minute mit Uhrzeit, schlimmste Bilder (mit Textur-/Kopier-/Warteanteil),
