@@ -1022,6 +1022,7 @@ card_profile_line() {
 	if [[ "$q" == auto ]]; then xmem_auto_quality; q="$XMEM_AUTO_PICK"; fi
 	case "$q" in game) label="Spiel" ;; original) label="Original" ;; high) label="Schön" ;; medium) label="Ausgewogen" ;; low) label="Schnell" ;; *) label="Eigene" ;; esac
 	[[ "$CARD_GEN" == rdna4 && "${LEONUESEN_FRAMEGEN:-1}" =~ ^[1-9] ]] && fg="FSR 4 und ML-Frame-Gen ×2 auf der Karte"
+	[[ "$CARD_GEN" == rdna4 && "${LEONUESEN_FPS_LIMIT:-60}" == 60 ]] && fg+=" · gleichmäßig 60 fps (30 nativ)"
 	[[ "$CARD_GEN" == rdna2 && "${LEONUESEN_LSFG:-2}" =~ ^[234]$ ]] && fg="Lossless Scaling ×${LEONUESEN_LSFG:-2}"
 	case "$console" in series-x) console="Series X" ;; *) console="Series S" ;; esac
 	echo "$(card_profile_name): $console, $label · $fg"
@@ -1081,6 +1082,8 @@ fidelityfx() {
 # with LEONUESEN_HUD=1, if its Vulkan layer is installed; SteamOS brings one
 # for its own overlay.
 hud() {
+	# The card's profile first: its frame limit is the overlay's.
+	card_defaults
 	local limit="${LEONUESEN_FPS_LIMIT:-0}"
 	[[ "$limit" =~ ^[0-9]+$ ]] || limit=0
 	if [[ "${LEONUESEN_HUD:-1}" == 0 && "$limit" == 0 ]]; then
@@ -1277,7 +1280,7 @@ card_changed() {
 	stamp="$(date +%Y%m%d-%H%M%S)"
 	if [[ -f "$MENU_CONF" ]]; then
 		cp "$MENU_CONF" "$MENU_CONF.before-$stamp"
-		sed -i -E 's/^(LEONUESEN_QUALITY|LEONUESEN_CONSOLE)=.*/\1=auto/; s/^(LEONUESEN_LSFG|LEONUESEN_FRAMEGEN)=.*/\1=/' "$MENU_CONF"
+		sed -i -E 's/^(LEONUESEN_QUALITY|LEONUESEN_CONSOLE)=.*/\1=auto/; s/^(LEONUESEN_LSFG|LEONUESEN_FRAMEGEN|LEONUESEN_FPS_LIMIT)=.*/\1=/' "$MENU_CONF"
 	fi
 	local f1="$CONFIG_DIR/xmem/menu.conf"
 	if [[ -f "$f1" ]]; then
@@ -1300,17 +1303,26 @@ screens_arg() {
 # the 6600 XT): Series S, Lossless Scaling x2 instead of AMD's frame
 # generation (that cost 27 % on Series S, test.9). A new card empties these
 # again (`card_changed`), so neither card inherits the other's.
+#
+# RX 9000 also (owner, 07.12.2026: "60 with frame generation, 30 native and
+# steady"): the pictures held to 60 (MangoHud's limit counts frame
+# generation's), so the card renders an even 30 and frame generation doubles
+# them; with frame generation off it is 60 native at most. The start window's
+# Bildratenbegrenzung Aus (0) or a number wins.
+CARD_DEFAULTS_DONE=0
 card_defaults() {
+	((CARD_DEFAULTS_DONE)) && return 0
+	CARD_DEFAULTS_DONE=1
 	case "${CARD_GEN:-}" in
 	rdna4)
-		: "${LEONUESEN_LSFG:=0}" "${LEONUESEN_FRAMEGEN:=1}"
+		: "${LEONUESEN_LSFG:=0}" "${LEONUESEN_FRAMEGEN:=1}" "${LEONUESEN_FPS_LIMIT:=60}"
 		;;
 	rdna2)
 		: "${LEONUESEN_LSFG:=2}" "${LEONUESEN_FRAMEGEN:=0}"
 		;;
 	esac
-	export LEONUESEN_LSFG LEONUESEN_FRAMEGEN
-	log "card profile ${CARD_GEN:-other}: LEONUESEN_LSFG=${LEONUESEN_LSFG:-} LEONUESEN_FRAMEGEN=${LEONUESEN_FRAMEGEN:-}"
+	export LEONUESEN_LSFG LEONUESEN_FRAMEGEN LEONUESEN_FPS_LIMIT
+	log "card profile ${CARD_GEN:-other}: LEONUESEN_LSFG=${LEONUESEN_LSFG:-} LEONUESEN_FRAMEGEN=${LEONUESEN_FRAMEGEN:-} LEONUESEN_FPS_LIMIT=${LEONUESEN_FPS_LIMIT:-}"
 }
 
 # The start window's name of the card's profile.
@@ -1745,9 +1757,9 @@ menu_apply() {
 		if [[ "$MENU_FROM_ENV" == *" $k "* && -z "${LEONUESEN_RESTARTED:-}" ]]; then continue; fi
 		[[ "$v" =~ ^[A-Za-z0-9._-]*$ ]] || continue
 		# 0 is a level for the ambient light, and an "off" that must outlast
-		# the defaults of frame generation, Lossless (the card's profile,
-		# `card_defaults`) and the overlay.
-		if [[ -z "$v" || ( "$v" == 0 && "$k" != VICTORY_AMBIENT && "$k" != LEONUESEN_FRAMEGEN && "$k" != LEONUESEN_LSFG && "$k" != LEONUESEN_HUD ) ]]; then
+		# the defaults of frame generation, Lossless, the frame limit (the
+		# card's profile, `card_defaults`) and the overlay.
+		if [[ -z "$v" || ( "$v" == 0 && "$k" != VICTORY_AMBIENT && "$k" != LEONUESEN_FRAMEGEN && "$k" != LEONUESEN_LSFG && "$k" != LEONUESEN_FPS_LIMIT && "$k" != LEONUESEN_HUD ) ]]; then
 			unset "$k"
 		else
 			export "$k=$v"

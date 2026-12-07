@@ -113,13 +113,14 @@ struct Values {
     water: usize,
     aniso: usize,
     /// The frame rate MangoHud holds the pictures to (`LEONUESEN_FPS_LIMIT`),
-    /// an index into [`FPS_LIMITS`]: even frame times; 0 none.
+    /// an index into [`FPS_LIMITS`]: even frame times; 0 the card's own
+    /// (RX 9000: 60 with frame generation, 30 native), 1 none.
     fps_limit: usize,
 }
 
 /// The frame limits the menu offers (pictures shown a second, frame
-/// generation's counted); 0 is none.
-const FPS_LIMITS: [u32; 4] = [0, 20, 24, 30];
+/// generation's counted): empty is the card's own (the launcher's), 0 none.
+const FPS_LIMITS: [&str; 6] = ["", "0", "20", "24", "30", "60"];
 
 const MEMORY: [&str; 3] = ["card", "copies", "ps1"];
 
@@ -251,11 +252,7 @@ impl Values {
                 "16" => 2,
                 _ => 1,
             },
-            fps_limit: get("LEONUESEN_FPS_LIMIT")
-                .parse::<u32>()
-                .ok()
-                .and_then(|n| FPS_LIMITS.iter().position(|&l| l == n))
-                .unwrap_or(0),
+            fps_limit: FPS_LIMITS.iter().position(|&l| l == get("LEONUESEN_FPS_LIMIT").trim()).unwrap_or(0),
         }
     }
 
@@ -295,7 +292,7 @@ impl Values {
             ("LEONUESEN_SSRO", ["1", "2"][self.ssro.min(1)].to_owned()),
             ("LEONUESEN_WATER", ["low", "high"][self.water.min(1)].to_owned()),
             ("LEONUESEN_ANISO", ["4", "8", "16"][self.aniso.min(2)].to_owned()),
-            ("LEONUESEN_FPS_LIMIT", FPS_LIMITS[self.fps_limit.min(FPS_LIMITS.len() - 1)].to_string()),
+            ("LEONUESEN_FPS_LIMIT", FPS_LIMITS[self.fps_limit.min(FPS_LIMITS.len() - 1)].to_owned()),
         ]
     }
 }
@@ -565,8 +562,8 @@ fn performance_rows(ui: &mut egui::Ui, now: &mut Values) {
         choices(ui, &mut now.lsfg, &["Aus", "2x", "3x", "4x"]);
     });
     ui.separator();
-    row(ui, "Bildratenbegrenzung", "Gleichmäßigere Bilder (Frame-Gen mitgezählt) · Aus = so schnell es geht · nach Neustart", |ui| {
-        choices(ui, &mut now.fps_limit, &["Aus", "20", "24", "30"]);
+    row(ui, "Bildratenbegrenzung", "Gleichmäßigere Bilder (Frame-Gen mitgezählt) · Auto = nach Karte (RX 9000: 60 mit Frame-Gen ×2 = 30 nativ) · Aus = so schnell es geht · nach Neustart", |ui| {
+        choices(ui, &mut now.fps_limit, &["Auto", "Aus", "20", "24", "30", "60"]);
     });
     ui.add_space(6.0);
     ui.label(RichText::new("EXPERIMENTE").size(11.5).strong().color(INK_FAINT));

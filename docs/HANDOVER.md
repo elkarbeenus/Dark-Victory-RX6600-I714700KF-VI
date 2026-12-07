@@ -318,6 +318,9 @@ zweites Paar nur unter 5 % Unterschied. Was nichts bringt, wird hier mit Zahl ab
   (kein Preset, Bildschirmauflösung, FSR Qualität auf Series X) + Spielwerte des Titels komplett zurück + nur
   AF 16×, Textur-Nachladen 10/Bild, Compute auf der Grafik-Queue. Auto auf RX 9000 → Spiel. Getestet trocken
   (Übergang Ausgewogen → Spiel → Original an einer Test-settings.xml). Messung auf der 6600 XT: siehe Messwerte.
+  **9070-Ziel (Besitzer 07.12.): 60 fps mit Frame-Gen, nativ 30 stabil.** Profil RX 9000: FSR 4 + ML-Frame-Gen ×2 und
+  Bildratenbegrenzung 60 (`LEONUESEN_FPS_LIMIT=60`, zählt Frame-Gen-Bilder) → gleichmäßig 30 nativ, 60 Ausgabe.
+  Alternative Lossless ×2. Startfenster: Begrenzung Auto/Aus/20/24/30/60, ein ausdrückliches Aus bleibt aus.
 - **Kartenprofile (Besitzer 07.12.: „9070 nach wie vor eigenes Profil, Grafikprofil für die 6600 XT“, Stabilität und
   Bild vor allem):** `card_defaults` im Launcher füllt, was das Startfenster leer lässt: RDNA4 Series X/Original/FSR 4 +
   ML-Frame-Gen (`LEONUESEN_FRAMEGEN=1`), kein Lossless; RDNA2 (6600 XT) Series S, Lossless ×2, AMD-Frame-Gen aus. Ein
