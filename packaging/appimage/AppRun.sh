@@ -1020,7 +1020,7 @@ card_profile_line() {
 	console="$(console_choice)"
 	q="${LEONUESEN_QUALITY:-auto}"
 	if [[ "$q" == auto ]]; then xmem_auto_quality; q="$XMEM_AUTO_PICK"; fi
-	case "$q" in original) label="Original" ;; high) label="Schön" ;; medium) label="Ausgewogen" ;; low) label="Schnell" ;; *) label="Eigene" ;; esac
+	case "$q" in game) label="Spiel" ;; original) label="Original" ;; high) label="Schön" ;; medium) label="Ausgewogen" ;; low) label="Schnell" ;; *) label="Eigene" ;; esac
 	[[ "$CARD_GEN" == rdna4 && "${LEONUESEN_FRAMEGEN:-1}" =~ ^[1-9] ]] && fg="FSR 4 und ML-Frame-Gen ×2 auf der Karte"
 	[[ "$CARD_GEN" == rdna2 && "${LEONUESEN_LSFG:-2}" =~ ^[234]$ ]] && fg="Lossless Scaling ×${LEONUESEN_LSFG:-2}"
 	case "$console" in series-x) console="Series X" ;; *) console="Series S" ;; esac
@@ -1197,8 +1197,8 @@ xmem_auto_quality() {
 	((vram > 0 && vis * 10 >= vram * 9)) && rebar=1
 	if ((gib >= 15 && rebar)) && [[ "${CARD_GEN:-}" == rdna4 ]]; then
 		# RX 9000 with 16 GB (06.12.2026): the picture as the title makes
-		# it (Original).
-		pick=original
+		# it; from test.27 Spiel (Original with the safe extras).
+		pick=game
 	elif ((gib >= 15 && rebar)); then
 		pick=high
 	elif ((gib >= 10)) || ((gib >= 7 && rebar)); then
@@ -1355,11 +1355,11 @@ dark_profile() {
 	# the output at the screen's size, FSR 4 Quality on Series X (ray
 	# tracing is the start window's own switch, LEONUESEN_RT). VICTORY_PRESET and the environment still win.
 	XMEM_ORIGINAL=0
-	if [[ "$quality" == auto ]]; then xmem_auto_quality; [[ "$XMEM_AUTO_PICK" == original ]] && quality=original; fi
-	if [[ -z "$preset" && "$quality" == original ]]; then
+	if [[ "$quality" == auto ]]; then xmem_auto_quality; [[ "$XMEM_AUTO_PICK" =~ ^(original|game)$ ]] && quality="$XMEM_AUTO_PICK"; fi
+	if [[ -z "$preset" && "$quality" =~ ^(original|game)$ ]]; then
 		XMEM_ORIGINAL=1
 		graphics_keys=" $(cat "$HERE"/share/xmem/presets/*.conf 2>/dev/null | sed -n 's/^\([A-Za-z0-9_]*\)=.*/\1/p' | grep -vxE 'VICTORY_(BVH_BUILDER|FSR_4K|PAGES_SEEN)' | sort -u | tr '\n' ' ')VICTORY_PRESET "
-		log "quality: Original ($([[ "${LEONUESEN_QUALITY:-auto}" == auto ]] && echo "start window: auto, $XMEM_AUTO_WHY" || echo "start window")): no preset, nothing of the picture cut"
+		log "quality: $([[ "$quality" == game ]] && echo Spiel || echo Original) ($([[ "${LEONUESEN_QUALITY:-auto}" == auto ]] && echo "start window: auto, $XMEM_AUTO_WHY" || echo "start window")): no preset, nothing of the picture cut"
 	fi
 	if [[ -z "$preset" && "$XMEM_ORIGINAL" == 0 && -f "$XMEM_MENU_DIR/menu.conf" ]]; then
 		preset="$(sed -n 's/^VICTORY_PRESET=//p' "$XMEM_MENU_DIR/menu.conf" | tail -n 1)"
@@ -1368,7 +1368,7 @@ dark_profile() {
 	if [[ -z "$preset" && "$XMEM_ORIGINAL" == 0 ]]; then
 		case "${LEONUESEN_QUALITY:-auto}" in
 		high | medium | low) preset="$LEONUESEN_QUALITY" from="start window" ;;
-		original) from="" ;;
+		original | game) from="" ;;
 		auto) xmem_auto_quality; preset="$XMEM_AUTO_PICK" from="start window: auto, $XMEM_AUTO_WHY" ;;
 		*) from="" ;;
 		esac
@@ -2093,6 +2093,10 @@ graphics_preset() {
 		q="$XMEM_AUTO_PICK"
 	fi
 	case "$q" in
+	# Spiel (test.27, owner: "the game's quality, faithfully, Series S and X"):
+	# the title's own values, plus what changes nothing of its look but
+	# keeps it sharp and steady (graphics "faithful" below).
+	game) export LEONUESEN_GRAPHICS=faithful LEONUESEN_CUSTOM=0 ;;
 	original | high) export LEONUESEN_GRAPHICS=game LEONUESEN_CUSTOM=0 ;;
 	medium) export LEONUESEN_GRAPHICS=maximal LEONUESEN_CUSTOM=0 ;;
 	low) export LEONUESEN_GRAPHICS=maximal LEONUESEN_CUSTOM=1 LEONUESEN_LOD=0.30 LEONUESEN_GRASS=0.0 LEONUESEN_CULL=4.0 ;;
@@ -2154,7 +2158,19 @@ if want == "maximal":
                 "decorationResolutionShift": "2"})
 # The F1 menu's own values (test.26, LEONUESEN_CUSTOM=1): each over the
 # step chosen (not with "game"). Out of range or unset: the step's value.
-custom = os.environ.get("LEONUESEN_CUSTOM") == "1" and want != "game"
+custom = os.environ.get("LEONUESEN_CUSTOM") == "1" and want not in ("game", "faithful")
+# Spiel (LEONUESEN_GRAPHICS=faithful, test.27): every value as the title has
+# it, but three that change nothing of the picture it means to show:
+# textures sharp at an angle (16x, the title had 0), its streaming at the
+# console's rate a second at our frame rates (the open world stayed blurry
+# for seconds at 5 levels a frame), and its compute on the graphics queue
+# (the boat drawn half black came and went with the async timing).
+if want == "faithful":
+    low = {"anisotropicFiltering": "16", "maxTexUpgradesPerFrame": "10", "asyncComputeEnabled": "false"}
+    if os.environ.get("LEONUESEN_ASYNC_COMPUTE") == "1":
+        low["asyncComputeEnabled"] = "true"
+    if os.environ.get("LEONUESEN_VRS") == "1":
+        low["vrsEnabled"] = "true"
 if custom:
     for key, name, lo, hi, form in [
         ("lodScale", "LEONUESEN_LOD", 0.3, 1.2, "%.6f"),
@@ -2193,18 +2209,19 @@ if want == "game" and any(os.environ.get(k) == "1" for k in ("LEONUESEN_VRS", "L
     # As the title has them, but for the experiments.
     low = {k: v for k, v in low.items() if k in ("asyncComputeEnabled", "vrsEnabled") and os.environ.get({"asyncComputeEnabled": "LEONUESEN_ASYNC_COMPUTE", "vrsEnabled": "LEONUESEN_VRS"}[k]) == "1"}
     want = "performance"
-if want in ("performance", "maximal"):
+if want in ("performance", "maximal", "faithful"):
     # Keys set by an earlier preset and no longer in it: as the title had them
     # (manualMipBias -0.5 of test.19 read levels of a texture not streamed in
     # yet: a face showed noise).
-    for key in [k for k in kept if k not in low and not effects.search(k)]:
+    # (Spiel: the post effects as the title had them too.)
+    for key in [k for k in kept if k not in low and (want == "faithful" or not effects.search(k))]:
         now = value(key)
         if now is not None and now != kept[key]:
             put(key, kept[key])
             changed.append("%s %s->%s (as before)" % (key, now, kept[key]))
         del kept[key]
     for key in sorted(set(re.findall(r"<([A-Za-z_][A-Za-z0-9_]*)\b[^>]*\bvalue=\"true\"", text))):
-        if effects.search(key):
+        if effects.search(key) and want != "faithful":
             low[key] = "false"
     for key, v in low.items():
         now = value(key)

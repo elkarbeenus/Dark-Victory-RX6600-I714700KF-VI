@@ -45,8 +45,9 @@ const BAD: Color32 = Color32::from_rgb(0xE2, 0x77, 0x6B);
 #[derive(Clone, PartialEq)]
 struct Values {
     /// The start window's quality (`LEONUESEN_QUALITY`, the xmem line): 0 auto
-    /// (by the card), 1 original (nothing cut, ray tracing on), 2 high,
-    /// 3 medium, 4 low, 5 own (no preset).
+    /// (by the card), 1 game (the game's own picture, nothing cut, a few
+    /// safe extras), 2 original (nothing cut), 3 high, 4 medium, 5 low,
+    /// 6 own (no preset).
     quality: usize,
     fullscreen: bool,
     /// The screen the game takes in full screen (`LEONUESEN_SCREEN`, an
@@ -191,11 +192,12 @@ impl Values {
         let reflect = get("VICTORY_AMBIENT_REFLECT").parse::<f32>().ok().filter(|a| a.is_finite()).unwrap_or(0.5);
         Values {
             quality: match get("LEONUESEN_QUALITY") {
-                "original" => 1,
-                "high" => 2,
-                "medium" => 3,
-                "low" => 4,
-                "own" => 5,
+                "game" => 1,
+                "original" => 2,
+                "high" => 3,
+                "medium" => 4,
+                "low" => 5,
+                "own" => 6,
                 _ => 0,
             },
             fullscreen: on(get("LEONUESEN_FULLSCREEN")),
@@ -261,7 +263,7 @@ impl Values {
     fn pairs(&self) -> Vec<(&'static str, String)> {
         let flag = |b: bool| if b { "1" } else { "0" }.to_owned();
         vec![
-            ("LEONUESEN_QUALITY", ["auto", "original", "high", "medium", "low", "own"][self.quality.min(5)].to_owned()),
+            ("LEONUESEN_QUALITY", ["auto", "game", "original", "high", "medium", "low", "own"][self.quality.min(6)].to_owned()),
             ("LEONUESEN_FULLSCREEN", flag(self.fullscreen)),
             (
                 "LEONUESEN_SCREEN",
@@ -469,10 +471,10 @@ fn picture_rows(ui: &mut egui::Ui, now: &mut Values) {
     row(
         ui,
         "Qualität",
-        "Auto wählt nach Grafikkarte · Original = nichts gekürzt, Bildschirmauflösung · Schön = fast wie das Spiel, FSR Qualität · Ausgewogen = weniger Objekte, FSR Balanced · Schnell = am wenigsten, FSR Leistung · Eigene = deine Regler · nach Neustart",
-        |ui| choices(ui, &mut now.quality, &["Auto", "Original", "Schön", "Ausgewogen", "Schnell", "Eigene"]),
+        "Auto wählt nach Grafikkarte · Spiel = das Bild wie im Spiel, nichts gekürzt, schärfere Texturen, stabil · Original = nichts gekürzt, Bildschirmauflösung · Schön = fast wie das Spiel, FSR Qualität · Ausgewogen = weniger Objekte, FSR Balanced · Schnell = am wenigsten, FSR Leistung · Eigene = deine Regler · nach Neustart",
+        |ui| choices(ui, &mut now.quality, &["Auto", "Spiel", "Original", "Schön", "Ausgewogen", "Schnell", "Eigene"]),
     );
-    if now.quality == 5 {
+    if now.quality == 6 {
         // Eigene: the title's own settings, one by one.
         now.custom = true;
         row(ui, "Spielgrafik", "Grundstufe der Objekte und des Grases", |ui| {
