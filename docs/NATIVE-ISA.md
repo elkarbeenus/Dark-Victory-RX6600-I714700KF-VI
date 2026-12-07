@@ -235,5 +235,11 @@ Alles läuft über gewöhnliches D3D12. vkd3d-proton kümmert sich dabei um Barr
    Marke → `records::resolve` → Host-Slot → 8 Dwords in die Schattentabelle; Sampler-Tabellen: Slot des
    Sampler-Heaps → 4 Dwords an dieselbe Stelle. Vorher läuft `record_tables` wie für die Übersetzung (Texturen
    aktuell, Zustände). Leere Kopie (Slot nie so geschrieben) → übersetzt.
-7. **Erste Prüfung:** nur Compute-Shader, deren Tabellen bloß Puffer enthalten. Danach Bilder über
+7. **Ergebnis 2c (test.5/test.6):** test.5 lief stabil und 5 % schneller, aber mit Bildfehler (Leiter ohne
+   Schmutzschicht): der native Weg meldete seine Schreibzugriffe nicht (`buffers_written`), die folgenden Barrieren
+   warteten nicht. Mit der Meldung (test.6) stimmt das Bild, und nativ ist **gleich schnell** wie übersetzt
+   (walk 28,2 / 17,4 beide). Der Konsolencode selbst spart also auf dieser Karte kaum GPU-Zeit; die 7–25 % je Aufruf
+   aus test.4 waren ohne Barrieren gemessen. Bewertung: Ausbau (indirekte Dispatches, bindless) lohnt erst, wenn
+   ein Messlauf mit Barrieren je Programm einen Vorteil zeigt. Größerer Hebel: engere Barrieren nach Compute.
+8. **Erste Prüfung:** nur Compute-Shader, deren Tabellen bloß Puffer enthalten. Danach Bilder über
    Schatten-Tabellen mit den rohen Deskriptor-Bytes der PC-Kopien.

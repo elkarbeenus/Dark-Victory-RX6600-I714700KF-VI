@@ -393,6 +393,12 @@ zweites Paar nur unter 5 % Unterschied. Was nichts bringt, wird hier mit Zahl ab
   `buffers_written` (die folgenden Barrieren warteten nicht auf seine Schreibzugriffe) und ließ für reine
   Puffer-Programme die Tabellen-Vorbereitung aus. **test.6:** beides nachgezogen; Shader mit Licht-/Probe-Pässen
   und der Strukturbauer bleiben übersetzt. Leiter-Ausschnitt vergleichen (along-060/090, x 1340–1860, y 640–1080).
+  **Ergebnis test.6:** Leiter wieder richtig (dunkel, verschmutzt), ~1 Mio. Dispatches nativ, kein Absturz. Aber walk
+  28,2 / 1 % 17,4 nativ **gleich** wie übersetzt (28,2 / 17,4), none 24,0. Der Gewinn von test.5 kam also vom
+  fehlenden Warten der Barrieren nach Compute (falsch, Bildfehler), nicht vom schnelleren Code. Befund daraus: die
+  Barrieren nach Compute kosten auf der 6600 XT ~1,3 fps / ~1,5 fps im 1 %-Tief; ein Teil davon ist nötig (Leiter).
+  Hebel für beide Linien: Barrieren enger (nur die Ressourcen, die ein Dispatch schreibt und der nächste liest),
+  statt mehr Programme nativ. Native Compute bleibt als Schalter (aus), Ausbau (indirekt, bindless) zurückgestellt.
 - **Spieltest des Besitzers auswerten:** `python3 -I tools/run-frames.py --play` (sichert die neueste Nicht-Bench-
   Sitzung nach `~/.local/share/leonuesen/play-logs/`, der Launcher behält nur 15 Master-Logs) liefert Einstellungen,
   Median/Tiefs der 5-s-Fenster, Ruckler je Minute mit Uhrzeit, schlimmste Bilder (mit Textur-/Kopier-/Warteanteil),
