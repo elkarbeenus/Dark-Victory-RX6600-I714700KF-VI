@@ -1,5 +1,9 @@
 # Hinweis für Claude-Sitzungen (Zweig `xmem`)
 
+**Ab 08.12.2026 ist `next` die Hauptlinie** (Besitzer: „Übernehme Leonüsen Next … für die Zukunft“): der neue
+`main` von VIctory-xmem plus unser Paket, Zweig `next`, Releases `next-vX.Y.Z-test.N`, Doku `docs/LEONUESEN-NEXT.md`
+im Zweig `next`. `xmem` bleibt als bewährte Linie stehen (Basis `old-main`, upstream nicht mehr gepflegt).
+
 Lies zuerst `docs/HANDOVER.md`: Ziele des Besitzers, Arbeitsweise, Regeln, Bauen und Veröffentlichen, Stand,
 Messwerte, offene Punkte und Plan der xmem-Linie. Die Versionsliste steht in `docs/LEONUESEN-XMEM.md`.
 
