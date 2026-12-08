@@ -104,7 +104,16 @@ AppImage aktualisieren → messen → auswerten → nächste Änderung, ohne sei
   Nie zwei Spiele gleichzeitig (`pgrep -f victory.exe`). Releases nur als Pre-Release per Dispatch.
 
 ## Upstream und Forks
-- Unser Stand von xmem main: **8c4e663** (05.12., keine neueren Commits bis 06.12. abends) plus eigene Änderungen.
+- **Upstream-Umbruch 07.12.:** lobomfz/VIctory-xmem hat `main` ausgetauscht. Unsere Linie heißt dort jetzt
+  `old-main` (bis 05f0961, 07.12. 14:21, 23 gemergte PRs); der neue `main` (f31bd1a, 08.12.) ist eine andere Codebasis
+  (Tim-van-Oudheusden, 374 Commits, keine gemeinsame Geschichte, eigener Launcher, Benchmark „BuildWatch“). PRs ab
+  #794 zielen auf den neuen `main` und passen nicht zu uns. Holen: `git fetch <url> +main:refs/remotes/xm/main
+  +old-main:refs/remotes/xm/old-main` (ohne `+` scheitert es still). Umstieg auf den neuen `main` wäre ein Neuaufbau:
+  nur nach Entscheidung des Besitzers, vorher auf einem eigenen Zweig bauen und messen.
+- Unser Stand: xmem 8c4e663 plus eigene Änderungen plus aus `old-main`/offenen PRs (08.12., test.30): #771, #750,
+  #775, #597, #782, #783, #465, #661, #780, #711, #385, #781. Aus `old-main` nicht genommen: #390 (HUD), #609/#610/
+  #618/#620/#622/#631/#654/#718/#539 (setup.sh, Doku, Werkzeuge), #667 (Aufnahme-Diagnose); #669/#673/#733 hatten wir,
+  #757/#616 nachgebaut. Gesichtet bis #815.
   Historien sind nicht verwandt: Updates per `git diff <alt> <neu> | git apply --3way --index`.
 - PRs holen: `git fetch https://github.com/lobomfz/VIctory-xmem +refs/pull/N/head:refs/pr/N`, dann
   `git diff $(git merge-base xm/main refs/pr/N) refs/pr/N > pN.patch; git apply --3way --index pN.patch`.
