@@ -87,6 +87,9 @@ larp belegt mehr Grafikspeicher (7,0–7,6 von 8 GB, wir ~5–6 GB). Das ist wah
 4. RX 9070: dasselbe Paket mit `./start.sh` (Series X) testen.
 5. Neue larp-Stände regelmäßig ansehen und gezielt übernehmen. Stand 08.12. abends:
    - Kein neues Linux-Release nach `v1.2.6-linux-rc.2`.
-   - **PR #3968 + #3969** (offen, Ziel `amd-test`) bringt FSR 3.1 FG ohne Schmieren am Auto und an seinem Schatten (`LARP_FG_CAR_FIX`, `LARP_FG_CAR_SHADOW`, `LARP_FG_EDGE_FIX`). Das ist genau unser Heck-Problem. Plan: die Commits auf `larp` übernehmen. `build.rs` holt die AMD-Dateien selbst und patcht sie. Danach mit einem Tag bauen und mit FSR-FG fahren.
-   - **main 447b9cb** (#3951): DirectStorage liest Archive etwa 4× schneller (eigener Dateihandle je Worker). Hilft beim Streaming beim Fahren. Kandidat zum Übernehmen.
+   - **Übernommen in test.6 (08.12. abends):** PR #3968 + #3969 (FSR 3.1 FG ohne Schmieren am Auto und an seinem Schatten, Ränder ohne Streifen; `LARP_FG_CAR_FIX`, `LARP_FG_CAR_SHADOW`, `LARP_FG_EDGE_FIX`, alle an) und main 447b9cb (#3951, DirectStorage liest Archive auf SSDs etwa 4× schneller).
+     - Konflikte gab es mit unserer Versionsfestlegung in `fsrfg.rs` (`LARP_FSR_FG_VERSION`) und mit `ShownMeter`/`CARD_KEPT` in `dlssfg.rs`. Beides ist zusammengeführt.
+     - Im Log stehen „car fix: on“ und „AMD's passes swapped for ours“.
+     - Stand mit FSR-FG: Basis Ø 32.7, 70 Bilder/s angezeigt, kein Absturz.
+     - Offen: Der Besitzer fährt mit test.6 und prüft, ob das Heck noch schmiert.
    - Offene Perf-PRs (#3945 MVFG/Queues, #3906 Pacing-Jitter, #4042 ReBAR-Upload) erst nach dem Merge oben ansehen.
