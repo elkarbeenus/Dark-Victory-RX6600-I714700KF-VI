@@ -85,4 +85,8 @@ larp belegt mehr Grafikspeicher (7,0–7,6 von 8 GB, wir ~5–6 GB). Das ist wah
 2. AppImage gebaut (siehe oben). Die Lossless-x2-Messung mit und ohne Grenze 30 steht noch aus.
 3. 6600 XT, nächster Schritt: Die Ausreißer unter 30 kommen von der GPU (99 % busy). Testen: directional_shadow_quality medium, volumetrics_quality low, bvh_quality low bzw. larps Host-RT (Pool 512 MB), global_illumination_quality, water_quality. Jeweils mit FSR-FG fahren und vergleichen (fps je Draw-Bereich, „frame generation shown“). Das Schmieren am Heck mit FSR-FG wird kleiner, je höher die Basis ist.
 4. RX 9070: dasselbe Paket mit `./start.sh` (Series X) testen.
-5. Neue larp-Stände regelmäßig ansehen und gezielt übernehmen.
+5. Neue larp-Stände regelmäßig ansehen und gezielt übernehmen. Stand 08.12. abends:
+   - Kein neues Linux-Release nach `v1.2.6-linux-rc.2`.
+   - **PR #3968 + #3969** (offen, Ziel `amd-test`) bringt FSR 3.1 FG ohne Schmieren am Auto und an seinem Schatten (`LARP_FG_CAR_FIX`, `LARP_FG_CAR_SHADOW`, `LARP_FG_EDGE_FIX`). Das ist genau unser Heck-Problem. Plan: die Commits auf `larp` übernehmen. `build.rs` holt die AMD-Dateien selbst und patcht sie. Danach mit einem Tag bauen und mit FSR-FG fahren.
+   - **main 447b9cb** (#3951): DirectStorage liest Archive etwa 4× schneller (eigener Dateihandle je Worker). Hilft beim Streaming beim Fahren. Kandidat zum Übernehmen.
+   - Offene Perf-PRs (#3945 MVFG/Queues, #3906 Pacing-Jitter, #4042 ReBAR-Upload) erst nach dem Merge oben ansehen.
