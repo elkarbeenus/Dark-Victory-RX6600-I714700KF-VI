@@ -565,11 +565,17 @@ fn newest_submission() -> u64 {
 /// and not yet sent may name them.
 const BURY_LAG: u64 = 128;
 
+fn retirement_cutoff(finished: u64) -> Option<u64> {
+    finished.checked_sub(BURY_LAG)
+}
+
 /// Drops what waited for submissions up to `finished` ([`BURY_LAG`]). The
 /// numbers come in order, but for threads that overtake each other: one of
 /// those is dropped a little later than it could be.
 fn bury(finished: u64) {
-    let finished = finished.saturating_sub(BURY_LAG);
+    let Some(finished) = retirement_cutoff(finished) else {
+        return;
+    };
     for part in &RETIRED {
         let done: Vec<(u64, Retired)> = {
             let mut retired = part.lock().unwrap_or_else(|e| e.into_inner());
@@ -581,6 +587,14 @@ fn bury(finished: u64) {
         };
         drop(done);
     }
+}
+
+#[test]
+fn retirement_waits_for_the_initial_submission_lag() {
+    assert_eq!(retirement_cutoff(0), None);
+    assert_eq!(retirement_cutoff(BURY_LAG - 1), None);
+    assert_eq!(retirement_cutoff(BURY_LAG), Some(0));
+    assert_eq!(retirement_cutoff(BURY_LAG + 1), Some(1));
 }
 
 /// Objects let go ([`retire`]) since the start.
