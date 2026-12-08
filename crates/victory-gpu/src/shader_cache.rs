@@ -146,6 +146,9 @@ fn build() -> [u8; 32] {
             bytes.extend_from_slice(b"ray extent ceiling\0");
             bytes.extend_from_slice(&ceiling.to_le_bytes());
         }
+        if victory_shader::emit::guard_idle_lds_reads() {
+            bytes.extend_from_slice(b"idle LDS read address v1\0");
+        }
         bytes
     });
     let mut hash = blake3::Hasher::new();
