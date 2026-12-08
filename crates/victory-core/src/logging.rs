@@ -17,6 +17,19 @@ const CAP: LevelFilter = if cfg!(feature = "diagnostics") {
     LevelFilter::INFO
 };
 
+/// `VICTORY_LOG_FILE`: the log is written to this file as well (appended).
+/// Through Proton the program's standard error reaches nothing, so the
+/// Leonuesen launcher names a file (its program logs stayed empty).
+fn log_file() -> Option<std::sync::Mutex<std::fs::File>> {
+    let path = std::env::var_os("VICTORY_LOG_FILE").filter(|p| !p.is_empty())?;
+    std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)
+        .ok()
+        .map(std::sync::Mutex::new)
+}
+
 pub fn init(default_level: &str) {
     let filter = std::env::var("VICTORY_LOG")
         .or_else(|_| std::env::var("RUST_LOG"))
@@ -31,5 +44,11 @@ pub fn init(default_level: &str) {
                 .with_target(true)
                 .with_writer(std::io::stderr),
         )
+        .with(log_file().map(|file| {
+            tracing_subscriber::fmt::layer()
+                .with_target(true)
+                .with_ansi(false)
+                .with_writer(file)
+        }))
         .try_init();
 }
