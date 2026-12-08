@@ -20,6 +20,7 @@ env:
   BASE_TAG: v1.2.6-linux-rc.2
   BASE_ZIP: larp-v1.2.6-linux-rc.2-linux-FULL.zip
   BASE_SHA256: 4ce3604e056550bbc28b702da19ef875a957c4ed18d24f5b6b50a91b5b0906dc
+  BASE_COMMIT: 7531692b4a9f5af73311c6f89a891a54cb6a4164
 
 jobs:
   build:
@@ -28,6 +29,8 @@ jobs:
       CARGO_TERM_COLOR: always
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Rust toolchain (rust-toolchain.toml)
         shell: bash
@@ -47,9 +50,16 @@ jobs:
           mkdir pkg && (cd pkg && 7z x -y ../base.zip >/dev/null)
           test -f pkg/Larp/bin/larp.exe
           cp target/release/larp.exe pkg/Larp/bin/larp.exe
-          rm -rf pkg/Larp/bin/shader-replace
-          mkdir -p pkg/Larp/bin/shader-replace
-          cp -r target/shader-replace/. pkg/Larp/bin/shader-replace/
+          # Our DXC builds the same HLSL into different bytes than the official build: keep the
+          # official shaders unless this line changed the replacement shaders or their build.
+          if git diff --quiet "$BASE_COMMIT" HEAD -- shaders/ apps/larp/build.rs; then
+            echo "SHADERS=official ($BASE_TAG)" >> "$GITHUB_ENV"
+          else
+            rm -rf pkg/Larp/bin/shader-replace
+            mkdir -p pkg/Larp/bin/shader-replace
+            cp -r target/shader-replace/. pkg/Larp/bin/shader-replace/
+            echo "SHADERS=built here" >> "$GITHUB_ENV"
+          fi
           mkdir -p pkg/Larp/leonuesen/shim
           cp leonuesen/*.sh leonuesen/HANDOVER.md pkg/Larp/leonuesen/
           cp leonuesen/shim/umu-run pkg/Larp/leonuesen/shim/
@@ -58,7 +68,7 @@ jobs:
             echo "Commit: ${GITHUB_SHA}"
             echo "Base: larpcity/larp ${BASE_TAG} (${BASE_ZIP}, sha256 ${BASE_SHA256})"
             echo "larp.exe SHA-256: $(sha256sum pkg/Larp/bin/larp.exe | cut -d' ' -f1)"
-            echo "Shaders: $(find pkg/Larp/bin/shader-replace -type f | wc -l) files"
+            echo "Shaders: $(find pkg/Larp/bin/shader-replace -type f | wc -l) files, ${SHADERS}"
             echo "License: GPL-3.0 (LICENSE.txt); source: https://github.com/${GITHUB_REPOSITORY}/tree/${GITHUB_SHA}"
           } > pkg/Larp/LEONUESEN.txt
           cat pkg/Larp/LEONUESEN.txt
