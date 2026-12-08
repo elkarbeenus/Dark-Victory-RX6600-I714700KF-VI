@@ -7,6 +7,7 @@ name: Leonuesen larp build
 # default branch, which this line does not touch).
 on:
   push:
+    branches: [larp]
     tags: ['larp-v*']
 
 permissions:
@@ -23,7 +24,35 @@ env:
   BASE_COMMIT: 7531692b4a9f5af73311c6f89a891a54cb6a4164
 
 jobs:
+  # Seconds, before the expensive build: the scripts parse, the launcher's dry run and the AppDir assembly
+  # work on a stand-in package. Runs on every push to larp; the build below only for a tag.
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Scripts, launcher dry run, AppDir assembly
+        run: |
+          set -euo pipefail
+          for f in leonuesen/*.sh leonuesen/shim/umu-run leonuesen/appimage/AppRun leonuesen/appimage/build.sh; do
+            bash -n "$f"; test -x "$f" || { echo "$f: not executable in git"; exit 1; }
+            ! grep -q $'\r' "$f" || { echo "$f: CR bytes"; exit 1; }
+          done
+          python3 -c "import yaml,sys; yaml.safe_load(open('.github/workflows/leonuesen-larp.yml'))"
+          t="$RUNNER_TEMP"; mkdir -p "$t/Larp/bin/fsr" "$t/files" "$t/steam/Proton - Experimental/files/bin"
+          touch "$t/Larp/bin/larp.exe" "$t/files/game_scarlett_master.exe"
+          printf '#!/bin/sh\n' > "$t/steam/Proton - Experimental/proton"; chmod +x "$t/steam/Proton - Experimental/proton"
+          mkdir -p "$t/ad" && cp -r leonuesen/appimage/profiles "$t/ad/" && cp leonuesen/appimage/AppRun "$t/ad/" && mkdir -p "$t/ad/larp" && cp -r "$t/Larp/." "$t/ad/larp/"
+          for p in 6600xt 9070; do for fg in off lsfg2 fsr; do
+            XDG_CONFIG_HOME="$t/cfg" XDG_DATA_HOME="$t/data" GAME="$t/files/game_scarlett_master.exe" PROTONPATH="$t/steam/Proton - Experimental" \
+              PROFILE=$p FG=$fg bash -u "$t/ad/AppRun" --no-menu --print 2>&1 | grep -q 'larp.exe" run' || { [[ $fg == lsfg2 ]] && echo "lsfg2 needs lsfg-vk (fine on the runner)"; [[ $fg == lsfg2 ]] || exit 1; }
+          done; done
+          grep -q '^motion_blur = off' "$t/data/leonuesen/larp/home/data/7952987A/settings.ini"
+          APPIMAGETOOL=true bash leonuesen/appimage/build.sh "$t/Larp" check "$t/out"
+          echo check ok
+
   build:
+    needs: check
+    if: startsWith(github.ref, 'refs/tags/')
     runs-on: windows-latest
     env:
       CARGO_TERM_COLOR: always
@@ -110,7 +139,7 @@ jobs:
           curl -fsSL -o appimagetool https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
           chmod +x appimagetool
           mkdir pkg && (cd pkg && 7z x -y ../dl/*.zip >/dev/null)
-          APPIMAGETOOL="$PWD/appimagetool" leonuesen/appimage/build.sh pkg/Larp "$GITHUB_REF_NAME" out
+          APPIMAGETOOL="$PWD/appimagetool" bash leonuesen/appimage/build.sh pkg/Larp "$GITHUB_REF_NAME" out
           (cd out && sha256sum Leonuesen-larp-x86_64.AppImage > Leonuesen-larp-x86_64.AppImage.sha256 && ls -la)
 
       - name: Add to the pre-release

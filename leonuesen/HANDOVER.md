@@ -38,7 +38,7 @@ larp belegt mehr Grafikspeicher (7,0–7,6 von 8 GB, wir ~5–6 GB). Das ist wah
 - Erster Start baut ~60.000 Pipelines (6600 XT: ~6 min), beim ersten Laden kommen ~20.000 dazu.
 - F9 = Leistungsanzeige, F10 = larp-Menü.
 
-## AppImage (`leonuesen/appimage/`, ab `larp-v1.2.6-test.4`)
+## AppImage (`leonuesen/appimage/`, ab `larp-v1.2.6-test.5`)
 
 - `Leonuesen-larp-x86_64.AppImage` neben den Ordner `files/` legen und starten. Ein Menü (kdialog) fragt nach:
   - Profil: Auto, 6600 XT oder 9070. Auto erkennt die AMD-Karte mit dem meisten Speicher, ab 12 GB gilt 9070.
@@ -64,7 +64,8 @@ larp belegt mehr Grafikspeicher (7,0–7,6 von 8 GB, wir ~5–6 GB). Das ist wah
 
 ## Offen
 
-1. Bauen und Veröffentlichen: Ein Tag `larp-v<version>-test.<n>` pushen (`git tag larp-v1.2.6-test.N && git push origin larp-v1.2.6-test.N`). Dann baut `.github/workflows/leonuesen-larp.yml` auf `windows-latest` `larp.exe` und die Ersatz-Shader. Er legt sie ins offizielle FULL-Paket (`v1.2.6-linux-rc.2`, sha256-geprüft), zusammen mit `leonuesen/`, und veröffentlicht `Leonuesen-larp-<tag>.zip` als Pre-Release. `workflow_dispatch` geht nicht, weil die Datei dafür auf `main` liegen müsste.
+1. Prüfen: Jeder Push auf `larp` startet den Job `check` (Sekunden). Er prüft `bash -n`, x-Bits im Git (exFAT speichert keine, also `git update-index --chmod=+x`), YAML, einen Probelauf des Launchers je Profil und FG und den AppDir-Bau. Gebaut wird nur bei einem Tag.
+   Bauen und Veröffentlichen: Ein Tag `larp-v<version>-test.<n>` pushen (`git tag larp-v1.2.6-test.N && git push origin larp-v1.2.6-test.N`). Dann baut `.github/workflows/leonuesen-larp.yml` auf `windows-latest` `larp.exe` und die Ersatz-Shader. Er legt sie ins offizielle FULL-Paket (`v1.2.6-linux-rc.2`, sha256-geprüft), zusammen mit `leonuesen/`, und veröffentlicht `Leonuesen-larp-<tag>.zip` als Pre-Release. `workflow_dispatch` geht nicht, weil die Datei dafür auf `main` liegen müsste.
 2. AppImage gebaut (siehe oben). Die Lossless-x2-Messung mit und ohne Grenze 30 steht noch aus.
 3. 6600 XT: Grafikspeicher (larp ~7,5 GB) und Laufen mit Kamera (1 %-Tief) gezielt angehen.
 4. RX 9070: dasselbe Paket mit `./start.sh` (Series X) testen.
