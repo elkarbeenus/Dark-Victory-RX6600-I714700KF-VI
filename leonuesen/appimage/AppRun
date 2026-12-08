@@ -10,7 +10,7 @@
 #   ... --print                               only show what would start
 #   ... -- <larp args>                        extra arguments for larp run
 #
-# larp.conf (all optional): PROFILE=auto|6600xt|9070  FG=off|lsfg2|lsfg3|fsr  CAP=auto|off|30|40|60
+# larp.conf (all optional): PROFILE=auto|6600xt|9070  FG=off|fsr|mvfg|lsfg2|lsfg3  CAP=auto|off|30|40|60
 #   MENU=1|0  OVERLAY=small|off  GAME=/path/game_scarlett_master.exe  PROTONPATH=/path/to/Proton
 #   HOME_DIR=... (data+cache, default ~/.local/share/leonuesen/larp/home)  CACHE_DIR=... (cache alone)
 # Graphics keys of the profile go into larp's settings.ini at every start; own values in
@@ -85,7 +85,8 @@ if [[ -z "$NO_MENU" && ( "$MENU" == 1 || -n "$MENU_FORCE" ) ]] && command -v kdi
       off "Aus" "$(on "$FG" off)" \
       lsfg2 "Lossless Scaling x2 (lsfg-vk)" "$(on "$FG" lsfg2)" \
       lsfg3 "Lossless Scaling x3 (lsfg-vk)" "$(on "$FG" lsfg3)" \
-      fsr "FSR Frame Generation 2x (larp)" "$(on "$FG" fsr)") || exit 0
+      fsr "FSR Frame Generation 2x (larp, am flüssigsten)" "$(on "$FG" fsr)" \
+      mvfg "MVFG 2x (larp, kein Schmieren am Auto)" "$(on "$FG" mvfg)") || exit 0
   FG="$f"
   c=$(kdialog --title "Leonuesen larp" --radiolist "Bildraten-Grenze (Auto: 30 mit Lossless auf der 6600 XT, sonst 60):" \
       auto "Auto" "$(on "$CAP" auto)" \
@@ -99,7 +100,7 @@ fi
 [[ -f "$HERE/profiles/$PROFILE.env" ]] || die "Profil $PROFILE gibt es nicht (auto, 6600xt, 9070)"
 
 # --- profile: CONSOLE, SCALE, LARP_ARGS, CAP_FG, CAP_NOFG and the settings file profiles/<name>.ini ---
-CONSOLE="" SCALE="" LARP_ARGS="" CAP_FG=60 CAP_NOFG=60
+CONSOLE="" SCALE="" LARP_ARGS="" CAP_FG=60 CAP_NOFG=60 LSFG_FLOW=0.8 LSFG_PERF=0
 # shellcheck source=/dev/null
 . "$HERE/profiles/$PROFILE.env"
 if [[ "$CAP" == auto ]]; then
@@ -163,6 +164,7 @@ export DISABLE_LSFGVK=1
 case "$FG" in
   off) ;;
   fsr) export LARP_FRAME_GENERATION=2x LARP_FRAME_GENERATOR=fsr ;;
+  mvfg) export LARP_FRAME_GENERATION=2x LARP_FRAME_GENERATOR=mvfg ;;
   lsfg[234])
     layer="" dll=""
     for d in "$HOME/.local/share/vulkan/implicit_layer.d" /usr/share/vulkan/implicit_layer.d /etc/vulkan/implicit_layer.d; do
@@ -174,11 +176,12 @@ case "$FG" in
     done < <(steam_libs)
     unset DISABLE_LSFGVK
     export LSFGVK_PROFILE="${LSFGVK_PROFILE:-leonuesen}" LSFGVK_ENV=1 LSFGVK_MULTIPLIER="${FG#lsfg}"
-    # as the owner's own lsfg-vk profiles: flow scale 0.8, vsync pacing
-    export LSFGVK_FLOW_SCALE="${LSFGVK_FLOW_SCALE:-0.8}" LSFGVK_PACING_MODE="${LSFGVK_PACING_MODE:-vsync}"
+    # the profile's Lossless values (6600 XT: performance mode, flow scale 0.5; measured 08.12.), vsync pacing
+    export LSFGVK_FLOW_SCALE="${LSFGVK_FLOW_SCALE:-$LSFG_FLOW}" LSFGVK_PACING_MODE="${LSFGVK_PACING_MODE:-vsync}"
+    [[ "$LSFG_PERF" == 1 ]] && export LSFGVK_PERFORMANCE_MODE="${LSFGVK_PERFORMANCE_MODE:-1}"
     export LSFGVK_LOG_FILE="${LSFGVK_LOG_FILE:-$BASE/logs/lsfg-vk.log}"
     [[ -n "$dll" ]] && export LSFGVK_DLL_PATH="$dll" ;;
-  *) die "FG=$FG: off, lsfg2, lsfg3, lsfg4 oder fsr" ;;
+  *) die "FG=$FG: off, fsr, mvfg, lsfg2, lsfg3 oder lsfg4" ;;
 esac
 export STEAM_COMPAT_DATA_PATH="$PREFIX" STEAM_COMPAT_CLIENT_INSTALL_PATH="$HOME/.steam/steam"
 unset WINEPREFIX

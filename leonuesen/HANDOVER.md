@@ -55,6 +55,22 @@ larp belegt mehr Grafikspeicher (7,0–7,6 von 8 GB, wir ~5–6 GB). Das ist wah
 - `--bench <name> <sekunden>` misst ohne Hände (wie `stand.sh`). Ergebnis in `logs/<name>.txt`.
 - Steam Controller: nur mit Dongle oder Kabel, nicht über Bluetooth allein (Test 08.12.).
 
+## Messungen 08.12. abends (AppImage test.5, 6600 XT, Besitzer fährt, je 3 min, Basis-fps = Bilder des Spiels)
+
+| Lauf | Basis Ø | Fenster < 20 | Fenster ≥ 28 | Eindruck des Besitzers |
+|---|---|---|---|---|
+| ohne FG | 26.8 | 0 | 13 | |
+| Lossless x2, Qualität, flow 0.8 | 21.9 | 9 | 1 | bricht ein |
+| Lossless x2, Performance, flow 0.5 | 26.3 | 1 | 14 | keine Artefakte |
+| FSR-FG 2x | 27.3 | 0 | 13 | „echt porno“, am flüssigsten, aber das Heck schmiert |
+| MVFG 2x | 28.5 | 0 | 11 | kein Schmieren, wirkt weniger flüssig |
+| FSR-FG + small_cull 4, object_detail 0.5, local_shadow medium | 26.1 | 0 | 10 | gleiche fps je Draw-Bereich, bringt nichts |
+
+- Die larp-Anzeige zählt nur die Bilder des Spiels. FSR-FG und MVFG schreiben „frame generation shown: N pictures/s“ ins Log (FSR-FG: 47–49 beim Fahren, nichts verworfen). Lossless zählt dort gar nicht mit.
+- Die Einbrüche (20–24) liegen bei „the card about 99% busy“. Die 6600 XT ist durch GPU-Arbeit begrenzt, nicht durch die Zahl der Draws.
+- Ein Absturz im Spielcode im Startbild (0xc0000005, `logs/play-c-crash.log`) in 13 Läufen, der Neustart lief.
+- Entscheidung: FSR-FG wird Standard für die 6600 XT, MVFG und Lossless bleiben im Menü. Lossless nutzt auf der 6600 XT den Performance-Modus mit flow 0.5.
+
 ## Regeln (Besitzer)
 
 - Antworten an den Besitzer auf Deutsch, kurz und locker.
@@ -67,6 +83,6 @@ larp belegt mehr Grafikspeicher (7,0–7,6 von 8 GB, wir ~5–6 GB). Das ist wah
 1. Prüfen: Jeder Push auf `larp` startet den Job `check` (Sekunden). Er prüft `bash -n`, x-Bits im Git (exFAT speichert keine, also `git update-index --chmod=+x`), YAML, einen Probelauf des Launchers je Profil und FG und den AppDir-Bau. Gebaut wird nur bei einem Tag.
    Bauen und Veröffentlichen: Ein Tag `larp-v<version>-test.<n>` pushen (`git tag larp-v1.2.6-test.N && git push origin larp-v1.2.6-test.N`). Dann baut `.github/workflows/leonuesen-larp.yml` auf `windows-latest` `larp.exe` und die Ersatz-Shader. Er legt sie ins offizielle FULL-Paket (`v1.2.6-linux-rc.2`, sha256-geprüft), zusammen mit `leonuesen/`, und veröffentlicht `Leonuesen-larp-<tag>.zip` als Pre-Release. `workflow_dispatch` geht nicht, weil die Datei dafür auf `main` liegen müsste.
 2. AppImage gebaut (siehe oben). Die Lossless-x2-Messung mit und ohne Grenze 30 steht noch aus.
-3. 6600 XT: Grafikspeicher (larp ~7,5 GB) und Laufen mit Kamera (1 %-Tief) gezielt angehen.
+3. 6600 XT, nächster Schritt: Die Ausreißer unter 30 kommen von der GPU (99 % busy). Testen: directional_shadow_quality medium, volumetrics_quality low, bvh_quality low bzw. larps Host-RT (Pool 512 MB), global_illumination_quality, water_quality. Jeweils mit FSR-FG fahren und vergleichen (fps je Draw-Bereich, „frame generation shown“). Das Schmieren am Heck mit FSR-FG wird kleiner, je höher die Basis ist.
 4. RX 9070: dasselbe Paket mit `./start.sh` (Series X) testen.
 5. Neue larp-Stände regelmäßig ansehen und gezielt übernehmen.
