@@ -19,3 +19,10 @@ linux.env
 .direnv/
 devenv.local.nix
 devenv.local.yaml
+# Leonuesen test runs (package, data, logs, results)
+leonuesen/Larp/
+leonuesen/home/
+leonuesen/*.txt
+leonuesen/*.png
+leonuesen/launch.out
+!leonuesen/LIESMICH.txt
