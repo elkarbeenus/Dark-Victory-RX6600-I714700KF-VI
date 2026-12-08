@@ -53,12 +53,12 @@ jobs:
           # Our DXC builds the same HLSL into different bytes than the official build: keep the
           # official shaders unless this line changed the replacement shaders or their build.
           if git diff --quiet "$BASE_COMMIT" HEAD -- shaders/ apps/larp/build.rs; then
-            echo "SHADERS=official ($BASE_TAG)" >> "$GITHUB_ENV"
+            SHADERS="official ($BASE_TAG)"
           else
             rm -rf pkg/Larp/bin/shader-replace
             mkdir -p pkg/Larp/bin/shader-replace
             cp -r target/shader-replace/. pkg/Larp/bin/shader-replace/
-            echo "SHADERS=built here" >> "$GITHUB_ENV"
+            SHADERS="built here"
           fi
           mkdir -p pkg/Larp/leonuesen/shim
           cp leonuesen/*.sh leonuesen/HANDOVER.md pkg/Larp/leonuesen/

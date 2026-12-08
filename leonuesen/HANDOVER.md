@@ -38,7 +38,7 @@ larp belegt mehr Grafikspeicher (7,0–7,6 von 8 GB, wir ~5–6 GB). Das ist wah
 - Erster Start baut ~60.000 Pipelines (6600 XT: ~6 min), beim ersten Laden kommen ~20.000 dazu.
 - F9 = Leistungsanzeige, F10 = larp-Menü.
 
-## AppImage (`leonuesen/appimage/`, ab `larp-v1.2.6-test.3`)
+## AppImage (`leonuesen/appimage/`, ab `larp-v1.2.6-test.4`)
 
 - `Leonuesen-larp-x86_64.AppImage` neben den Ordner `files/` legen und starten. Ein Menü (kdialog) fragt nach:
   - Profil: Auto, 6600 XT oder 9070. Auto erkennt die AMD-Karte mit dem meisten Speicher, ab 12 GB gilt 9070.
