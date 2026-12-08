@@ -38,6 +38,23 @@ larp belegt mehr Grafikspeicher (7,0–7,6 von 8 GB, wir ~5–6 GB). Das ist wah
 - Erster Start baut ~60.000 Pipelines (6600 XT: ~6 min), beim ersten Laden kommen ~20.000 dazu.
 - F9 = Leistungsanzeige, F10 = larp-Menü.
 
+## AppImage (`leonuesen/appimage/`, ab `larp-v1.2.6-test.3`)
+
+- `Leonuesen-larp-x86_64.AppImage` neben den Ordner `files/` legen und starten. Ein Menü (kdialog) fragt nach:
+  - Profil: Auto, 6600 XT oder 9070. Auto erkennt die AMD-Karte mit dem meisten Speicher, ab 12 GB gilt 9070.
+  - Frame Generation: aus, Lossless x2/x3 (lsfg-vk mit `Lossless.dll` aus Steam) oder FSR-FG 2x (larp).
+  - Bildraten-Grenze: Auto heißt 30 mit Lossless auf der 6600 XT, 40 auf der 9070, sonst 60.
+  - „Wieder fragen?“: Wer Nein wählt, startet danach direkt. Das Menü kommt mit `--menu` zurück.
+- Gespeichert wird in `~/.config/leonuesen/larp.conf` (`PROFILE`, `FG`, `CAP`, `MENU`, optional `GAME`, `PROTONPATH`, `HOME_DIR`, `CACHE_DIR`, `OVERLAY`).
+- Daten: Prefix, Spielstände und Cache liegen unter `~/.local/share/leonuesen/larp/` (`prefix/`, `home/`, `logs/`). Jeder Start wird in `logs/starts.log` protokolliert.
+- Profile stehen in `profiles/<name>.env` (Konsole, FSR-Stufe, Budgets, Grenzen) und `profiles/<name>.ini`.
+  - Die `.ini`-Grafikschlüssel landen bei jedem Start in larps `settings.ini`.
+  - Eigene Werte kommen aus `~/.config/leonuesen/larp-settings.ini` und gewinnen.
+  - 6600 XT: Series S, FSR balanced, `--card-budget 7000 --stream-budget 3200`, Bewegungsunschärfe, RT-Schatten und Partikelschatten aus, Spiegelungen und Reflexionen niedrig.
+  - 9070: Series X, FSR quality, keine Bremse.
+- `--bench <name> <sekunden>` misst ohne Hände (wie `stand.sh`). Ergebnis in `logs/<name>.txt`.
+- Steam Controller: nur mit Dongle oder Kabel, nicht über Bluetooth allein (Test 08.12.).
+
 ## Regeln (Besitzer)
 
 - Antworten an den Besitzer auf Deutsch, kurz und locker.
@@ -48,7 +65,7 @@ larp belegt mehr Grafikspeicher (7,0–7,6 von 8 GB, wir ~5–6 GB). Das ist wah
 ## Offen
 
 1. Bauen und Veröffentlichen: Ein Tag `larp-v<version>-test.<n>` pushen (`git tag larp-v1.2.6-test.N && git push origin larp-v1.2.6-test.N`). Dann baut `.github/workflows/leonuesen-larp.yml` auf `windows-latest` `larp.exe` und die Ersatz-Shader. Er legt sie ins offizielle FULL-Paket (`v1.2.6-linux-rc.2`, sha256-geprüft), zusammen mit `leonuesen/`, und veröffentlicht `Leonuesen-larp-<tag>.zip` als Pre-Release. `workflow_dispatch` geht nicht, weil die Datei dafür auf `main` liegen müsste.
-2. Ein AppImage für diese Linie, nur für den bequemen Start. Es ist Verpackung und macht nichts schneller.
+2. AppImage gebaut (siehe oben). Die Lossless-x2-Messung mit und ohne Grenze 30 steht noch aus.
 3. 6600 XT: Grafikspeicher (larp ~7,5 GB) und Laufen mit Kamera (1 %-Tief) gezielt angehen.
 4. RX 9070: dasselbe Paket mit `./start.sh` (Series X) testen.
 5. Neue larp-Stände regelmäßig ansehen und gezielt übernehmen.

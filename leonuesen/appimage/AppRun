@@ -1,0 +1,222 @@
+#!/usr/bin/env bash
+# Leonuesen larp AppImage: larp (larpcity/larp, GPL-3.0) with plain Steam Proton, a profile per card and a
+# frame-generation switch. Everything the game writes stays in ~/.local/share/leonuesen/larp; choices in
+# ~/.config/leonuesen/larp.conf.
+#
+#   Leonuesen-larp-x86_64.AppImage            menu (profile, frame generation, frame cap), then start
+#   ... --no-menu                             start with the saved choices
+#   ... --menu                                show the menu even when it is turned off
+#   ... --bench <label> <seconds>             measuring run: start, press Enter until in game, measure, end larp
+#   ... --print                               only show what would start
+#   ... -- <larp args>                        extra arguments for larp run
+#
+# larp.conf (all optional): PROFILE=auto|6600xt|9070  FG=off|lsfg2|lsfg3|fsr  CAP=auto|off|30|40|60
+#   MENU=1|0  OVERLAY=small|off  GAME=/path/game_scarlett_master.exe  PROTONPATH=/path/to/Proton
+#   HOME_DIR=... (data+cache, default ~/.local/share/leonuesen/larp/home)  CACHE_DIR=... (cache alone)
+# Graphics keys of the profile go into larp's settings.ini at every start; own values in
+# ~/.config/leonuesen/larp-settings.ini (key = value) win over the profile.
+set -uo pipefail
+HERE="$(cd "$(dirname "$(readlink -f "$0")")" && pwd -P)"
+LARP_DIR="$HERE/larp"
+CONF_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/leonuesen"
+CONF="$CONF_DIR/larp.conf"
+USER_INI="$CONF_DIR/larp-settings.ini"
+BASE="${XDG_DATA_HOME:-$HOME/.local/share}/leonuesen/larp"
+TITLE_ID=7952987A
+
+say() { echo "leonuesen-larp: $*" >&2; }
+die() { say "$*"; command -v kdialog >/dev/null && [[ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" && -z "${BENCH:-}" ]] && kdialog --title "Leonuesen larp" --error "$*" 2>/dev/null; exit 1; }
+win() { local p; p="$(readlink -f "$1")"; printf 'Z:%s' "${p//\//\\}"; }
+
+# --- arguments ---
+MENU_FORCE="" NO_MENU="" PRINT="" BENCH="" BENCH_SECS="" EXTRA=()
+while (($#)); do
+  case "$1" in
+    --menu) MENU_FORCE=1 ;;
+    --no-menu) NO_MENU=1 ;;
+    --print) PRINT=1 ;;
+    --bench) BENCH="${2:?--bench <label> <seconds>}"; BENCH_SECS="${3:?--bench <label> <seconds>}"; NO_MENU=1; shift 2 ;;
+    --) shift; EXTRA+=("$@"); break ;;
+    *) EXTRA+=("$1") ;;
+  esac
+  shift
+done
+
+# --- saved choices (environment wins over the file) ---
+conf_get() { [[ -f "$CONF" ]] && sed -n "s/^[[:space:]]*$1=\"\{0,1\}\([^\"]*\)\"\{0,1\}[[:space:]]*$/\1/p" "$CONF" | tail -n 1; }
+for k in PROFILE FG CAP MENU OVERLAY GAME PROTONPATH HOME_DIR CACHE_DIR; do
+  [[ -n "${!k:-}" ]] || printf -v "$k" '%s' "$(conf_get "$k")"
+done
+PROFILE="${PROFILE:-auto}" FG="${FG:-off}" CAP="${CAP:-auto}" MENU="${MENU:-1}" OVERLAY="${OVERLAY:-small}"
+conf_save() {
+  mkdir -p "$CONF_DIR"
+  local tmp="$CONF.tmp" k
+  { [[ -f "$CONF" ]] && grep -v -E '^[[:space:]]*(PROFILE|FG|CAP|MENU)=' "$CONF"
+    for k in PROFILE FG CAP MENU; do echo "$k=${!k}"; done; } > "$tmp" && mv "$tmp" "$CONF"
+}
+
+# --- card: the AMD card with the most memory ---
+CARD_NAME="unknown" CARD_VRAM_MB=0
+for d in /sys/class/drm/card[0-9]*/device; do
+  [[ -r "$d/vendor" ]] || continue
+  v="$(cat "$d/vendor")"; m=0
+  [[ -r "$d/mem_info_vram_total" ]] && m=$(( $(cat "$d/mem_info_vram_total") / 1048576 ))
+  if (( m > CARD_VRAM_MB )); then
+    CARD_VRAM_MB=$m
+    CARD_NAME="$v:$(cat "$d/device" 2>/dev/null)"
+  fi
+done
+case "$CARD_NAME" in
+  *:0x73ff|*:0x73e0|*:0x73e1|*:0x73e3) CARD_LABEL="RX 6600 / 6600 XT" ;;
+  *:0x7550|*:0x7551) CARD_LABEL="RX 9070 / 9070 XT" ;;
+  *) CARD_LABEL="$CARD_NAME" ;;
+esac
+if (( CARD_VRAM_MB >= 12000 )); then AUTO_PROFILE=9070; else AUTO_PROFILE=6600xt; fi
+
+# --- menu ---
+if [[ -z "$NO_MENU" && ( "$MENU" == 1 || -n "$MENU_FORCE" ) ]] && command -v kdialog >/dev/null && [[ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]]; then
+  on() { [[ "$1" == "$2" ]] && echo on || echo off; }
+  p=$(kdialog --title "Leonuesen larp" --radiolist "Karte erkannt: $CARD_LABEL, $((CARD_VRAM_MB / 1024)) GB\nProfil:" \
+      auto "Automatisch ($AUTO_PROFILE)" "$(on "$PROFILE" auto)" \
+      6600xt "RX 6600 XT (8 GB, Series S, Speicherbremse)" "$(on "$PROFILE" 6600xt)" \
+      9070 "RX 9070 (16 GB, Series X)" "$(on "$PROFILE" 9070)") || exit 0
+  PROFILE="$p"
+  f=$(kdialog --title "Leonuesen larp" --radiolist "Frame Generation:" \
+      off "Aus" "$(on "$FG" off)" \
+      lsfg2 "Lossless Scaling x2 (lsfg-vk)" "$(on "$FG" lsfg2)" \
+      lsfg3 "Lossless Scaling x3 (lsfg-vk)" "$(on "$FG" lsfg3)" \
+      fsr "FSR Frame Generation 2x (larp)" "$(on "$FG" fsr)") || exit 0
+  FG="$f"
+  c=$(kdialog --title "Leonuesen larp" --radiolist "Bildraten-Grenze (Auto: 30 mit Lossless auf der 6600 XT, sonst 60):" \
+      auto "Auto" "$(on "$CAP" auto)" \
+      30 "30" "$(on "$CAP" 30)" 40 "40" "$(on "$CAP" 40)" 60 "60" "$(on "$CAP" 60)" \
+      off "keine (larp-Standard)" "$(on "$CAP" off)") || exit 0
+  CAP="$c"
+  if kdialog --title "Leonuesen larp" --yesno "Beim nächsten Start wieder fragen?\n(Nein: startet direkt; Menü wieder mit --menu oder MENU=1 in $CONF)"; then MENU=1; else MENU=0; fi
+  conf_save
+fi
+[[ "$PROFILE" == auto ]] && PROFILE="$AUTO_PROFILE"
+[[ -f "$HERE/profiles/$PROFILE.env" ]] || die "Profil $PROFILE gibt es nicht (auto, 6600xt, 9070)"
+
+# --- profile: CONSOLE, SCALE, LARP_ARGS, CAP_FG, CAP_NOFG and the settings file profiles/<name>.ini ---
+CONSOLE="" SCALE="" LARP_ARGS="" CAP_FG=60 CAP_NOFG=60
+# shellcheck source=/dev/null
+. "$HERE/profiles/$PROFILE.env"
+if [[ "$CAP" == auto ]]; then
+  case "$FG" in lsfg*) RATE="$CAP_FG" ;; *) RATE="$CAP_NOFG" ;; esac
+elif [[ "$CAP" == off ]]; then RATE=""
+else RATE="$CAP"; fi
+
+# --- game, Proton, folders ---
+if [[ -z "${GAME:-}" ]]; then
+  for g in "$(dirname "${APPIMAGE:-$HERE}")/files" "$(dirname "${APPIMAGE:-$HERE}")/../files"; do
+    [[ -f "$g/game_scarlett_master.exe" ]] && { GAME="$g/game_scarlett_master.exe"; break; }
+  done
+fi
+[[ -n "${GAME:-}" && -f "$GAME" ]] || die "Spiel nicht gefunden: files/game_scarlett_master.exe neben dem AppImage (oder GAME=... in $CONF)"
+steam_libs() {
+  echo "$HOME/.local/share/Steam"
+  sed -n 's/^[[:space:]]*"path"[[:space:]]*"\(.*\)"/\1/p' "$HOME/.local/share/Steam/steamapps/libraryfolders.vdf" 2>/dev/null
+}
+if [[ -z "${PROTONPATH:-}" ]]; then
+  while read -r lib; do
+    [[ -x "$lib/steamapps/common/Proton - Experimental/proton" ]] && { PROTONPATH="$lib/steamapps/common/Proton - Experimental"; break; }
+  done < <(steam_libs)
+fi
+[[ -n "${PROTONPATH:-}" && -x "$PROTONPATH/proton" ]] || die "Proton Experimental nicht gefunden (in Steam installieren oder PROTONPATH=... in $CONF)"
+HOME_DIR="${HOME_DIR:-$BASE/home}"
+CACHE_DIR="${CACHE_DIR:-$HOME_DIR/cache}"
+PREFIX="$BASE/prefix"
+mkdir -p "$HOME_DIR/data/$TITLE_ID" "$CACHE_DIR" "$PREFIX" "$BASE/logs" || die "kann $BASE nicht anlegen"
+
+# --- one game at a time ---
+if pgrep -f '[Ll]arp\\bin\\larp\.exe|[v]ictory\.exe' >/dev/null; then die "Es läuft schon ein Spiel (larp oder victory)."; fi
+
+# --- graphics keys into larp's settings.ini (key lines anywhere in the file; larp reads them by key) ---
+ini_apply() { # file source
+  local file="$1" src="$2" key val
+  [[ -f "$src" ]] || return 0
+  while IFS='=' read -r key val; do
+    key="${key//[[:space:]]/}"; val="$(echo "$val" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')"
+    [[ -z "$key" || "$key" == \;* || "$key" == \#* || "$key" == \[* || -z "$val" ]] && continue
+    if grep -q -E "^[[:space:]]*$key[[:space:]]*=" "$file" 2>/dev/null; then
+      sed -i -E "s|^[[:space:]]*$key[[:space:]]*=.*|$key = $val|" "$file"
+    else
+      printf '%s = %s\n' "$key" "$val" >> "$file"
+    fi
+  done < "$src"
+}
+SETTINGS="$HOME_DIR/data/$TITLE_ID/settings.ini"
+ini_apply "$SETTINGS" "$HERE/profiles/$PROFILE.ini"
+ini_apply "$SETTINGS" "$USER_INI"
+
+# --- environment for larp ---
+export WINEDLLOVERRIDES="dxgi=n,b"
+export LARP_CACHE_DIR="$(win "$CACHE_DIR")" LARP_DATA_DIR="$(win "$HOME_DIR/data")"
+export LARP_SHADER_REPLACE="${LARP_SHADER_REPLACE:-$(win "$LARP_DIR/bin/shader-replace")}"
+export LARP_FSR_PATH="$(win "$LARP_DIR/bin/fsr")" LARP_UPSCALER="${LARP_UPSCALER:-fsr}" LARP_UPSCALER_SCALE="${LARP_UPSCALER_SCALE:-$SCALE}"
+export AMD_VULKAN_ICD=RADV LARP_AMD_GLASS_PREPASS=1 VKD3D_CONFIG="${VKD3D_CONFIG:-pipeline_library_app_cache}"
+export LARP_DSTORAGE_WORKERS="${LARP_DSTORAGE_WORKERS:-10}" LARP_DSTORAGE_STAGING_MB="${LARP_DSTORAGE_STAGING_MB:-128}" LARP_DSTORAGE_CACHE_GB="${LARP_DSTORAGE_CACHE_GB:-64}"
+[[ -n "$RATE" ]] && export LARP_FRAME_RATE="${LARP_FRAME_RATE:-$RATE}"
+[[ "$OVERLAY" != off ]] && export LARP_PERF_OVERLAY="${LARP_PERF_OVERLAY:-$OVERLAY}"
+export DISABLE_LSFGVK=1
+case "$FG" in
+  off) ;;
+  fsr) export LARP_FRAME_GENERATION=2x LARP_FRAME_GENERATOR=fsr ;;
+  lsfg[234])
+    layer="" dll=""
+    for d in "$HOME/.local/share/vulkan/implicit_layer.d" /usr/share/vulkan/implicit_layer.d /etc/vulkan/implicit_layer.d; do
+      layer="$(grep -lis lsfg "$d"/*.json 2>/dev/null | head -n 1)"; [[ -n "$layer" ]] && break
+    done
+    [[ -n "$layer" ]] || die "Lossless gewählt, aber lsfg-vk ist nicht installiert (keine Vulkan-Ebene mit lsfg)"
+    while read -r lib; do
+      [[ -f "$lib/steamapps/common/Lossless Scaling/Lossless.dll" ]] && { dll="$lib/steamapps/common/Lossless Scaling/Lossless.dll"; break; }
+    done < <(steam_libs)
+    unset DISABLE_LSFGVK
+    export LSFGVK_PROFILE="${LSFGVK_PROFILE:-leonuesen}" LSFGVK_ENV=1 LSFGVK_MULTIPLIER="${FG#lsfg}"
+    [[ -n "$dll" ]] && export LSFGVK_DLL_PATH="$dll" ;;
+  *) die "FG=$FG: off, lsfg2, lsfg3, lsfg4 oder fsr" ;;
+esac
+export STEAM_COMPAT_DATA_PATH="$PREFIX" STEAM_COMPAT_CLIENT_INSTALL_PATH="$HOME/.steam/steam"
+unset WINEPREFIX
+
+# --- the batch file larp runs from (its output is the play log) ---
+ARGS=()
+[[ -n "$CONSOLE" ]] && ARGS+=(--console "$CONSOLE")
+# shellcheck disable=SC2206
+ARGS+=($LARP_ARGS "${EXTRA[@]}")
+LOG="$HOME_DIR/play.log"
+[[ -f "$LOG" ]] && mv -f "$LOG" "$HOME_DIR/play.prev.log"
+printf '@echo off\r\n"%s" run "%s" --execute %s > "%s" 2>&1\r\necho [larp exited with code %%ERRORLEVEL%%] >> "%s"\r\n' \
+  "$(win "$LARP_DIR/bin/larp.exe")" "$(win "$GAME")" "${ARGS[*]}" "$(win "$LOG")" "$(win "$LOG")" > "$CACHE_DIR/start.cmd"
+{
+  echo "$(date '+%F %T') profile=$PROFILE card=$CARD_LABEL vram=${CARD_VRAM_MB}MB fg=$FG cap=${RATE:-none} scale=${LARP_UPSCALER_SCALE} args=${ARGS[*]}"
+  echo "  game=$GAME proton=$PROTONPATH home=$HOME_DIR cache=$CACHE_DIR"
+} | tee -a "$BASE/logs/starts.log" >&2
+[[ -n "$PRINT" ]] && { cat "$CACHE_DIR/start.cmd"; exit 0; }
+
+run_game() {
+  "$PROTONPATH/proton" run cmd /c "$(win "$CACHE_DIR/start.cmd")"
+  # keep the AppImage mounted until Wine is done
+  WINEPREFIX="$PREFIX/pfx" "$PROTONPATH/files/bin/wineserver" -w 2>/dev/null || true
+}
+
+if [[ -z "$BENCH" ]]; then run_game; exit $?; fi
+
+# --- measuring run ---
+run_game > "$BASE/logs/bench-$BENCH.out" 2>&1 &
+draws() { sed 's/\x1b\[[0-9;]*m//g' "$LOG" 2>/dev/null | grep ' fps, ' | tail -1 | grep -o '[0-9]* draws/frame' | cut -d' ' -f1; }
+for _ in $(seq 1 120); do sleep 5; W=$(xdotool search --name LarpCity 2>/dev/null | head -1); [[ -n "$W" ]] && break; done
+sleep 20
+t0=$(date +%s)
+until [[ "$(draws)" -gt 300 ]] 2>/dev/null; do
+  (( $(date +%s) - t0 > 600 )) && { say "no game scene after 10 min"; pkill -f '[Ll]arp\\bin\\larp\.exe'; exit 1; }
+  W=$(xdotool search --name LarpCity 2>/dev/null | head -1); [[ -n "$W" ]] && xdotool key --window "$W" Return
+  sleep 8
+done
+start=$(date -u +%H:%M:%S); say "in game at $start UTC, measuring $BENCH_SECS s"
+sleep $((BENCH_SECS / 2)); spectacle -b -n -f -o "$BASE/logs/shot-$BENCH.png" >/dev/null 2>&1; sleep $((BENCH_SECS - BENCH_SECS / 2))
+pkill -f '[Ll]arp\\bin\\larp\.exe'; sleep 8
+cp "$LOG" "$BASE/logs/play-$BENCH.log"
+"$HERE/leonuesen/sum.sh" "$BASE/logs/play-$BENCH.log" | awk -v s="$start" '$1 >= s' > "$BASE/logs/$BENCH.txt"
+say "summary: $BASE/logs/$BENCH.txt ($(wc -l < "$BASE/logs/$BENCH.txt") windows)"

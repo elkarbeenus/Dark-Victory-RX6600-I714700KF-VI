@@ -77,6 +77,12 @@ jobs:
           sha256sum "$out" > "$out.sha256"
           echo "OUT=$out" >> "$GITHUB_ENV"
 
+      - uses: actions/upload-artifact@v4
+        with:
+          name: larp-package
+          path: ${{ env.OUT }}
+          retention-days: 3
+
       - name: Pre-release
         shell: bash
         env:
@@ -84,4 +90,30 @@ jobs:
         run: |
           gh release create "$GITHUB_REF_NAME" "$OUT" "$OUT.sha256" --prerelease \
             --title "Leonuesen larp $GITHUB_REF_NAME" \
-            --notes "Test build of the larp line (larpcity/larp ${BASE_TAG} plus our changes). Unpack, then start with Larp/leonuesen/start.sh (RX 6600 XT: --console series-s). Source under GPL-3.0: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/tree/${GITHUB_SHA}"
+            --notes "Test build of the larp line (larpcity/larp ${BASE_TAG} plus our changes). Leonuesen-larp-x86_64.AppImage: put it beside the files/ folder and start it (menu: profile 6600 XT / 9070 / auto, frame generation off / Lossless x2 / FSR). The zip: unpack, then Larp/leonuesen/start.sh. Source under GPL-3.0: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/tree/${GITHUB_SHA}"
+
+  appimage:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: larp-package
+          path: dl
+
+      - name: AppImage
+        run: |
+          set -euo pipefail
+          sudo apt-get install -y -qq libfuse2
+          curl -fsSL -o appimagetool https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
+          chmod +x appimagetool
+          mkdir pkg && (cd pkg && 7z x -y ../dl/*.zip >/dev/null)
+          APPIMAGETOOL="$PWD/appimagetool" leonuesen/appimage/build.sh pkg/Larp "$GITHUB_REF_NAME" out
+          (cd out && sha256sum Leonuesen-larp-x86_64.AppImage > Leonuesen-larp-x86_64.AppImage.sha256 && ls -la)
+
+      - name: Add to the pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$GITHUB_REF_NAME" out/Leonuesen-larp-x86_64.AppImage out/Leonuesen-larp-x86_64.AppImage.sha256 --repo "$GITHUB_REPOSITORY"
