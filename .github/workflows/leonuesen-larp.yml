@@ -1,0 +1,77 @@
+name: Leonuesen larp build
+
+# Builds larp.exe and the replacement shaders from this branch and publishes a
+# pre-release: the official larp FULL package this line is based on, with our
+# larp.exe, our shaders and the leonuesen/ scripts in it. Started by pushing a
+# tag larp-v<version>-test.<n> (workflow_dispatch would need the file on the
+# default branch, which this line does not touch).
+on:
+  push:
+    tags: ['larp-v*']
+
+permissions:
+  contents: write
+
+concurrency:
+  group: leonuesen-larp-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  BASE_TAG: v1.2.6-linux-rc.2
+  BASE_ZIP: larp-v1.2.6-linux-rc.2-linux-FULL.zip
+  BASE_SHA256: 4ce3604e056550bbc28b702da19ef875a957c4ed18d24f5b6b50a91b5b0906dc
+
+jobs:
+  build:
+    runs-on: windows-latest
+    env:
+      CARGO_TERM_COLOR: always
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Rust toolchain (rust-toolchain.toml)
+        shell: bash
+        run: rustup show active-toolchain || rustup toolchain install
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Build larp.exe and the replacement shaders
+        run: cargo build --release -p larp
+
+      - name: Package on the official base
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fsSL -o base.zip "https://github.com/larpcity/larp/releases/download/$BASE_TAG/$BASE_ZIP"
+          echo "$BASE_SHA256  base.zip" | sha256sum -c -
+          mkdir pkg && (cd pkg && 7z x -y ../base.zip >/dev/null)
+          test -f pkg/Larp/bin/larp.exe
+          cp target/release/larp.exe pkg/Larp/bin/larp.exe
+          rm -rf pkg/Larp/bin/shader-replace
+          mkdir -p pkg/Larp/bin/shader-replace
+          cp target/shader-replace/* pkg/Larp/bin/shader-replace/
+          mkdir -p pkg/Larp/leonuesen/shim
+          cp leonuesen/*.sh leonuesen/HANDOVER.md pkg/Larp/leonuesen/
+          cp leonuesen/shim/umu-run pkg/Larp/leonuesen/shim/
+          {
+            echo "Leonuesen larp ${GITHUB_REF_NAME}"
+            echo "Commit: ${GITHUB_SHA}"
+            echo "Base: larpcity/larp ${BASE_TAG} (${BASE_ZIP}, sha256 ${BASE_SHA256})"
+            echo "larp.exe SHA-256: $(sha256sum pkg/Larp/bin/larp.exe | cut -d' ' -f1)"
+            echo "Shaders: $(ls pkg/Larp/bin/shader-replace | wc -l) files"
+            echo "License: GPL-3.0 (LICENSE.txt); source: https://github.com/${GITHUB_REPOSITORY}/tree/${GITHUB_SHA}"
+          } > pkg/Larp/LEONUESEN.txt
+          cat pkg/Larp/LEONUESEN.txt
+          out="Leonuesen-larp-${GITHUB_REF_NAME}.zip"
+          (cd pkg && 7z a -tzip -mx=7 "../$out" Larp >/dev/null)
+          sha256sum "$out" > "$out.sha256"
+          echo "OUT=$out" >> "$GITHUB_ENV"
+
+      - name: Pre-release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" "$OUT" "$OUT.sha256" --prerelease \
+            --title "Leonuesen larp $GITHUB_REF_NAME" \
+            --notes "Test build of the larp line (larpcity/larp ${BASE_TAG} plus our changes). Unpack, then start with Larp/leonuesen/start.sh (RX 6600 XT: --console series-s). Source under GPL-3.0: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/tree/${GITHUB_SHA}"

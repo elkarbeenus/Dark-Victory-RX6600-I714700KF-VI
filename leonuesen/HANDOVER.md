@@ -47,8 +47,8 @@ larp belegt mehr Grafikspeicher (7,0–7,6 von 8 GB, wir ~5–6 GB). Das ist wah
 
 ## Offen
 
-1. Eigener Build von `larp.exe`: larp baut für `x86_64-pc-windows-msvc` (`linux/build.sh`). Klären, ob das hier oder in einer eigenen CI geht. Bis dahin läuft das offizielle Release-Binary.
-2. Eigene Releases und AppImage für diese Linie. Das AppImage ist nur Verpackung und macht nichts schneller.
+1. Bauen und Veröffentlichen: Ein Tag `larp-v<version>-test.<n>` pushen (`git tag larp-v1.2.6-test.N && git push origin larp-v1.2.6-test.N`). Dann baut `.github/workflows/leonuesen-larp.yml` auf `windows-latest` `larp.exe` und die Ersatz-Shader. Er legt sie ins offizielle FULL-Paket (`v1.2.6-linux-rc.2`, sha256-geprüft), zusammen mit `leonuesen/`, und veröffentlicht `Leonuesen-larp-<tag>.zip` als Pre-Release. `workflow_dispatch` geht nicht, weil die Datei dafür auf `main` liegen müsste.
+2. Ein AppImage für diese Linie, nur für den bequemen Start. Es ist Verpackung und macht nichts schneller.
 3. 6600 XT: Grafikspeicher (larp ~7,5 GB) und Laufen mit Kamera (1 %-Tief) gezielt angehen.
 4. RX 9070: dasselbe Paket mit `./start.sh` (Series X) testen.
 5. Neue larp-Stände regelmäßig ansehen und gezielt übernehmen.

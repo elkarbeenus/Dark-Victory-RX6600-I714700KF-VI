@@ -6,8 +6,10 @@
 # PREFIX=...  Wine prefix; must be on a Linux file system (exFAT cannot hold its symlinks). Default ~/.local/share/leonuesen/larp
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd -P)"
-# The larp package: the release FULL zip unpacked here (Larp/bin/larp.exe), or LARP_DIR=...
-LARP_DIR="${LARP_DIR:-$here/Larp}"
+# The larp package: this script inside it (Larp/leonuesen/), the FULL zip unpacked beside it (Larp/), or LARP_DIR=...
+if [[ -z "${LARP_DIR:-}" ]]; then
+  if [[ -f "$here/../bin/larp.exe" ]]; then LARP_DIR="$(cd "$here/.." && pwd -P)"; else LARP_DIR="$here/Larp"; fi
+fi
 win() { local p; p="$(readlink -f "$1")"; printf 'Z:%s' "${p//\//\\}"; }
 if [[ -z "${GAME:-}" ]]; then for g in "$here/../files" "$here/../../files"; do [[ -f "$g/game_scarlett_master.exe" ]] && GAME="$g/game_scarlett_master.exe" && break; done; fi
 GAME="${GAME:-$here/../files/game_scarlett_master.exe}"

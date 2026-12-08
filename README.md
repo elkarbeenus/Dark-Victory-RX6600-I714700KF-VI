@@ -1,3 +1,15 @@
+# Leonuesen line `larp`
+
+This branch is the Leonuesen line based on **[LarpCity (`larpcity/larp`)](https://github.com/larpcity/larp)**, tag `v1.2.6-linux-rc.2`, with its full history. It is not an official LarpCity build; please do not report problems from it to larpcity.
+Our own changes are separate commits on top. They target Linux/Proton on AMD Radeon (RX 6600 XT now, RX 9070 next).
+
+- **Download:** pre-releases `larp-v…-test.N` of this repository. Unpack, put `Larp\` beside the game folder `files\`, start with `Larp/leonuesen/start.sh` (RX 6600 XT and other 8 GB cards: `--console series-s`). It needs only Steam's Proton, no umu-launcher and no winetricks.
+- **Handover, measurements and plan (German):** [leonuesen/HANDOVER.md](leonuesen/HANDOVER.md).
+- **Build:** pushing a tag `larp-v<version>-test.<n>` builds `larp.exe` and the replacement shaders on Windows and publishes the official FULL package with them ([.github/workflows/leonuesen-larp.yml](.github/workflows/leonuesen-larp.yml)).
+- **License:** GPL-3.0-or-later like LarpCity ([LICENSE](LICENSE)); credits below are unchanged.
+
+---
+
 # LarpCity (`larp`)
 
 [![CI](https://github.com/larpcity/larp/actions/workflows/ci.yml/badge.svg)](https://github.com/larpcity/larp/actions/workflows/ci.yml)
