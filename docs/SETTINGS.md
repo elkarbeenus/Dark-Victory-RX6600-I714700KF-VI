@@ -190,6 +190,7 @@ mentioned in its header. Diagnostics settings are listed under
 | `VICTORY_GUARD_IDLE_LDS_READS` | `1`: an inactive lane's shared-memory read takes an in-bounds address (xmem PR #780). Own shader cache identity. Off by default. |
 | `VICTORY_RAY_EXTENT_MAX` | A positive float: every ray of the title's BVH node tests is clamped to that extent (xmem PR #711). Unset: no ceiling. |
 | `VICTORY_LATE_MOST=<n>` | Soft cap on host command lists in flight before the submission thread waits for landings (64 to 512, default 256 as before; xmem PR #385). |
+| `VICTORY_SKIP_PIPELINES=<hash>,<hash>` | Skips every draw, dispatch and indirect execution of a pipeline that uses one of these shaders (16-digit hashes as the pipeline diagnostics print them), to leave out a pass that hangs a GPU. Honoured in release builds too (xmem PR #783). Unset by default. |
 | `VICTORY_DEPTH_TWIN_SKIP` | `0` brings a depth twin up to date before a full clear or copy overwrites it anyway (before xmem #720/#723). On by default. |
 | `VICTORY_RASTER_DEDUP` | `0` sends repeated viewports, scissors and topology again (before xmem #726). On by default. |
 | `LEONUESEN_BENCH_DIAG` | `1` runs `--bench` with the diagnostics build (add `VICTORY_PASS_TIMING=1 VICTORY_AB=0` for the card time per kind of pass) |
