@@ -46,7 +46,15 @@ jobs:
             XDG_CONFIG_HOME="$t/cfg" XDG_DATA_HOME="$t/data" GAME="$t/files/game_scarlett_master.exe" PROTONPATH="$t/steam/Proton - Experimental" \
               PROFILE=$p FG=$fg bash -u "$t/ad/AppRun" --no-menu --print 2>&1 | grep -q 'larp.exe" run' || { [[ $fg == lsfg2 ]] && echo "lsfg2 needs lsfg-vk (fine on the runner)"; [[ $fg == lsfg2 ]] || exit 1; }
           done; done
-          grep -q '^motion_blur = off' "$t/data/leonuesen/larp/home/data/7952987A/settings.ini"
+          ini="$t/data/leonuesen/larp/home/data/7952987A/settings.ini"
+          grep -q '^motion_blur = off' "$ini"
+          # A key from the user's own file goes back to default once the file no longer sets it.
+          dry() { XDG_CONFIG_HOME="$t/cfg" XDG_DATA_HOME="$t/data" GAME="$t/files/game_scarlett_master.exe" PROTONPATH="$t/steam/Proton - Experimental" \
+            PROFILE=6600xt FG=off bash -u "$t/ad/AppRun" --no-menu --print >/dev/null; }
+          mkdir -p "$t/cfg/leonuesen"; echo 'small_cull_threshold = 4' > "$t/cfg/leonuesen/larp-settings.ini"
+          dry; grep -q '^small_cull_threshold = 4' "$ini"
+          rm "$t/cfg/leonuesen/larp-settings.ini"; dry
+          grep -q '^small_cull_threshold = default' "$ini" && grep -q '^rt_dynamic_shadows = off' "$ini"
           APPIMAGETOOL=true bash leonuesen/appimage/build.sh "$t/Larp" check "$t/out"
           echo check ok
 

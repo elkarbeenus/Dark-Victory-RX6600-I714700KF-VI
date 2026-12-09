@@ -103,6 +103,8 @@ fi
 CONSOLE="" SCALE="" LARP_ARGS="" CAP_FG=60 CAP_NOFG=60 LSFG_FLOW=0.8 LSFG_PERF=0
 # shellcheck source=/dev/null
 . "$HERE/profiles/$PROFILE.env"
+# LEONUESEN_LARP_ARGS (environment) replaces the profile's larp arguments, for tests such as another --card-budget.
+[[ -n "${LEONUESEN_LARP_ARGS:-}" ]] && LARP_ARGS="$LEONUESEN_LARP_ARGS"
 if [[ "$CAP" == auto ]]; then
   case "$FG" in lsfg*) RATE="$CAP_FG" ;; *) RATE="$CAP_NOFG" ;; esac
 elif [[ "$CAP" == off ]]; then RATE=""
@@ -147,9 +149,20 @@ ini_apply() { # file source
     fi
   done < "$src"
 }
+ini_keys() { [[ -f "$1" ]] && sed -n -E 's/^[[:space:]]*([A-Za-z0-9_]+)[[:space:]]*=.*/\1/p' "$1"; return 0; }
 SETTINGS="$HOME_DIR/data/$TITLE_ID/settings.ini"
+# Keys the user file set last time but no longer sets (and the profile does not set) go back to default.
+USER_KEYS="$BASE/user-keys.list"
+if [[ -f "$USER_KEYS" ]]; then
+  keep="$(ini_keys "$HERE/profiles/$PROFILE.ini"; ini_keys "$USER_INI")"
+  while read -r k; do
+    [[ -n "$k" ]] && ! grep -qx -- "$k" <<<"$keep" && printf '%s = default\n' "$k"
+  done < "$USER_KEYS" > "$BASE/reset.ini"
+  ini_apply "$SETTINGS" "$BASE/reset.ini"; rm -f "$BASE/reset.ini"
+fi
 ini_apply "$SETTINGS" "$HERE/profiles/$PROFILE.ini"
 ini_apply "$SETTINGS" "$USER_INI"
+ini_keys "$USER_INI" > "$USER_KEYS"
 
 # --- environment for larp ---
 export WINEDLLOVERRIDES="dxgi=n,b"

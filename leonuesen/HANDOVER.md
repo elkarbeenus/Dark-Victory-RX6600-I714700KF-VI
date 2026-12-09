@@ -50,6 +50,8 @@ larp belegt mehr Grafikspeicher (7,0–7,6 von 8 GB, wir ~5–6 GB). Das ist wah
 - Profile stehen in `profiles/<name>.env` (Konsole, FSR-Stufe, Budgets, Grenzen) und `profiles/<name>.ini`.
   - Die `.ini`-Grafikschlüssel landen bei jedem Start in larps `settings.ini`.
   - Eigene Werte kommen aus `~/.config/leonuesen/larp-settings.ini` und gewinnen.
+  - Ab test.7: Ein Schlüssel, den die eigene Datei nicht mehr setzt (und das Profil nicht setzt), geht beim nächsten Start auf `default` zurück. Die zuletzt gesetzten Schlüssel stehen in `~/.local/share/leonuesen/larp/user-keys.list`. Vorher blieben alte Testwerte stehen.
+  - `LEONUESEN_LARP_ARGS="..."` ersetzt die larp-Argumente des Profils, für Tests wie ein anderes `--card-budget`.
   - 6600 XT: Series S, FSR balanced, `--card-budget 7000 --stream-budget 3200`, Bewegungsunschärfe, RT-Schatten und Partikelschatten aus, Spiegelungen und Reflexionen niedrig.
   - 9070: Series X, FSR quality, keine Bremse.
 - `--bench <name> <sekunden>` misst ohne Hände (wie `stand.sh`). Ergebnis in `logs/<name>.txt`.
@@ -71,6 +73,22 @@ larp belegt mehr Grafikspeicher (7,0–7,6 von 8 GB, wir ~5–6 GB). Das ist wah
 - Ein Absturz im Spielcode im Startbild (0xc0000005, `logs/play-c-crash.log`) in 13 Läufen, der Neustart lief.
 - Entscheidung: FSR-FG wird Standard für die 6600 XT, MVFG und Lossless bleiben im Menü. Lossless nutzt auf der 6600 XT den Performance-Modus mit flow 0.5.
 
+## Messungen 09.12. (test.6, 6600 XT, FSR-FG)
+
+- Fahrt des Besitzers (3 min): Basis Ø 26.7, 52 Bilder/s angezeigt, 8 Hänger über 100 ms (am 08.12.: 27.4 und 5). Achtung: Die Testwerte small_cull 4, object_detail 0.5 und local_shadow medium waren noch aktiv (Fehler oben, behoben in test.7). Mehr dichte Stellen als am 08.12.
+- Karte: 7.7 von 8.1 GB belegt, 0.8–1.0 GB liegen im RAM.
+- Stand, je 2–2.5 min, mit `--bench`. Verglichen wird die Bildzeit bei gleicher Draw-Zahl (lineare Anpassung), weil der Stand je nach Verkehr schwankt. Zwei Läufe ohne Änderung lagen 1–2 ms auseinander.
+
+| Änderung | ms bei 6000 Draws | Ergebnis |
+|---|---|---|
+| ohne Änderung (4 Läufe) | 32.1–33.3 | Rauschen 1–2 ms |
+| directional_shadow_quality medium | — | Das Spiel nutzt schon medium, also keine Änderung |
+| volumetrics_quality low, global_illumination_quality low (einzeln und zusammen) | im Rauschen | kein Gewinn |
+| `--card-budget` 6500 / 6000 | 32.5 / 33.3 | belegt nur 0.1–0.2 GB weniger, kein Gewinn |
+| FSR performance statt balanced (960x544 statt 1120x624) | 31.9 | etwa 1 ms, kaum etwas für 25 % weniger Pixel |
+
+- Folgerung: Die 6600 XT hängt an Arbeit, die nicht von der Auflösung abhängt und mit der Zahl der Draws wächst (etwa 2–3 ms je 1000 Draws). Die Grafikschlüssel des Spiels bringen dagegen nichts Messbares. Weiter kommt man nur mit einem GPU-Profil (welche Pässe kosten?) oder mit der 9070.
+
 ## Regeln (Besitzer)
 
 - Antworten an den Besitzer auf Deutsch, kurz und locker.
@@ -83,7 +101,7 @@ larp belegt mehr Grafikspeicher (7,0–7,6 von 8 GB, wir ~5–6 GB). Das ist wah
 1. Prüfen: Jeder Push auf `larp` startet den Job `check` (Sekunden). Er prüft `bash -n`, x-Bits im Git (exFAT speichert keine, also `git update-index --chmod=+x`), YAML, einen Probelauf des Launchers je Profil und FG und den AppDir-Bau. Gebaut wird nur bei einem Tag.
    Bauen und Veröffentlichen: Ein Tag `larp-v<version>-test.<n>` pushen (`git tag larp-v1.2.6-test.N && git push origin larp-v1.2.6-test.N`). Dann baut `.github/workflows/leonuesen-larp.yml` auf `windows-latest` `larp.exe` und die Ersatz-Shader. Er legt sie ins offizielle FULL-Paket (`v1.2.6-linux-rc.2`, sha256-geprüft), zusammen mit `leonuesen/`, und veröffentlicht `Leonuesen-larp-<tag>.zip` als Pre-Release. `workflow_dispatch` geht nicht, weil die Datei dafür auf `main` liegen müsste.
 2. AppImage gebaut (siehe oben). Die Lossless-x2-Messung mit und ohne Grenze 30 steht noch aus.
-3. 6600 XT, nächster Schritt: Die Ausreißer unter 30 kommen von der GPU (99 % busy). Testen: directional_shadow_quality medium, volumetrics_quality low, bvh_quality low bzw. larps Host-RT (Pool 512 MB), global_illumination_quality, water_quality. Jeweils mit FSR-FG fahren und vergleichen (fps je Draw-Bereich, „frame generation shown“). Das Schmieren am Heck mit FSR-FG wird kleiner, je höher die Basis ist.
+3. 6600 XT: Die Grafikschlüssel sind am 09.12. getestet, siehe Messungen oben. Keiner bringt etwas, auch Budget und Auflösung kaum. Offen sind noch bvh_quality bzw. larps Host-RT und water_quality, danach ein GPU-Profil, etwa mit `RADV_THREAD_TRACE` oder RGP, falls erlaubt. Ob das Heck mit test.6 noch schmiert, muss der Besitzer sagen.
 4. RX 9070: dasselbe Paket mit `./start.sh` (Series X) testen.
 5. Neue larp-Stände regelmäßig ansehen und gezielt übernehmen. Stand 08.12. abends:
    - Kein neues Linux-Release nach `v1.2.6-linux-rc.2`.
