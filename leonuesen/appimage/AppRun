@@ -3,7 +3,8 @@
 # frame-generation switch. Everything the game writes stays in ~/.local/share/leonuesen/larp; choices in
 # ~/.config/leonuesen/larp.conf.
 #
-#   Leonuesen-larp-x86_64.AppImage            menu (profile, frame generation, frame cap), then start
+#   Leonuesen-larp-x86_64.AppImage            menu (game folder, profile, frame generation, frame cap,
+#                                             picture extras), then start
 #   ... --no-menu                             start with the saved choices
 #   ... --menu                                show the menu even when it is turned off
 #   ... --bench <label> <seconds>             measuring run: start, press Enter until in game, measure, end larp
@@ -12,6 +13,7 @@
 #
 # larp.conf (all optional): PROFILE=auto|6600xt|9070  FG=off|fsr|mvfg|lsfg2|lsfg3  CAP=auto|off|30|40|60
 #   MENU=1|0  OVERLAY=small|off  GAME=/path/game_scarlett_master.exe  PROTONPATH=/path/to/Proton
+#   VPASS=0|1 (LARP_FG_VEHICLE_PASS, the car pass after FSR frame generation; test)
 #   HOME_DIR=... (data+cache, default ~/.local/share/leonuesen/larp/home)  CACHE_DIR=... (cache alone)
 # Graphics keys of the profile go into larp's settings.ini at every start; own values in
 # ~/.config/leonuesen/larp-settings.ini (key = value) win over the profile.
@@ -44,15 +46,46 @@ done
 
 # --- saved choices (environment wins over the file) ---
 conf_get() { [[ -f "$CONF" ]] && sed -n "s/^[[:space:]]*$1=\"\{0,1\}\([^\"]*\)\"\{0,1\}[[:space:]]*$/\1/p" "$CONF" | tail -n 1; }
-for k in PROFILE FG CAP MENU OVERLAY GAME PROTONPATH HOME_DIR CACHE_DIR; do
+for k in PROFILE FG CAP MENU OVERLAY GAME PROTONPATH HOME_DIR CACHE_DIR VPASS; do
   [[ -n "${!k:-}" ]] || printf -v "$k" '%s' "$(conf_get "$k")"
 done
-PROFILE="${PROFILE:-auto}" FG="${FG:-off}" CAP="${CAP:-auto}" MENU="${MENU:-1}" OVERLAY="${OVERLAY:-small}"
+PROFILE="${PROFILE:-auto}" FG="${FG:-off}" CAP="${CAP:-auto}" MENU="${MENU:-1}" OVERLAY="${OVERLAY:-small}" VPASS="${VPASS:-0}"
 conf_save() {
   mkdir -p "$CONF_DIR"
   local tmp="$CONF.tmp" k
-  { [[ -f "$CONF" ]] && grep -v -E '^[[:space:]]*(PROFILE|FG|CAP|MENU)=' "$CONF"
-    for k in PROFILE FG CAP MENU; do echo "$k=${!k}"; done; } > "$tmp" && mv "$tmp" "$CONF"
+  { [[ -f "$CONF" ]] && grep -v -E '^[[:space:]]*(PROFILE|FG|CAP|MENU|VPASS|GAME)=' "$CONF"
+    for k in PROFILE FG CAP MENU VPASS; do echo "$k=${!k}"; done
+    [[ -n "${GAME:-}" ]] && echo "GAME=\"$GAME\""; } > "$tmp" && mv "$tmp" "$CONF"
+}
+# The user's own settings.ini keys (larp-settings.ini): set one, or drop it with an empty value (then the
+# reset below puts it back to larp's default at the next start).
+user_ini_set() { # key value
+  mkdir -p "$CONF_DIR"; touch "$USER_INI"
+  local tmp="$USER_INI.tmp"
+  grep -v -E "^[[:space:]]*$1[[:space:]]*=" "$USER_INI" > "$tmp"
+  [[ -n "$2" ]] && printf '%s = %s\n' "$1" "$2" >> "$tmp"
+  mv "$tmp" "$USER_INI"
+}
+user_ini_get() { [[ -f "$USER_INI" ]] && sed -n -E "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*([^[:space:]]*).*/\1/p" "$USER_INI" | tail -n 1; return 0; }
+# The game: files/ beside the AppImage (or one folder up), or GAME. A chosen folder may be files/ itself or
+# the folder that contains it.
+game_in() { local d; for d in "$1" "$1/files"; do [[ -f "$d/game_scarlett_master.exe" ]] && { echo "$d/game_scarlett_master.exe"; return 0; }; done; return 1; }
+find_game() {
+  [[ -n "${GAME:-}" && -f "$GAME" ]] && return 0
+  local g; for g in "$(dirname "${APPIMAGE:-$HERE}")" "$(dirname "${APPIMAGE:-$HERE}")/.."; do
+    GAME="$(game_in "$g")" && return 0
+  done
+  GAME=""; return 1
+}
+gui() { command -v kdialog >/dev/null && [[ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]]; }
+pick_game() { # folder dialog until a folder with the game is chosen or the dialog is closed
+  local d g start; start="$(dirname "${GAME:-${APPIMAGE:-$HOME}}")"
+  while d=$(kdialog --title "Leonuesen larp: Spielordner (files/ mit game_scarlett_master.exe)" --getexistingdirectory "$start"); do
+    if g="$(game_in "$d")"; then GAME="$g"; return 0; fi
+    kdialog --title "Leonuesen larp" --sorry "In $d liegt kein game_scarlett_master.exe (auch nicht in files/).\nBitte den Ordner files/ oder den Ordner darüber wählen."
+    start="$d"
+  done
+  return 1
 }
 
 # --- card: the AMD card with the most memory ---
@@ -74,27 +107,69 @@ esac
 if (( CARD_VRAM_MB >= 12000 )); then AUTO_PROFILE=9070; else AUTO_PROFILE=6600xt; fi
 
 # --- menu ---
-if [[ -z "$NO_MENU" && ( "$MENU" == 1 || -n "$MENU_FORCE" ) ]] && command -v kdialog >/dev/null && [[ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]]; then
-  on() { [[ "$1" == "$2" ]] && echo on || echo off; }
-  p=$(kdialog --title "Leonuesen larp" --radiolist "Karte erkannt: $CARD_LABEL, $((CARD_VRAM_MB / 1024)) GB\nProfil:" \
+find_game
+on() { [[ "$1" == "$2" ]] && echo on || echo off; }
+setup_dialogs() { # profile, frame generation, frame cap
+  local p f c
+  p=$(kdialog --title "Leonuesen larp" --radiolist "Karte erkannt: $CARD_LABEL, $(( (CARD_VRAM_MB + 512) / 1024 )) GB\nProfil:" \
       auto "Automatisch ($AUTO_PROFILE)" "$(on "$PROFILE" auto)" \
       6600xt "RX 6600 XT (8 GB, Series S, Speicherbremse)" "$(on "$PROFILE" 6600xt)" \
-      9070 "RX 9070 (16 GB, Series X)" "$(on "$PROFILE" 9070)") || exit 0
+      9070 "RX 9070 (16 GB, Series X)" "$(on "$PROFILE" 9070)") || return 0
   PROFILE="$p"
   f=$(kdialog --title "Leonuesen larp" --radiolist "Frame Generation:" \
       off "Aus" "$(on "$FG" off)" \
       lsfg2 "Lossless Scaling x2 (lsfg-vk)" "$(on "$FG" lsfg2)" \
       lsfg3 "Lossless Scaling x3 (lsfg-vk)" "$(on "$FG" lsfg3)" \
       fsr "FSR Frame Generation 2x (larp, am flüssigsten)" "$(on "$FG" fsr)" \
-      mvfg "MVFG 2x (larp, kein Schmieren am Auto)" "$(on "$FG" mvfg)") || exit 0
+      mvfg "MVFG 2x (larp, kein Schmieren am Auto)" "$(on "$FG" mvfg)") || return 0
   FG="$f"
   c=$(kdialog --title "Leonuesen larp" --radiolist "Bildraten-Grenze (Auto: 30 mit Lossless auf der 6600 XT, sonst 60):" \
       auto "Auto" "$(on "$CAP" auto)" \
       30 "30" "$(on "$CAP" 30)" 40 "40" "$(on "$CAP" 40)" 60 "60" "$(on "$CAP" 60)" \
-      off "keine (larp-Standard)" "$(on "$CAP" off)") || exit 0
+      off "keine (larp-Standard)" "$(on "$CAP" off)") || return 0
   CAP="$c"
-  if kdialog --title "Leonuesen larp" --yesno "Beim nächsten Start wieder fragen?\n(Nein: startet direkt; Menü wieder mit --menu oder MENU=1 in $CONF)"; then MENU=1; else MENU=0; fi
-  conf_save
+}
+fov_label() { [[ -n "$1" && "$1" != default ]] && echo "$1°" || echo "Spiel-Standard"; }
+fx_label() { [[ "$1" == off ]] && echo aus || echo an; }
+extras_dialogs() { # larp 1.3.1's picture rows (settings.ini; each default is the title's own look) and the car pass
+  local sel v k fov
+  sel=$(kdialog --title "Leonuesen larp: Bild-Extras" --separate-output --checklist \
+      "Angehakt = an (Spiel-Standard: alle drei Effekte an).\nNur Optik, kein Einfluss auf die Bildrate." \
+      vignette "Vignette (dunkle Bildecken, auch beim Zielen und schnellen Fahren)" "$( [[ "$(user_ini_get vignette)" == off ]] && echo off || echo on)" \
+      film_grain "Filmkorn (experimentell)" "$( [[ "$(user_ini_get film_grain)" == off ]] && echo off || echo on)" \
+      lens_flares "Linsenreflexe (experimentell)" "$( [[ "$(user_ini_get lens_flares)" == off ]] && echo off || echo on)" \
+      vpass "Heck-Fix-Zusatzdurchgang bei FSR-FG (Test, gegen Schmieren am Auto)" "$( [[ "$VPASS" == 1 ]] && echo on || echo off)") || return 0
+  for k in vignette film_grain lens_flares; do
+    if grep -qx "$k" <<<"$sel"; then user_ini_set "$k" ""; else user_ini_set "$k" off; fi
+  done
+  grep -qx vpass <<<"$sel" && VPASS=1 || VPASS=0
+  fov="$(user_ini_get fov_third_on_foot)"; [[ -z "$fov" ]] && fov=default
+  v=$(kdialog --title "Leonuesen larp: Sichtfeld" --radiolist "Sichtfeld Third Person (zu Fuß und im Fahrzeug):" \
+      default "Spiel-Standard" "$(on "$fov" default)" \
+      80 "80°" "$(on "$fov" 80)" 90 "90°" "$(on "$fov" 90)" 100 "100°" "$(on "$fov" 100)" \
+      110 "110°" "$(on "$fov" 110)" 120 "120°" "$(on "$fov" 120)") || return 0
+  [[ "$v" == default ]] && v=""
+  user_ini_set fov_third_on_foot "$v"; user_ini_set fov_third_vehicle "$v"
+}
+if [[ -z "$NO_MENU" && ( "$MENU" == 1 || -n "$MENU_FORCE" || -z "$GAME" ) ]] && gui; then
+  [[ -n "$GAME" ]] || pick_game || exit 0
+  while :; do
+    vig="$(user_ini_get vignette)"; fov="$(user_ini_get fov_third_on_foot)"
+    a=$(kdialog --title "Leonuesen larp" --default start --menu "Karte: $CARD_LABEL, $(( (CARD_VRAM_MB + 512) / 1024 )) GB" \
+        start "▶ Spiel starten" \
+        game "Spielordner: $(dirname "$GAME")" \
+        setup "Profil / Frame Generation / Bildrate: $PROFILE, $FG, $CAP" \
+        extras "Bild-Extras: Vignette $(fx_label "$vig"), Sichtfeld $(fov_label "$fov")$( [[ "$VPASS" == 1 ]] && echo ', Heck-Zusatz an')" \
+        menu "Menü beim Start: $( [[ "$MENU" == 1 ]] && echo 'zeigen' || echo 'aus (direkt starten; wieder mit --menu)')") || exit 0
+    case "$a" in
+      start) conf_save; break ;;
+      game) pick_game ;;
+      setup) setup_dialogs ;;
+      extras) extras_dialogs ;;
+      menu) [[ "$MENU" == 1 ]] && MENU=0 || MENU=1 ;;
+    esac
+    conf_save
+  done
 fi
 [[ "$PROFILE" == auto ]] && PROFILE="$AUTO_PROFILE"
 [[ -f "$HERE/profiles/$PROFILE.env" ]] || die "Profil $PROFILE gibt es nicht (auto, 6600xt, 9070)"
@@ -111,12 +186,7 @@ elif [[ "$CAP" == off ]]; then RATE=""
 else RATE="$CAP"; fi
 
 # --- game, Proton, folders ---
-if [[ -z "${GAME:-}" ]]; then
-  for g in "$(dirname "${APPIMAGE:-$HERE}")/files" "$(dirname "${APPIMAGE:-$HERE}")/../files"; do
-    [[ -f "$g/game_scarlett_master.exe" ]] && { GAME="$g/game_scarlett_master.exe"; break; }
-  done
-fi
-[[ -n "${GAME:-}" && -f "$GAME" ]] || die "Spiel nicht gefunden: files/game_scarlett_master.exe neben dem AppImage (oder GAME=... in $CONF)"
+[[ -n "${GAME:-}" && -f "$GAME" ]] || die "Spiel nicht gefunden: files/game_scarlett_master.exe neben dem AppImage (Spielordner im Menü wählen: --menu, oder GAME=... in $CONF)"
 steam_libs() {
   echo "$HOME/.local/share/Steam"
   sed -n 's/^[[:space:]]*"path"[[:space:]]*"\(.*\)"/\1/p' "$HOME/.local/share/Steam/steamapps/libraryfolders.vdf" 2>/dev/null
@@ -176,7 +246,8 @@ export LARP_DSTORAGE_WORKERS="${LARP_DSTORAGE_WORKERS:-10}" LARP_DSTORAGE_STAGIN
 export DISABLE_LSFGVK=1
 case "$FG" in
   off) ;;
-  fsr) export LARP_FRAME_GENERATION=2x LARP_FRAME_GENERATOR=fsr ;;
+  fsr) export LARP_FRAME_GENERATION=2x LARP_FRAME_GENERATOR=fsr
+    [[ "$VPASS" == 1 ]] && export LARP_FG_VEHICLE_PASS="${LARP_FG_VEHICLE_PASS:-1}" ;;
   mvfg) export LARP_FRAME_GENERATION=2x LARP_FRAME_GENERATOR=mvfg ;;
   lsfg[234])
     layer="" dll=""
@@ -209,7 +280,7 @@ LOG="$HOME_DIR/play.log"
 printf '@echo off\r\n"%s" run "%s" --execute %s > "%s" 2>&1\r\necho [larp exited with code %%ERRORLEVEL%%] >> "%s"\r\n' \
   "$(win "$LARP_DIR/bin/larp.exe")" "$(win "$GAME")" "${ARGS[*]}" "$(win "$LOG")" "$(win "$LOG")" > "$CACHE_DIR/start.cmd"
 {
-  echo "$(date '+%F %T') profile=$PROFILE card=$CARD_LABEL vram=${CARD_VRAM_MB}MB fg=$FG cap=${RATE:-none} scale=${LARP_UPSCALER_SCALE} args=${ARGS[*]}"
+  echo "$(date '+%F %T') profile=$PROFILE card=$CARD_LABEL vram=${CARD_VRAM_MB}MB fg=$FG vpass=$VPASS cap=${RATE:-none} scale=${LARP_UPSCALER_SCALE} args=${ARGS[*]}"
   echo "  game=$GAME proton=$PROTONPATH home=$HOME_DIR cache=$CACHE_DIR"
 } | tee -a "$BASE/logs/starts.log" >&2
 [[ -n "$PRINT" ]] && { cat "$CACHE_DIR/start.cmd"; exit 0; }

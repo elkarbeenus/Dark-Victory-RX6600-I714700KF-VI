@@ -1,6 +1,6 @@
 # Leonuesen-Linie `larp`: Übergabe
 
-Stand 09.12.2026. Dieser Zweig ist die neue Hauptlinie des Besitzers. Er wurde am 08.12. entschieden, nach dem Vergleich unten.
+Stand 09.12.2026 (test.9). Dieser Zweig ist die neue Hauptlinie des Besitzers. Er wurde am 08.12. entschieden, nach dem Vergleich unten.
 
 ## Herkunft und Lizenz
 
@@ -41,12 +41,20 @@ larp belegt mehr Grafikspeicher (7,0–7,6 von 8 GB, wir ~5–6 GB). Das ist wah
 
 ## AppImage (`leonuesen/appimage/`, ab `larp-v1.2.6-test.5`)
 
-- `Leonuesen-larp-x86_64.AppImage` neben den Ordner `files/` legen und starten. Ein Menü (kdialog) fragt nach:
-  - Profil: Auto, 6600 XT oder 9070. Auto erkennt die AMD-Karte mit dem meisten Speicher, ab 12 GB gilt 9070.
-  - Frame Generation: aus, Lossless x2/x3 (lsfg-vk mit `Lossless.dll` aus Steam) oder FSR-FG 2x (larp).
-  - Bildraten-Grenze: Auto heißt 30 mit Lossless auf der 6600 XT, 40 auf der 9070, sonst 60.
-  - „Wieder fragen?“: Wer Nein wählt, startet danach direkt. Das Menü kommt mit `--menu` zurück.
-- Gespeichert wird in `~/.config/leonuesen/larp.conf` (`PROFILE`, `FG`, `CAP`, `MENU`, optional `GAME`, `PROTONPATH`, `HOME_DIR`, `CACHE_DIR`, `OVERLAY`).
+- `Leonuesen-larp-x86_64.AppImage` neben den Ordner `files/` legen und starten. Ab test.9 ist das Menü (kdialog) ein Hauptmenü mit diesen Punkten:
+  - Spiel starten.
+  - Spielordner: Ordnerauswahl, gültig ist `files/` selbst oder der Ordner darüber. Liegt kein Spiel neben dem AppImage, kommt die Auswahl von allein, auch wenn das Menü aus ist. Der Pfad wird als `GAME` gespeichert.
+  - Profil / Frame Generation / Bildrate:
+    - Profil: Auto, 6600 XT oder 9070. Auto erkennt die AMD-Karte mit dem meisten Speicher, ab 12 GB gilt 9070.
+    - Frame Generation: aus, Lossless x2/x3 (lsfg-vk mit `Lossless.dll` aus Steam), FSR-FG 2x oder MVFG 2x (larp).
+    - Bildraten-Grenze: Auto heißt 30 mit Lossless auf der 6600 XT, 40 auf der 9070, sonst 60.
+  - Bild-Extras (larp 1.3.1):
+    - Vignette, Filmkorn und Linsenreflexe an/aus, Standard ist jeweils an (Spieloptik).
+    - Sichtfeld Third Person zu Fuß und im Fahrzeug, Standard oder 80–120°.
+    - Diese Werte landen in `larp-settings.ini`. Zurück auf Standard heißt, der Schlüssel fliegt raus und geht per Reset auf `default`.
+    - Dazu der Heck-Zusatzdurchgang für FSR-FG: `VPASS=1` setzt `LARP_FG_VEHICLE_PASS=1`.
+  - „Menü beim Start“ an/aus. Aus heißt, der Start geht danach direkt. Das Menü kommt mit `--menu` zurück.
+- Gespeichert wird in `~/.config/leonuesen/larp.conf` (`PROFILE`, `FG`, `CAP`, `MENU`, `VPASS`, `GAME`, optional `PROTONPATH`, `HOME_DIR`, `CACHE_DIR`, `OVERLAY`).
 - Daten: Prefix, Spielstände und Cache liegen unter `~/.local/share/leonuesen/larp/` (`prefix/`, `home/`, `logs/`). Jeder Start wird in `logs/starts.log` protokolliert.
 - Profile stehen in `profiles/<name>.env` (Konsole, FSR-Stufe, Budgets, Grenzen) und `profiles/<name>.ini`.
   - Die `.ini`-Grafikschlüssel landen bei jedem Start in larps `settings.ini`.
@@ -119,5 +127,13 @@ larp belegt mehr Grafikspeicher (7,0–7,6 von 8 GB, wir ~5–6 GB). Das ist wah
      - Mit test.6 hat das Heck beim Fahren laut Besitzer noch geschmiert (09.12.).
      - test.8, erster Start (09.12.): Shader übersetzt und Pipelines fertig in etwa 5 min (89 253 Pipelines). FSR-FG startet trotz „Windows 10“, im Log stehen „car fix: on“ und „vehicle pass: off“. Im Stand (andere Stelle als am Morgen): Basis Ø 30.5 bei 4840 Draws, 59 Bilder/s angezeigt, kein Absturz. Der Exit-Code 1 kommt vom Beenden durch die Bench.
      - Offen: Der Besitzer fährt mit test.8, einmal so und einmal mit `LARP_FG_VEHICLE_PASS=1`.
+   - test.9 (09.12.): `v1.3.1-linux-rc.1` eingemischt (release/linux-v1.3.1 @ efd8157c), ohne Konflikt.
+     - Neu darin:
+       - Tiled-Schatten-Fix für 32-Lane-Hosts (#432).
+       - Schnellerer erster Start: Shader werden nicht mehr doppelt übersetzt (#4434).
+       - Bild-Zeilen (Vignette, Filmkorn, Linsenreflexe, FOV, HDR).
+       - Jede Minute eine Session-Watch-Zeile in play.log (fps, Warten auf die Karte, Speicher je Pool). Die Zeile hilft beim fps-Einbruch auf 8-GB-Karten (#3789), `LARP_SESSION_WATCH=0` schaltet sie ab.
+     - Beim ersten Start wird einmal alles neu übersetzt.
+     - Für die fps bringt 1.3.1 nichts. Der CFG-Pass #3758 ist erst auf main, mit voller Cache-Auswirkung, und macht die Shader nur 0,06 % kleiner.
      - #3169 (Kopien gepackt, 430 MB weniger auf der 6600 XT) ist unter Wine absichtlich aus, also nichts für uns.
    - Offene Perf-PRs (#3945 MVFG/Queues, #3906 Pacing-Jitter, #4042 ReBAR-Upload) erst nach dem Merge oben ansehen.

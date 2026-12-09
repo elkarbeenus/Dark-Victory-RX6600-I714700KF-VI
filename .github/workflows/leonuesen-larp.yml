@@ -18,10 +18,10 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  BASE_TAG: v1.3.0
-  BASE_ZIP: larp-v1.3.0-linux-linux-FULL.zip
-  BASE_SHA256: 42d5b11d2e86e531f76470e1449bd21944e72e65a7ecc9f38112c673b10b13fd
-  BASE_COMMIT: 9583b790ebb20a7156f4e5c223cc51347438efcb
+  BASE_TAG: v1.3.1-linux-rc.1
+  BASE_ZIP: larp-v1.3.1-linux-rc.1-linux-FULL.zip
+  BASE_SHA256: e27a8c3d2918f3cf56008ed19552faa116ef9152154286615fca54f77c082c47
+  BASE_COMMIT: efd8157c269eb5c8f051a1e2dae8dd2f25c197ad
 
 jobs:
   # Seconds, before the expensive build: the scripts parse, the launcher's dry run and the AppDir assembly
@@ -55,6 +55,18 @@ jobs:
           dry; grep -q '^small_cull_threshold = 4' "$ini"
           rm "$t/cfg/leonuesen/larp-settings.ini"; dry
           grep -q '^small_cull_threshold = default' "$ini" && grep -q '^rt_dynamic_shadows = off' "$ini"
+          # The menu with a scripted kdialog: no game beside the AppImage, so the folder dialog comes first;
+          # then picture extras (vignette off, car pass on, 100 degrees) and start.
+          mkdir -p "$t/kd" "$t/g/x/files" "$t/far" && mv "$t/files/game_scarlett_master.exe" "$t/g/x/files/"
+          printf '#!/bin/bash\nn=$(cat "$KD_Q.n" 2>/dev/null || echo 1); echo $((n+1)) > "$KD_Q.n"; printf "%%b\\n" "$(sed -n "${n}p" "$KD_Q")"\n' > "$t/kd/kdialog"; chmod +x "$t/kd/kdialog"
+          printf '%s\n' "$t/g/x" extras 'film_grain\nlens_flares\nvpass' 100 start > "$t/kd/q"
+          PATH="$t/kd:$PATH" KD_Q="$t/kd/q" DISPLAY=:0 XDG_CONFIG_HOME="$t/cfg2" XDG_DATA_HOME="$t/data2" APPIMAGE="$t/far/x.AppImage" \
+            PROTONPATH="$t/steam/Proton - Experimental" PROFILE=6600xt FG=fsr bash -u "$t/ad/AppRun" --print > "$t/kd/out" 2>&1
+          grep -q 'x\\files\\game_scarlett_master.exe' "$t/kd/out"
+          grep -q '^VPASS=1' "$t/cfg2/leonuesen/larp.conf" && grep -q "^GAME=\"$t/g/x/files/game_scarlett_master.exe\"" "$t/cfg2/leonuesen/larp.conf"
+          ini2="$t/data2/leonuesen/larp/home/data/7952987A/settings.ini"
+          grep -q '^vignette = off' "$ini2" && grep -q '^fov_third_vehicle = 100' "$ini2" && ! grep -q '^film_grain' "$ini2"
+          mv "$t/g/x/files/game_scarlett_master.exe" "$t/files/"
           APPIMAGETOOL=true bash leonuesen/appimage/build.sh "$t/Larp" check "$t/out"
           echo check ok
 
@@ -127,7 +139,7 @@ jobs:
         run: |
           gh release create "$GITHUB_REF_NAME" "$OUT" "$OUT.sha256" --prerelease \
             --title "Leonuesen larp $GITHUB_REF_NAME" \
-            --notes "Test build of the larp line (larpcity/larp ${BASE_TAG} plus our changes). Leonuesen-larp-x86_64.AppImage: put it beside the files/ folder and start it (menu: profile 6600 XT / 9070 / auto, frame generation off / Lossless x2 / FSR). The zip: unpack, then Larp/leonuesen/start.sh. Source under GPL-3.0: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/tree/${GITHUB_SHA}"
+            --notes "Test build of the larp line (larpcity/larp ${BASE_TAG} plus our changes). Leonuesen-larp-x86_64.AppImage: put it beside the files/ folder (or choose the game folder in its menu) and start it (menu: game folder, profile 6600 XT / 9070 / auto, frame generation off / Lossless / FSR / MVFG, frame cap, picture extras: vignette, film grain, lens flares, field of view, FSR car pass). The zip: unpack, then Larp/leonuesen/start.sh. Source under GPL-3.0: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/tree/${GITHUB_SHA}"
 
   appimage:
     needs: build
