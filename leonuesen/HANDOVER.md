@@ -1,10 +1,11 @@
 # Leonuesen-Linie `larp`: Übergabe
 
-Stand 08.12.2026. Dieser Zweig ist die neue Hauptlinie des Besitzers. Er wurde am 08.12. entschieden, nach dem Vergleich unten.
+Stand 09.12.2026. Dieser Zweig ist die neue Hauptlinie des Besitzers. Er wurde am 08.12. entschieden, nach dem Vergleich unten.
 
 ## Herkunft und Lizenz
 
-- Basis ist [larpcity/larp](https://github.com/larpcity/larp), Tag `v1.2.6-linux-rc.2` (Commit `7531692`), mit voller Historie. Genau dieser Stand wurde am 08.12. getestet.
+- Basis ist [larpcity/larp](https://github.com/larpcity/larp), anfangs Tag `v1.2.6-linux-rc.2` (Commit `7531692`, am 08.12. getestet), mit voller Historie.
+- Ab test.8 (09.12.): `release/linux-v1.3.0` (Commit `9583b79`, das stabile v1.3.0 für Linux) ist eingemischt. Der Workflow legt larp.exe ins offizielle Paket `larp-v1.3.0-linux-linux-FULL.zip`. Beim ersten Start werden die Shader einmal neu übersetzt, Pipelines nur für etwa 51 Programme.
 - Lizenz: GPL-3.0 (`LICENSE`). Lizenz, Urheberangaben und Historie bleiben unverändert. Eigene Änderungen kommen als eigene Commits obendrauf.
 - larps eigene Regeln stehen in `AGENTS.md`, z. B. keine Binärdateien, keine Spieldaten, keine geschützten Spieltitel in Commits. Sie gelten hier mit.
 - **Keine PRs, Issues oder Kommentare bei larpcity/larp.** Das verbietet die Regel des Besitzers „keine PRs in fremde Repos“. Neue larp-Stände holen wir nur ab (`git fetch https://github.com/larpcity/larp …`).
@@ -110,4 +111,11 @@ larp belegt mehr Grafikspeicher (7,0–7,6 von 8 GB, wir ~5–6 GB). Das ist wah
      - Im Log stehen „car fix: on“ und „AMD's passes swapped for ours“.
      - Stand mit FSR-FG: Basis Ø 32.7, 70 Bilder/s angezeigt, kein Absturz.
      - Offen: Der Besitzer fährt mit test.6 und prüft, ob das Heck noch schmiert.
+   - **09.12., test.8:** v1.3.0 Linux eingemischt (Konflikt nur in `build.rs`, beide Teile behalten). Er bringt #1937: `lod_scale`/`object_detail_distance` gilt jetzt dauerhaft. Vorher setzte das Spiel den Wert beim Start auf 1.0 zurück, deshalb brachte unser Test mit 0.5 am 08.12. nichts. Der Besitzer will aber keine Bildverluste, die Sichtweite bleibt also auf default.
+     - Der Heck-Fix ist auf den neuen Stapel getauscht: PR #4132 mit #4130, der neuen Fassung von #3969 und #3968. Unsere alten Picks wurden dafür durch die Upstream-Fassung ersetzt.
+       - #4130 hält bei niedriger Basis-fps die Markierung des eigenen Autos zwischen echten Bildern, zieht keinen Strich mehr am unteren Rand und hält den Schatten ruhig.
+       - #4132 ist ein eigener Durchgang über das erzeugte Bild am eigenen Auto, nur mit `LARP_FG_VEHICLE_PASS=1`.
+       - In `fsrfg.rs` und `dlssfg.rs` gab es dieselben Konflikte wie in test.6, gelöst wie dort.
+     - Mit test.6 hat das Heck beim Fahren laut Besitzer noch geschmiert (09.12.).
+     - #3169 (Kopien gepackt, 430 MB weniger auf der 6600 XT) ist unter Wine absichtlich aus, also nichts für uns.
    - Offene Perf-PRs (#3945 MVFG/Queues, #3906 Pacing-Jitter, #4042 ReBAR-Upload) erst nach dem Merge oben ansehen.

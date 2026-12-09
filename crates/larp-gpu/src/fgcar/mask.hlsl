@@ -52,6 +52,11 @@ float ZoomPx(int2 p)
 
 // The most a car pixel may move between real frames, in render pixels.
 static const float StillPx = 4.0f;
+// A pixel the previous frame marked as the car stays a candidate while it moves
+// at most this: at a low frame rate the car shifts further than StillPx between
+// real frames (steering, bumps), and without a seed the fixes drop out for that
+// frame.
+static const float HeldPx = 24.0f;
 // Where the chase camera holds the car, in fractions of the screen.
 static const float2 Anchor = float2(0.5f, 0.75f);
 // No seed further from Anchor than this, in fractions of the screen's height.
@@ -175,9 +180,14 @@ float StripWeight(int2 p, uint4 box, int below, int side, bool previous)
     return best;
 }
 
+bool Held(int2 p)
+{
+    return BeforeValid != 0 && MarkBefore.Load(int3(p, 0)) != 0 && MotionPx(p) <= HeldPx + ZoomPx(p);
+}
+
 bool Candidate(uint2 p)
 {
-    return FromAnchor(p) <= AnchorReach * float(RenderSize.y) && Body(int2(p)) && Still(int2(p));
+    return FromAnchor(p) <= AnchorReach * float(RenderSize.y) && Body(int2(p)) && (Still(int2(p)) || Held(int2(p)));
 }
 
 // Distance from Anchor in the high 12 bits, nearness in the low 20.

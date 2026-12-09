@@ -18,10 +18,10 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  BASE_TAG: v1.2.6-linux-rc.2
-  BASE_ZIP: larp-v1.2.6-linux-rc.2-linux-FULL.zip
-  BASE_SHA256: 4ce3604e056550bbc28b702da19ef875a957c4ed18d24f5b6b50a91b5b0906dc
-  BASE_COMMIT: 7531692b4a9f5af73311c6f89a891a54cb6a4164
+  BASE_TAG: v1.3.0
+  BASE_ZIP: larp-v1.3.0-linux-linux-FULL.zip
+  BASE_SHA256: 42d5b11d2e86e531f76470e1449bd21944e72e65a7ecc9f38112c673b10b13fd
+  BASE_COMMIT: 9583b790ebb20a7156f4e5c223cc51347438efcb
 
 jobs:
   # Seconds, before the expensive build: the scripts parse, the launcher's dry run and the AppDir assembly

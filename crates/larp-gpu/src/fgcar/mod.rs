@@ -11,10 +11,19 @@
 //!   leans toward the real frames where they disagree next to the car.
 //! - `LARP_FG_EDGE_FIX`: a screen-edge fade, against the smeared band along
 //!   the screen's edges while the camera moves.
+//! - `LARP_FG_VEHICLE_PASS=1` (off unless set): after AMD's generation of one
+//!   frame, [`compose`] lays a halfway picture of our own over it around
+//!   the player's own vehicle and its sun shadow, made from both real frames.
+//!   Other vehicles and people are left to AMD's frame. It runs only while
+//!   the player drives or rides; on foot the card skips it. With it on,
+//!   `LARP_FG_CAR_SHADOW`'s guess is left out.
 //!
 //! FSR 3.1's generator in the shipped DLL only; FSR 4's ML generator is left alone.
 
+pub(crate) mod compose;
 pub(crate) mod mask;
+#[cfg(feature = "diagnostics")]
+pub(crate) mod shadowcheck;
 pub(crate) mod swap;
 
 use std::sync::OnceLock;
@@ -32,6 +41,17 @@ pub(crate) fn edge_on() -> bool {
 pub(crate) fn shadow_on() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     *ON.get_or_init(|| on() && switch("LARP_FG_CAR_SHADOW", "car fix's shadow"))
+}
+
+/// The vehicle pass ([`compose`]): off unless `LARP_FG_VEHICLE_PASS` says on.
+pub(crate) fn vehicle_on() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| {
+        let on = std::env::var("LARP_FG_VEHICLE_PASS")
+            .is_ok_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "on" | "true" | "yes"));
+        tracing::info!("FSR frame generation vehicle pass: {}", if on { "on" } else { "off" });
+        on
+    })
 }
 
 pub(crate) fn wanted() -> swap::Wanted {

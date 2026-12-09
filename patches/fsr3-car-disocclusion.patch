@@ -15,10 +15,10 @@ index 27c8cb3..15f2532 100644
  
  ///////////////////////////////////////////////
 diff --git a/Kits/FidelityFX/framegeneration/fsr3/include/gpu/frameinterpolation/ffx_frameinterpolation_common.h b/Kits/FidelityFX/framegeneration/fsr3/include/gpu/frameinterpolation/ffx_frameinterpolation_common.h
-index e32cff9..56a8c17 100644
+index e32cff9..bfb8bbe 100644
 --- a/Kits/FidelityFX/framegeneration/fsr3/include/gpu/frameinterpolation/ffx_frameinterpolation_common.h
 +++ b/Kits/FidelityFX/framegeneration/fsr3/include/gpu/frameinterpolation/ffx_frameinterpolation_common.h
-@@ -366,6 +366,42 @@ void LoadInpaintedGameFieldMv(FfxFloat32x2 fUv, out VectorFieldEntry vfElement)
+@@ -366,6 +366,88 @@ void LoadInpaintedGameFieldMv(FfxFloat32x2 fUv, out VectorFieldEntry vfElement)
      vfElement.bPosOutside = !IsUvInside(fUv + vfElement.fMotionVector);
      vfElement.fVelocity   = length(vfElement.fMotionVector);
  }
@@ -58,11 +58,57 @@ index e32cff9..56a8c17 100644
 +        }
 +    }
 +}
++
++// LARP: at the screen's edges one real frame's lookup leaves the screen, and
++// the forward-splatted field has a hole there as wide as the motion: at a low
++// frame rate, a large part of the screen. The coarse fill's vector is too slow
++// there. Take instead the nearest real vector toward the screen's middle that
++// leaves the screen the same way, so the other frame's lookup is the right one
++// and the picture stays interpolated up to the edge.
++void LarpFillGameMvInward(FfxFloat32x2 fUv, inout VectorFieldEntry vfElement)
++{
++    if (!vfElement.bInPainted || !(vfElement.bPosOutside || vfElement.bNegOutside))
++    {
++        return;
++    }
++    const FfxInt32x2 iSize = RenderSize();
++    const FfxFloat32x2 fPx = fUv * FfxFloat32x2(iSize);
++    const FfxFloat32x2 fToMiddle = 0.5f * FfxFloat32x2(iSize) - fPx;
++    const FfxFloat32 fFar = length(fToMiddle);
++    if (fFar < 1.0f)
++    {
++        return;
++    }
++    const FfxFloat32x2 fStep = fToMiddle / fFar * FfxFloat32(ffxMax(1, iSize.y / 270));
++    for (FfxInt32 k = 1; k <= 96; ++k)
++    {
++        const FfxInt32x2 iTap = FfxInt32x2(fPx + fStep * FfxFloat32(k));
++        if (any(iTap < FfxInt32x2(0, 0)) || any(iTap >= iSize))
++        {
++            break;
++        }
++        VectorFieldEntry inner;
++        UnpackVectorFieldEntries(LoadGameFieldMv(iTap), inner);
++        if (inner.bValid)
++        {
++            const FfxBoolean bNegOutside = !IsUvInside(fUv - inner.fMotionVector);
++            const FfxBoolean bPosOutside = !IsUvInside(fUv + inner.fMotionVector);
++            if ((bNegOutside && vfElement.bNegOutside) || (bPosOutside && vfElement.bPosOutside))
++            {
++                vfElement.fMotionVector = inner.fMotionVector;
++                vfElement.bNegOutside   = bNegOutside;
++                vfElement.bPosOutside   = bPosOutside;
++                vfElement.fVelocity     = length(vfElement.fMotionVector);
++                return;
++            }
++        }
++    }
++}
  #endif
  #endif
  
 diff --git a/Kits/FidelityFX/framegeneration/fsr3/include/gpu/frameinterpolation/ffx_frameinterpolation_disocclusion_mask.h b/Kits/FidelityFX/framegeneration/fsr3/include/gpu/frameinterpolation/ffx_frameinterpolation_disocclusion_mask.h
-index 0cecc1d..b437e64 100644
+index 0cecc1d..3a61e71 100644
 --- a/Kits/FidelityFX/framegeneration/fsr3/include/gpu/frameinterpolation/ffx_frameinterpolation_disocclusion_mask.h
 +++ b/Kits/FidelityFX/framegeneration/fsr3/include/gpu/frameinterpolation/ffx_frameinterpolation_disocclusion_mask.h
 @@ -115,6 +115,103 @@ FfxFloat32 ComputeDepthClip(FfxUInt32 estimatedIndex, FfxFloat32x2 fUvSample, Ff
@@ -169,7 +215,7 @@ index 0cecc1d..b437e64 100644
  void computeDisocclusionMask(FfxInt32x2 iPxPos)
  {
      FfxFloat32 fDilatedDepth = LoadEstimatedInterpolationFrameDepth(iPxPos);
-@@ -124,6 +221,13 @@ void computeDisocclusionMask(FfxInt32x2 iPxPos)
+@@ -124,6 +221,15 @@ void computeDisocclusionMask(FfxInt32x2 iPxPos)
  
      VectorFieldEntry gameMv;
      LoadInpaintedGameFieldMv(fDepthUv, gameMv);
@@ -180,13 +226,31 @@ index 0cecc1d..b437e64 100644
 +        LarpFillGameMvBelow(fDepthUv, gameMv);
 +    }
 +#endif
++    // LARP: the same vector the interpolation pass takes at the screen's edges.
++    LarpFillGameMvInward(fDepthUv, gameMv);
  
      const FfxFloat32 fDepthClipInterpolatedToPrevious   = 1.0f - ComputeDepthClip(0, fDepthUv + gameMv.fMotionVector, fDilatedDepth);
      const FfxFloat32 fDepthClipInterpolatedToCurrent    = 1.0f - ComputeDepthClip(1, fDepthUv - gameMv.fMotionVector, fDilatedDepth);
-@@ -139,6 +243,41 @@ void computeDisocclusionMask(FfxInt32x2 iPxPos)
+@@ -139,6 +245,57 @@ void computeDisocclusionMask(FfxInt32x2 iPxPos)
      const FfxInt32x2 iSamplePosCurrent = FfxInt32x2((fDepthUv - fSrcMotionVector) * RenderSize());
      fDisocclusionMask.y = ffxSaturate(fDisocclusionMask.y + FfxFloat32(!IsOnScreen(iSamplePosCurrent, RenderSize())));
  
++    // LARP: the interpolated frame's depth is splatted from the current frame
++    // only, so where the current frame's lookup leaves the screen it holds
++    // nothing (far), and the previous frame reads as hidden. The interpolation
++    // then had neither frame and took the current one as it is, below a
++    // straight line across the screen as high as the road's motion. At that
++    // edge the previous frame is taken as seen; the car's rule below still
++    // rejects it where it lands on the car.
++    const FfxFloat32x2 fCurrentPx = (fDepthUv - gameMv.fMotionVector) * FfxFloat32x2(RenderSize());
++    const FfxBoolean bCurrentAtEdge = gameMv.bNegOutside
++        || any(FFX_LESS_THAN(fCurrentPx, ffxBroadcast2(8.0f)))
++        || any(FFX_GREATER_THAN(fCurrentPx, FfxFloat32x2(RenderSize()) - 8.0f));
++    if (bCurrentAtEdge && !gameMv.bPosOutside)
++    {
++        fDisocclusionMask.x = 1.0f;
++    }
++
 +    FfxFloat32 fZone = 0.0f;
 +#if defined(FFX_FRAMEINTERPOLATION_BIND_SRV_DISTORTION_FIELD)
 +    // LARP: where only one real frame's lookup lands on the car, this pixel

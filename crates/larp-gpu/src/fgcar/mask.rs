@@ -150,18 +150,20 @@ impl Shared {
 
 /// The heap's tables that no list in flight names, by their first descriptor.
 /// Nothing here needs a device, so the bookkeeping is tested on its own.
-struct Tables {
+/// The vehicle pass keeps its frames' blocks of tables alike
+/// ([`super::compose`]).
+pub(super) struct Tables {
     free: Mutex<Vec<u32>>,
 }
 
 impl Tables {
     /// `count` tables of `size` descriptors each, all free.
-    fn new(count: u32, size: u32) -> Tables {
+    pub(super) fn new(count: u32, size: u32) -> Tables {
         Tables { free: Mutex::new((0..count).rev().map(|t| t * size).collect()) }
     }
 
     /// A free table, or `None` while every one is named by a list in flight.
-    fn take(&'static self) -> Option<Table> {
+    pub(super) fn take(&'static self) -> Option<Table> {
         let mut free = self.free.lock().unwrap_or_else(|e| e.into_inner());
         free.pop().map(|slot| Table { slot, home: self })
     }
@@ -175,6 +177,13 @@ pub(crate) struct Table {
     home: &'static Tables,
 }
 
+impl Table {
+    /// Its first descriptor in the heap.
+    pub(super) fn slot(&self) -> u32 {
+        self.slot
+    }
+}
+
 impl Drop for Table {
     fn drop(&mut self) {
         self.home.free.lock().unwrap_or_else(|e| e.into_inner()).push(self.slot);
@@ -182,7 +191,7 @@ impl Drop for Table {
 }
 
 /// The depth and stencil plane formats of a depth texture with a stencil.
-fn plane_views(format: DXGI_FORMAT) -> Option<(DXGI_FORMAT, DXGI_FORMAT)> {
+pub(super) fn plane_views(format: DXGI_FORMAT) -> Option<(DXGI_FORMAT, DXGI_FORMAT)> {
     match format {
         DXGI_FORMAT_R32G8X24_TYPELESS | DXGI_FORMAT_D32_FLOAT_S8X24_UINT => {
             Some((DXGI_FORMAT_R32_FLOAT_X8X24_TYPELESS, DXGI_FORMAT_X32_TYPELESS_G8X24_UINT))
@@ -194,7 +203,7 @@ fn plane_views(format: DXGI_FORMAT) -> Option<(DXGI_FORMAT, DXGI_FORMAT)> {
     }
 }
 
-fn motion_view(format: DXGI_FORMAT) -> Option<DXGI_FORMAT> {
+pub(super) fn motion_view(format: DXGI_FORMAT) -> Option<DXGI_FORMAT> {
     match format {
         DXGI_FORMAT_R16G16_TYPELESS | DXGI_FORMAT_R16G16_FLOAT => Some(DXGI_FORMAT_R16G16_FLOAT),
         DXGI_FORMAT_R32G32_TYPELESS | DXGI_FORMAT_R32G32_FLOAT => Some(DXGI_FORMAT_R32G32_FLOAT),
@@ -455,5 +464,20 @@ mod tests {
         crate::dlssfg::release_finished(&mut retiring, 7);
         assert!(retiring.is_empty());
         assert_eq!(tables.take().map(|t| t.slot), Some(slot));
+    }
+
+    /// Every pass of the mask compiles as `Shared::new` builds it, including
+    /// the seeds held from the previous frame. D3DCompile needs no device, so
+    /// this runs without a GPU.
+    #[test]
+    fn every_mask_pass_compiles() {
+        assert!(SOURCE.contains("HeldPx"), "the shader holds the previous frame's seeds");
+        for pass in 0..PASSES {
+            let source = format!("#define PASS {pass}
+{SOURCE}");
+            let code = crate::host::compile(&source, windows::core::s!("main"), windows::core::s!("cs_5_1"))
+                .unwrap_or_else(|e| panic!("mask pass {pass} did not compile: {e}"));
+            assert!(!code.is_empty(), "mask pass {pass} compiled to nothing");
+        }
     }
 }
