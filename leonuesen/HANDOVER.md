@@ -2,6 +2,76 @@
 
 Stand 09.12.2026 (test.9). Dieser Zweig ist die neue Hauptlinie des Besitzers. Er wurde am 08.12. entschieden, nach dem Vergleich unten.
 
+## Handheld (Zweig `handheld`, ab 09.12.2026)
+
+- `handheld` ist am 09.12. 1:1 aus `larp` test.9 (`52d05f1`) entstanden. Ziel ist die Legion Go S mit 16 GB.
+  - Release: `leonuesen-handheld-city`.
+  - Dateien: `Leonuesen-handheld-x86_64.AppImage` und `Leonuesen-handheld-city.zip`.
+  - Tags `leonuesen-handheld-<name>` bauen. Derselbe Tag noch einmal gepusht ersetzt das Release.
+- Gerät: Ryzen Z2 Go (4 Kerne Zen 3+, 8 Threads), Radeon 680M mit 12 RDNA-2-CUs, 16 GB LPDDR5X-6400 für alles, 8" mit 1920×1200 und 48–120 Hz VRR.
+  - Grob ein Drittel der Rechenleistung der 6600 XT, ohne Infinity Cache und mit etwa 100 statt 256 GB/s.
+  - Die 16 GB teilen sich SteamOS, das Spiel und die Grafik. Der feste Grafikteil (BIOS „UMA Frame Buffer Size“, Auto/4G/6G/8G) fehlt in `MemTotal`.
+- Erwartung, nicht gemessen: 12–18 fps Basis mit unserem Profil. Erstes Ziel ist ein sicherer Start, der die 16 GB nicht sprengt, mit ruhiger 30er-Grenze.
+- Geändert sind nur der Launcher und die Profile. `larp.exe` und die Ersatz-Shader sind dieselben wie bei test.9, der Shader-Cache bleibt also gültig.
+
+### Profil `legiongos` (`leonuesen/appimage/profiles/legiongos.env` und `.ini`)
+
+- Series S, `--stream-budget 2000` und kein Kartenbudget.
+  - Auf geteiltem Speicher ist die „Karte“ nur der BIOS-Anteil, der Rest läuft in denselben RAM.
+  - larps automatisches Budget wäre ein Drittel des BIOS-Anteils, also 0,7–2,7 GB je nach Einstellung.
+- Ausgabe 1280×720 (`resolution`), das kleinste Format, das das Spiel kennt. Das Display bzw. gamescope skaliert hoch, mit schmalen Balken oben und unten (16:9 auf 16:10).
+- Renderstufe FSR balanced (etwa 736×416) und Schärfe 0.3.
+- Grenze 30, auch mit Frame Generation (FSR-FG zeigt dann bis 60).
+- `texture_detail = 1`: gestreamte Texturen eine Stufe gröber, etwa ¾ weniger Speicher für die nächsten Texturen.
+- Die Schlüssel des 6600-XT-Profils plus `volumetrics_quality`, `global_illumination_quality` und `water_quality` auf low. Auf der 6600 XT lag das im Rauschen, auf 12 CUs zählt die Pixelarbeit mehr.
+- `object_detail_distance = 0.75`: weniger Objekte in der Ferne, also weniger Draws und weniger Speicher. Das gilt seit v1.3.0 (#1937).
+  - Auf dem PC wollte der Besitzer keine Bildverluste, auf 8" sollte es kaum auffallen.
+  - Zurück geht es mit `object_detail_distance = default` in `~/.config/leonuesen/larp-settings.ini`.
+- Umgebung:
+  - `LARP_UMA=1`: larp erkennt geteilten Speicher sonst nur bei höchstens 4 GB BIOS-Anteil.
+  - 4 DirectStorage-Threads statt 10 (larps eigene Grenze auf UMA).
+  - 32 GB DirectStorage-Speicher auf der Platte statt 64.
+  - Lossless im Performance-Modus mit flow 0.5.
+- Compile-Threads: larp nimmt auf UMA von sich aus nur 2 (ein Viertel der 8 Threads), jeder Thread kostet etwa 0,5 GB. Der erste Start dauert deshalb deutlich länger als die ~5 min auf dem PC.
+
+### Launcher (`AppRun`), neu ab dieser Linie
+
+- Auto-Profil, in dieser Reihenfolge:
+  1. `legiongos`, wenn DMI eine Legion Go S meldet (`LENOVO` mit 83L3/83N6/83Q2/83Q3 oder „Legion Go S …“) oder die Karte eine AMD-APU ist (680M, 780M/740M, 890M, 8060S, Steam Deck).
+  2. Sonst `9070` ab 12 GB auf der Karte.
+  3. Sonst `6600xt`.
+  - Vorher wäre die Go S als „6600 XT“ mit 7-GB-Kartenbudget gestartet.
+- Menü:
+  - Kopfzeile mit Gerät, geteiltem Speicher, BIOS-Anteil und Swap.
+  - Warnung unter 8 GB Swap, die auch in `logs/starts.log` steht.
+  - Neue Wahl „Renderstufe“ (`UPSCALE=auto|quality|balanced|performance` in `larp.conf`). auto heißt der Wert des Profils.
+- Profile können neu setzen:
+  - `DS_WORKERS` und `DS_CACHE_GB` für DirectStorage.
+  - `PROFILE_ENV="KEY=wert …"`. Die Umgebung gewinnt.
+- Profilwechsel: Ein Schlüssel, den das letzte Profil geschrieben hat und das neue nicht schreibt, geht einmal auf `default` (`profile-keys.list` neben `user-keys.list`). Ein Wechsel `legiongos` → `6600xt` behält also nicht 1280×720.
+- Der CI-Check spielt eine Go S, ein Steam Deck und den PC mit gefälschtem `/sys` und `/proc` durch (`LEONUESEN_DMI_DIR`, `LEONUESEN_DRM_DIR`, `LEONUESEN_MEMINFO`).
+
+### Einrichten auf der Go S
+
+1. In Steam „Proton Experimental“ installieren. `Leonuesen-handheld-x86_64.AppImage` ausführbar machen und neben `files/` legen. Alternativ den Spielordner im Menü wählen.
+2. Das AppImage als Nicht-Steam-Spiel hinzufügen und im Spielmodus starten. Das Menü geht per Touchscreen, mit `--no-menu` in den Startoptionen startet es direkt.
+3. Swap: mindestens 8 GB, besser 16 GB. Die Kopfzeile im Menü zeigt den aktuellen Wert. Zuerst mit `swapon --show` prüfen, dass die Swap-Datei `/home/swapfile` ist. Dann im Desktop-Modus (Konsole, braucht ein sudo-Passwort):
+   `sudo swapoff /home/swapfile && sudo dd if=/dev/zero of=/home/swapfile bs=1M count=16384 status=progress && sudo chmod 600 /home/swapfile && sudo mkswap /home/swapfile && sudo swapon /home/swapfile`
+   Alternativ geht es mit CryoUtilities.
+4. BIOS „UMA Frame Buffer Size“: Auto lassen, zum Vergleich 4G. 6G und 8G nehmen dem Spiel RAM weg. Das Profil erzwingt den UMA-Modus in jedem Fall.
+5. Zum Testen am Netzteil spielen, im Steam-Schnellmenü unter Leistung die TDP-Grenze hoch bzw. aus. Den ersten Start (Shader und Pipelines) einmal am Netzteil durchlaufen lassen.
+6. Messen: F9 zeigt die Leistungsanzeige. `~/.local/share/leonuesen/larp/home/play.log` hat jede Minute eine Session-Watch-Zeile (fps, Speicher je Pool), `logs/starts.log` jeden Start. `--bench` braucht xdotool und spectacle, geht also nur im Desktop-Modus.
+
+### Offen (Handheld)
+
+1. Erster Start auf der Go S messen: Zeit bis ins Spiel, Basis-fps, Speicher laut Session Watch, Swap-Nutzung, Abstürze.
+2. Dann vergleichen:
+   - Renderstufe performance gegen balanced.
+   - FSR-FG, MVFG und Lossless x2 bei niedriger Basis.
+   - `LARP_UMA_SINGLE_COPY=1` (larp, experimentell, spart gespiegelte Puffer).
+3. Reicht der Speicher: `texture_detail = default` oder ein höheres Stream-Budget probieren.
+4. Steam Deck mit demselben Profil probieren (schwächer: 8 CUs, 88 GB/s).
+
 ## Herkunft und Lizenz
 
 - Basis ist [larpcity/larp](https://github.com/larpcity/larp), anfangs Tag `v1.2.6-linux-rc.2` (Commit `7531692`, am 08.12. getestet), mit voller Historie.
@@ -101,7 +171,7 @@ larp belegt mehr Grafikspeicher (7,0–7,6 von 8 GB, wir ~5–6 GB). Das ist wah
 ## Regeln (Besitzer)
 
 - Antworten an den Besitzer auf Deutsch, kurz und locker.
-- Push nur auf `larp` (neu, 08.12. freigegeben), `xmem` und `6600xt`. Nie auf `main`. Backup: `git push -f https://github.com/elkarbeenus/test HEAD:larp`.
+- Push nur auf `larp` (neu, 08.12. freigegeben), `handheld` (09.12. freigegeben), `xmem` und `6600xt`. Nie auf `main`. Backup: `git push -f https://github.com/elkarbeenus/test HEAD:larp`.
 - Wenn der Besitzer nach dem Spielen „done“ schreibt: larp sofort beenden (`pkill -f 'Larp\\bin\\larp\.exe'`), bevor das Spiel neu speichert. Eigene larp-Läufe darf ich selbst beenden.
 - Immer nur ein Spiel gleichzeitig. Keine Paketinstallation (umu, winetricks), kein sudo, nichts unter /sys schreiben.
 

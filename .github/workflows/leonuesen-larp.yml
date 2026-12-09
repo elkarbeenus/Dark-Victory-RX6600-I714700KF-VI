@@ -1,23 +1,26 @@
-name: Leonuesen larp build
+name: Leonuesen handheld build
 
-# Builds larp.exe and the replacement shaders from this branch and publishes a
-# pre-release: the official larp FULL package this line is based on, with our
-# larp.exe, our shaders and the leonuesen/ scripts in it. Started by pushing a
-# tag larp-v<version>-test.<n> (workflow_dispatch would need the file on the
-# default branch, which this line does not touch).
+# Handheld line (branch handheld, from larp test.9): builds larp.exe and the
+# replacement shaders from this branch and publishes a pre-release: the official
+# larp FULL package this line is based on, with our larp.exe, our shaders and the
+# leonuesen/ scripts in it, plus the AppImage with the Legion Go S profile.
+# Started by pushing a tag leonuesen-handheld-<name> (workflow_dispatch would need
+# the file on the default branch, which this line does not touch). Pushing the
+# same tag again replaces the release.
 on:
   push:
-    branches: [larp]
-    tags: ['larp-v*']
+    branches: [handheld]
+    tags: ['leonuesen-handheld-*']
 
 permissions:
   contents: write
 
 concurrency:
-  group: leonuesen-larp-${{ github.ref }}
+  group: leonuesen-handheld-${{ github.ref }}
   cancel-in-progress: true
 
 env:
+  APPIMAGE_NAME: Leonuesen-handheld
   BASE_TAG: v1.3.1-linux-rc.1
   BASE_ZIP: larp-v1.3.1-linux-rc.1-linux-FULL.zip
   BASE_SHA256: e27a8c3d2918f3cf56008ed19552faa116ef9152154286615fca54f77c082c47
@@ -25,7 +28,7 @@ env:
 
 jobs:
   # Seconds, before the expensive build: the scripts parse, the launcher's dry run and the AppDir assembly
-  # work on a stand-in package. Runs on every push to larp; the build below only for a tag.
+  # work on a stand-in package. Runs on every push to handheld; the build below only for a tag.
   check:
     runs-on: ubuntu-latest
     steps:
@@ -42,7 +45,7 @@ jobs:
           touch "$t/Larp/bin/larp.exe" "$t/files/game_scarlett_master.exe"
           printf '#!/bin/sh\n' > "$t/steam/Proton - Experimental/proton"; chmod +x "$t/steam/Proton - Experimental/proton"
           mkdir -p "$t/ad" && cp -r leonuesen/appimage/profiles "$t/ad/" && cp leonuesen/appimage/AppRun "$t/ad/" && mkdir -p "$t/ad/larp" && cp -r "$t/Larp/." "$t/ad/larp/"
-          for p in 6600xt 9070; do for fg in off lsfg2 fsr mvfg; do
+          for p in 6600xt 9070 legiongos; do for fg in off lsfg2 fsr mvfg; do
             XDG_CONFIG_HOME="$t/cfg" XDG_DATA_HOME="$t/data" GAME="$t/files/game_scarlett_master.exe" PROTONPATH="$t/steam/Proton - Experimental" \
               PROFILE=$p FG=$fg bash -u "$t/ad/AppRun" --no-menu --print 2>&1 | grep -q 'larp.exe" run' || { [[ $fg == lsfg2 ]] && echo "lsfg2 needs lsfg-vk (fine on the runner)"; [[ $fg == lsfg2 ]] || exit 1; }
           done; done
@@ -67,6 +70,33 @@ jobs:
           ini2="$t/data2/leonuesen/larp/home/data/7952987A/settings.ini"
           grep -q '^vignette = off' "$ini2" && grep -q '^fov_third_vehicle = 100' "$ini2" && ! grep -q '^film_grain' "$ini2"
           mv "$t/g/x/files/game_scarlett_master.exe" "$t/files/"
+          # Handheld: a stand-in Legion Go S (DMI 83L3, Radeon 680M with a 4 GB carve-out, 12 GB RAM, 1 GB
+          # swap) picks legiongos by itself, with its environment, settings and the swap warning.
+          hw="$t/hw"; mkdir -p "$hw/dmi" "$hw/drm/card1/device"
+          echo LENOVO > "$hw/dmi/sys_vendor"; echo 83L3 > "$hw/dmi/product_name"; echo 'Legion Go S 8ARP1' > "$hw/dmi/product_version"
+          echo 0x1002 > "$hw/drm/card1/device/vendor"; echo 0x1681 > "$hw/drm/card1/device/device"
+          echo $((4 << 30)) > "$hw/drm/card1/device/mem_info_vram_total"
+          printf 'MemTotal:       12000000 kB\nSwapTotal:       1048572 kB\n' > "$hw/meminfo"
+          go() { XDG_CONFIG_HOME="$t/cfg3" XDG_DATA_HOME="$t/data3" GAME="$t/files/game_scarlett_master.exe" PROTONPATH="$t/steam/Proton - Experimental" \
+            LEONUESEN_DMI_DIR="$hw/dmi" LEONUESEN_DRM_DIR="$hw/drm" LEONUESEN_MEMINFO="$hw/meminfo" bash -u "$t/ad/AppRun" --no-menu --print "$@" 2>&1; }
+          go > "$t/go.out"; cat "$t/go.out"
+          grep -q 'profile=legiongos card=Radeon 680M (Z2 Go)' "$t/go.out"
+          grep -q 'device=Legion Go S ram=11718MB swap=1023MB uma=1 dstorage=4x/32GB' "$t/go.out"
+          grep -q 'scale=balanced args=--console series-s --stream-budget 2000' "$t/go.out"
+          grep -q 'cap=30 ' "$t/go.out" && grep -q 'WARNUNG: Nur 1 GB Swap' "$t/go.out"
+          ini3="$t/data3/leonuesen/larp/home/data/7952987A/settings.ini"
+          grep -q '^resolution = 1280x720' "$ini3" && grep -q '^texture_detail = 1' "$ini3" && grep -q '^object_detail_distance = 0.75' "$ini3"
+          # UPSCALE from larp.conf wins over the profile's render size.
+          mkdir -p "$t/cfg3/leonuesen"; echo UPSCALE=performance > "$t/cfg3/leonuesen/larp.conf"
+          go > "$t/go.out"; grep -q 'scale=performance ' "$t/go.out"
+          # Switching to the 6600 XT profile puts the handheld-only keys back to default.
+          PROFILE=6600xt go >/dev/null
+          grep -q '^resolution = default' "$ini3" && grep -q '^texture_detail = default' "$ini3" && grep -q '^rt_dynamic_shadows = off' "$ini3"
+          # Steam Deck (Van Gogh) is an APU too: legiongos; the PC stand-in (RX 6600 XT, 8 GB, generic DMI) stays 6600xt.
+          echo Valve > "$hw/dmi/sys_vendor"; echo 0x163f > "$hw/drm/card1/device/device"; rm "$t/cfg3/leonuesen/larp.conf"
+          go > "$t/go.out"; grep -q 'profile=legiongos card=Steam Deck GPU' "$t/go.out"
+          echo 'ASUSTeK COMPUTER INC.' > "$hw/dmi/sys_vendor"; echo 0x73ff > "$hw/drm/card1/device/device"; echo $((8 << 30)) > "$hw/drm/card1/device/mem_info_vram_total"
+          go > "$t/go.out"; grep -q 'profile=6600xt card=RX 6600 / 6600 XT vram=8192MB' "$t/go.out"
           APPIMAGETOOL=true bash leonuesen/appimage/build.sh "$t/Larp" check "$t/out"
           echo check ok
 
@@ -113,7 +143,7 @@ jobs:
           cp leonuesen/*.sh leonuesen/HANDOVER.md pkg/Larp/leonuesen/
           cp leonuesen/shim/umu-run pkg/Larp/leonuesen/shim/
           {
-            echo "Leonuesen larp ${GITHUB_REF_NAME}"
+            echo "Leonuesen handheld ${GITHUB_REF_NAME} (Legion Go S 16 GB profile: legiongos)"
             echo "Commit: ${GITHUB_SHA}"
             echo "Base: larpcity/larp ${BASE_TAG} (${BASE_ZIP}, sha256 ${BASE_SHA256})"
             echo "larp.exe SHA-256: $(sha256sum pkg/Larp/bin/larp.exe | cut -d' ' -f1)"
@@ -121,7 +151,7 @@ jobs:
             echo "License: GPL-3.0 (LICENSE.txt); source: https://github.com/${GITHUB_REPOSITORY}/tree/${GITHUB_SHA}"
           } > pkg/Larp/LEONUESEN.txt
           cat pkg/Larp/LEONUESEN.txt
-          out="Leonuesen-larp-${GITHUB_REF_NAME}.zip"
+          out="Leonuesen-handheld-${GITHUB_REF_NAME#leonuesen-handheld-}.zip"
           (cd pkg && 7z a -tzip -mx=7 "../$out" Larp >/dev/null)
           sha256sum "$out" > "$out.sha256"
           echo "OUT=$out" >> "$GITHUB_ENV"
@@ -137,9 +167,20 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" "$OUT" "$OUT.sha256" --prerelease \
-            --title "Leonuesen larp $GITHUB_REF_NAME" \
-            --notes "Test build of the larp line (larpcity/larp ${BASE_TAG} plus our changes). Leonuesen-larp-x86_64.AppImage: put it beside the files/ folder (or choose the game folder in its menu) and start it (menu: game folder, profile 6600 XT / 9070 / auto, frame generation off / Lossless / FSR / MVFG, frame cap, picture extras: vignette, film grain, lens flares, field of view, FSR car pass). The zip: unpack, then Larp/leonuesen/start.sh. Source under GPL-3.0: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/tree/${GITHUB_SHA}"
+          set -euo pipefail
+          src="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/tree/${GITHUB_SHA}"
+          cat > notes.md <<NOTES
+          Handheld build of the larp line for the **Lenovo Legion Go S (16 GB)**: larpcity/larp ${BASE_TAG} plus our changes, branch \`handheld\`. Not yet tested on the device.
+
+          **${APPIMAGE_NAME}-x86_64.AppImage:** put it beside the \`files/\` folder (or choose the game folder in its menu) and start it, best as a non-Steam game in Game Mode. On a Legion Go S, a Steam Deck or another AMD APU it picks the \`legiongos\` profile by itself: Series S, 1280x720 output, FSR balanced, 30 fps cap, textures one level coarser, heavy GPU effects low, shared-memory mode, 4 DirectStorage workers. The menu also has profile, frame generation, frame cap, render size (FSR quality / balanced / performance) and picture extras. At least 8 GB of swap are recommended. Details: leonuesen/HANDOVER.md, section "Handheld".
+
+          **Deutsch:** Handheld-Build für die **Legion Go S (16 GB)**, noch nicht auf dem Gerät getestet. AppImage neben \`files/\` legen und starten, am besten als Nicht-Steam-Spiel im Spielmodus. Auf der Go S, dem Steam Deck und anderen AMD-APUs wählt es das Profil \`legiongos\` selbst. Mindestens 8 GB Swap empfohlen.
+
+          The zip: unpack, then Larp/leonuesen/start.sh (desktop line, without the handheld profile). Source under GPL-3.0: ${src}
+          NOTES
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then gh release delete "$GITHUB_REF_NAME" --yes; fi
+          gh release create "$GITHUB_REF_NAME" "$OUT" "$OUT.sha256" --prerelease --verify-tag \
+            --title "$GITHUB_REF_NAME" --notes-file notes.md
 
   appimage:
     needs: build
@@ -160,9 +201,9 @@ jobs:
           chmod +x appimagetool
           mkdir pkg && (cd pkg && 7z x -y ../dl/*.zip >/dev/null)
           APPIMAGETOOL="$PWD/appimagetool" bash leonuesen/appimage/build.sh pkg/Larp "$GITHUB_REF_NAME" out
-          (cd out && sha256sum Leonuesen-larp-x86_64.AppImage > Leonuesen-larp-x86_64.AppImage.sha256 && ls -la)
+          (cd out && sha256sum "$APPIMAGE_NAME-x86_64.AppImage" > "$APPIMAGE_NAME-x86_64.AppImage.sha256" && ls -la)
 
       - name: Add to the pre-release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload "$GITHUB_REF_NAME" out/Leonuesen-larp-x86_64.AppImage out/Leonuesen-larp-x86_64.AppImage.sha256 --repo "$GITHUB_REPOSITORY"
+        run: gh release upload "$GITHUB_REF_NAME" "out/$APPIMAGE_NAME-x86_64.AppImage" "out/$APPIMAGE_NAME-x86_64.AppImage.sha256" --repo "$GITHUB_REPOSITORY"
