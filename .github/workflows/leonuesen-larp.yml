@@ -4,12 +4,14 @@ name: Leonuesen handheld build
 # replacement shaders from this branch and publishes a pre-release: the official
 # larp FULL package this line is based on, with our larp.exe, our shaders and the
 # leonuesen/ scripts in it, plus the AppImage with the Legion Go S profile.
-# Started by pushing a tag leonuesen-handheld-<name> (workflow_dispatch would need
-# the file on the default branch, which this line does not touch). Pushing the
-# same tag again replaces the release.
+# Started by pushing a tag leonuesen-handheld-<name>, or a branch
+# handheld-release/leonuesen-handheld-<name> where tags cannot be pushed (as with
+# xmem-release/ before): the release job then makes the tag itself on that commit.
+# workflow_dispatch would need the file on the default branch, which this line
+# does not touch. Pushing the same tag or release branch again replaces the release.
 on:
   push:
-    branches: [handheld]
+    branches: [handheld, 'handheld-release/**']
     tags: ['leonuesen-handheld-*']
 
 permissions:
@@ -102,7 +104,7 @@ jobs:
 
   build:
     needs: check
-    if: startsWith(github.ref, 'refs/tags/')
+    if: startsWith(github.ref, 'refs/tags/') || startsWith(github.ref, 'refs/heads/handheld-release/')
     runs-on: windows-latest
     env:
       CARGO_TERM_COLOR: always
@@ -124,6 +126,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          TAG="${GITHUB_REF_NAME#handheld-release/}"
+          [[ "$TAG" == leonuesen-handheld-* ]] || { echo "release name $TAG: must start with leonuesen-handheld-"; exit 1; }
+          echo "TAG=$TAG" >> "$GITHUB_ENV"
           curl -fsSL -o base.zip "https://github.com/larpcity/larp/releases/download/$BASE_TAG/$BASE_ZIP"
           echo "$BASE_SHA256  base.zip" | sha256sum -c -
           mkdir pkg && (cd pkg && 7z x -y ../base.zip >/dev/null)
@@ -143,7 +148,7 @@ jobs:
           cp leonuesen/*.sh leonuesen/HANDOVER.md pkg/Larp/leonuesen/
           cp leonuesen/shim/umu-run pkg/Larp/leonuesen/shim/
           {
-            echo "Leonuesen handheld ${GITHUB_REF_NAME} (Legion Go S 16 GB profile: legiongos)"
+            echo "Leonuesen handheld ${TAG} (Legion Go S 16 GB profile: legiongos)"
             echo "Commit: ${GITHUB_SHA}"
             echo "Base: larpcity/larp ${BASE_TAG} (${BASE_ZIP}, sha256 ${BASE_SHA256})"
             echo "larp.exe SHA-256: $(sha256sum pkg/Larp/bin/larp.exe | cut -d' ' -f1)"
@@ -151,7 +156,7 @@ jobs:
             echo "License: GPL-3.0 (LICENSE.txt); source: https://github.com/${GITHUB_REPOSITORY}/tree/${GITHUB_SHA}"
           } > pkg/Larp/LEONUESEN.txt
           cat pkg/Larp/LEONUESEN.txt
-          out="Leonuesen-handheld-${GITHUB_REF_NAME#leonuesen-handheld-}.zip"
+          out="Leonuesen-handheld-${TAG#leonuesen-handheld-}.zip"
           (cd pkg && 7z a -tzip -mx=7 "../$out" Larp >/dev/null)
           sha256sum "$out" > "$out.sha256"
           echo "OUT=$out" >> "$GITHUB_ENV"
@@ -178,9 +183,15 @@ jobs:
 
           The zip: unpack, then Larp/leonuesen/start.sh (desktop line, without the handheld profile). Source under GPL-3.0: ${src}
           NOTES
-          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then gh release delete "$GITHUB_REF_NAME" --yes; fi
-          gh release create "$GITHUB_REF_NAME" "$OUT" "$OUT.sha256" --prerelease --verify-tag \
-            --title "$GITHUB_REF_NAME" --notes-file notes.md
+          # A pushed tag stays; from a release branch the tag is ours and moves to this commit.
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            if gh release view "$TAG" >/dev/null 2>&1; then gh release delete "$TAG" --yes; fi
+            gh release create "$TAG" "$OUT" "$OUT.sha256" --prerelease --verify-tag --title "$TAG" --notes-file notes.md
+          else
+            if gh release view "$TAG" >/dev/null 2>&1; then gh release delete "$TAG" --yes --cleanup-tag; fi
+            gh api -X DELETE "repos/$GITHUB_REPOSITORY/git/refs/tags/$TAG" >/dev/null 2>&1 || true
+            gh release create "$TAG" "$OUT" "$OUT.sha256" --prerelease --target "$GITHUB_SHA" --title "$TAG" --notes-file notes.md
+          fi
 
   appimage:
     needs: build
@@ -200,10 +211,10 @@ jobs:
           curl -fsSL -o appimagetool https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
           chmod +x appimagetool
           mkdir pkg && (cd pkg && 7z x -y ../dl/*.zip >/dev/null)
-          APPIMAGETOOL="$PWD/appimagetool" bash leonuesen/appimage/build.sh pkg/Larp "$GITHUB_REF_NAME" out
+          APPIMAGETOOL="$PWD/appimagetool" bash leonuesen/appimage/build.sh pkg/Larp "${GITHUB_REF_NAME#handheld-release/}" out
           (cd out && sha256sum "$APPIMAGE_NAME-x86_64.AppImage" > "$APPIMAGE_NAME-x86_64.AppImage.sha256" && ls -la)
 
       - name: Add to the pre-release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload "$GITHUB_REF_NAME" "out/$APPIMAGE_NAME-x86_64.AppImage" "out/$APPIMAGE_NAME-x86_64.AppImage.sha256" --repo "$GITHUB_REPOSITORY"
+        run: gh release upload "${GITHUB_REF_NAME#handheld-release/}" "out/$APPIMAGE_NAME-x86_64.AppImage" "out/$APPIMAGE_NAME-x86_64.AppImage.sha256" --repo "$GITHUB_REPOSITORY"

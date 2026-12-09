@@ -5,14 +5,14 @@
 - **Download:** pre-release `leonuesen-handheld-city`, file `Leonuesen-handheld-x86_64.AppImage`. Put it beside the game folder `files/` (or choose the folder in its menu) and add it to Steam as a non-Steam game. It needs Steam's Proton Experimental.
 - **Profile `legiongos`:** picked automatically on a Legion Go S, a Steam Deck or another AMD APU. It uses Series S, 1280×720 output, FSR balanced, a 30 fps cap, textures one level coarser, heavy GPU effects on low, shared-memory mode and fewer DirectStorage threads.
 - **Recommended:** at least 8 GB of swap. Not yet tested on the device.
-- **Build:** pushing a tag `leonuesen-handheld-<name>` builds and publishes the release ([workflow](.github/workflows/leonuesen-larp.yml)). Setup, reasoning and open points: [leonuesen/HANDOVER.md](leonuesen/HANDOVER.md), section "Handheld".
+- **Build:** pushing a tag `leonuesen-handheld-<name>`, or a branch `handheld-release/leonuesen-handheld-<name>` (the workflow then makes the tag), builds and publishes the release ([workflow](.github/workflows/leonuesen-larp.yml)). Setup, reasoning and open points: [leonuesen/HANDOVER.md](leonuesen/HANDOVER.md), section "Handheld".
 
 **Deutsch:** Dieser Zweig ist die `larp`-Linie unten (test.9), angepasst an die Legion Go S mit 16 GB geteiltem Speicher (Ryzen Z2 Go, Radeon 680M). Nur Launcher und Profile sind anders, `larp.exe` und die Ersatz-Shader sind gleich.
 
 - **Download:** Pre-Release `leonuesen-handheld-city`, Datei `Leonuesen-handheld-x86_64.AppImage`. Neben den Spielordner `files/` legen (oder den Ordner im Menü wählen) und als Nicht-Steam-Spiel hinzufügen. Proton Experimental muss in Steam installiert sein.
 - **Profil `legiongos`:** wird auf der Legion Go S, dem Steam Deck und anderen AMD-APUs automatisch gewählt. Es nutzt Series S, Ausgabe 1280×720, FSR balanced, eine Grenze von 30 fps, Texturen eine Stufe gröber, schwere GPU-Effekte auf low, den Modus für geteilten Speicher und weniger DirectStorage-Threads.
 - **Empfohlen:** mindestens 8 GB Swap. Auf dem Gerät noch nicht getestet.
-- **Bauen:** Ein Tag `leonuesen-handheld-<name>` baut und veröffentlicht das Release. Einrichtung, Begründung und offene Punkte stehen in [leonuesen/HANDOVER.md](leonuesen/HANDOVER.md), Abschnitt „Handheld“.
+- **Bauen:** Ein Tag `leonuesen-handheld-<name>` oder ein Branch `handheld-release/leonuesen-handheld-<name>` baut und veröffentlicht das Release. Beim Branch legt der Workflow den Tag selbst an. Einrichtung, Begründung und offene Punkte stehen in [leonuesen/HANDOVER.md](leonuesen/HANDOVER.md), Abschnitt „Handheld“.
 
 ---
 

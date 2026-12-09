@@ -7,7 +7,9 @@ Stand 09.12.2026 (test.9). Dieser Zweig ist die neue Hauptlinie des Besitzers. E
 - `handheld` ist am 09.12. 1:1 aus `larp` test.9 (`52d05f1`) entstanden. Ziel ist die Legion Go S mit 16 GB.
   - Release: `leonuesen-handheld-city`.
   - Dateien: `Leonuesen-handheld-x86_64.AppImage` und `Leonuesen-handheld-city.zip`.
-  - Tags `leonuesen-handheld-<name>` bauen. Derselbe Tag noch einmal gepusht ersetzt das Release.
+  - Gebaut wird durch einen Tag `leonuesen-handheld-<name>`.
+  - Wo Tags nicht gepusht werden dürfen (Cloud-Sitzung, HTTP 403), geht es über einen Branch `handheld-release/leonuesen-handheld-<name>`. Der Workflow legt den Tag dann selbst auf diesen Commit, wie früher bei `xmem-release/`.
+  - Ein erneuter Push ersetzt das Release, beim Branch wandert auch der Tag mit.
 - Gerät: Ryzen Z2 Go (4 Kerne Zen 3+, 8 Threads), Radeon 680M mit 12 RDNA-2-CUs, 16 GB LPDDR5X-6400 für alles, 8" mit 1920×1200 und 48–120 Hz VRR.
   - Grob ein Drittel der Rechenleistung der 6600 XT, ohne Infinity Cache und mit etwa 100 statt 256 GB/s.
   - Die 16 GB teilen sich SteamOS, das Spiel und die Grafik. Der feste Grafikteil (BIOS „UMA Frame Buffer Size“, Auto/4G/6G/8G) fehlt in `MemTotal`.
