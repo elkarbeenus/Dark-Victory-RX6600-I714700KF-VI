@@ -117,5 +117,7 @@ larp belegt mehr Grafikspeicher (7,0–7,6 von 8 GB, wir ~5–6 GB). Das ist wah
        - #4132 ist ein eigener Durchgang über das erzeugte Bild am eigenen Auto, nur mit `LARP_FG_VEHICLE_PASS=1`.
        - In `fsrfg.rs` und `dlssfg.rs` gab es dieselben Konflikte wie in test.6, gelöst wie dort.
      - Mit test.6 hat das Heck beim Fahren laut Besitzer noch geschmiert (09.12.).
+     - test.8, erster Start (09.12.): Shader übersetzt und Pipelines fertig in etwa 5 min (89 253 Pipelines). FSR-FG startet trotz „Windows 10“, im Log stehen „car fix: on“ und „vehicle pass: off“. Im Stand (andere Stelle als am Morgen): Basis Ø 30.5 bei 4840 Draws, 59 Bilder/s angezeigt, kein Absturz. Der Exit-Code 1 kommt vom Beenden durch die Bench.
+     - Offen: Der Besitzer fährt mit test.8, einmal so und einmal mit `LARP_FG_VEHICLE_PASS=1`.
      - #3169 (Kopien gepackt, 430 MB weniger auf der 6600 XT) ist unter Wine absichtlich aus, also nichts für uns.
    - Offene Perf-PRs (#3945 MVFG/Queues, #3906 Pacing-Jitter, #4042 ReBAR-Upload) erst nach dem Merge oben ansehen.
