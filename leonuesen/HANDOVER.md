@@ -140,5 +140,11 @@ larp belegt mehr Grafikspeicher (7,0–7,6 von 8 GB, wir ~5–6 GB). Das ist wah
        - Im Stand Basis 29.9 ms Median, 31.4 ms@6000 Draws (test.8 lag bei 31.0, also gleich), 61–66 Bilder/s angezeigt.
        - Kein Absturz, dieselben zwei Warnungen wie bei test.8 (SDL3, Overlay-Blend).
        - Session watch nach 5 min: 6.8 GB auf der Karte (Budget 7.3), 0.87 GB im PC-Speicher.
+     - Fahrten des Besitzers (09.12. abends, 6600 XT, FSR-FG; Basis-ms aus linearer Anpassung über die Draws):
+       - test.6 (Morgen, 3 min): 33.8 ms@6000 und 45.9 ms@10000 Draws, Median 52 Bilder/s angezeigt.
+       - test.9 mit Heck-Fix (1.2 min): 36.5 und 51.1 ms, 53 Bilder/s. Fühlte sich „bisschen schlechter“ an.
+       - test.9 mit `LARP_FG_CAR_FIX=0` (20 min): 37.6 und 51.1 ms, 54 Bilder/s. Bei Action bricht es stärker ein.
+       - Ergebnis: Der Heck-Fix kostet nichts Messbares. Die ~10 % gegenüber test.6 kommen entweder von 1.3.x oder von anderen Strecken und Szenen. Ungeklärt, ein A/B von test.7 gegen test.9 an derselben Stelle fehlt noch.
+       - Das Spiel läuft in einem Fenster mit 1823×990, die FG-Bilder werden also verkleinert. Ob das vor 1.3.0 auch so war, ist unbekannt (die Warnung gibt es erst seit 1.3.0).
      - #3169 (Kopien gepackt, 430 MB weniger auf der 6600 XT) ist unter Wine absichtlich aus, also nichts für uns.
    - Offene Perf-PRs (#3945 MVFG/Queues, #3906 Pacing-Jitter, #4042 ReBAR-Upload) erst nach dem Merge oben ansehen.
