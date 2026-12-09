@@ -11,12 +11,15 @@
 #   ... --print                               only show what would start
 #   ... -- <larp args>                        extra arguments for larp run
 #
-# larp.conf (all optional): PROFILE=auto|6600xt|9070  FG=off|fsr|mvfg|lsfg2|lsfg3  CAP=auto|off|30|40|60
+# larp.conf (all optional): PROFILE=auto|6600xt|9070|legiongos  FG=off|fsr|mvfg|lsfg2|lsfg3
+#   CAP=auto|off|30|40|60  UPSCALE=auto|quality|balanced|performance (FSR render size; auto = the profile's)
 #   MENU=1|0  OVERLAY=small|off  GAME=/path/game_scarlett_master.exe  PROTONPATH=/path/to/Proton
 #   VPASS=0|1 (LARP_FG_VEHICLE_PASS, the car pass after FSR frame generation; test)
 #   HOME_DIR=... (data+cache, default ~/.local/share/leonuesen/larp/home)  CACHE_DIR=... (cache alone)
+# Auto profile: legiongos on a Legion Go S (DMI) or another AMD APU, 9070 from 12 GB on the card, else 6600xt.
 # Graphics keys of the profile go into larp's settings.ini at every start; own values in
-# ~/.config/leonuesen/larp-settings.ini (key = value) win over the profile.
+# ~/.config/leonuesen/larp-settings.ini (key = value) win over the profile. A key the last profile wrote
+# and the current one does not write goes back to default once.
 set -uo pipefail
 HERE="$(cd "$(dirname "$(readlink -f "$0")")" && pwd -P)"
 LARP_DIR="$HERE/larp"
@@ -46,15 +49,16 @@ done
 
 # --- saved choices (environment wins over the file) ---
 conf_get() { [[ -f "$CONF" ]] && sed -n "s/^[[:space:]]*$1=\"\{0,1\}\([^\"]*\)\"\{0,1\}[[:space:]]*$/\1/p" "$CONF" | tail -n 1; }
-for k in PROFILE FG CAP MENU OVERLAY GAME PROTONPATH HOME_DIR CACHE_DIR VPASS; do
+for k in PROFILE FG CAP MENU OVERLAY GAME PROTONPATH HOME_DIR CACHE_DIR VPASS UPSCALE; do
   [[ -n "${!k:-}" ]] || printf -v "$k" '%s' "$(conf_get "$k")"
 done
 PROFILE="${PROFILE:-auto}" FG="${FG:-off}" CAP="${CAP:-auto}" MENU="${MENU:-1}" OVERLAY="${OVERLAY:-small}" VPASS="${VPASS:-0}"
+UPSCALE="${UPSCALE:-auto}"
 conf_save() {
   mkdir -p "$CONF_DIR"
   local tmp="$CONF.tmp" k
-  { [[ -f "$CONF" ]] && grep -v -E '^[[:space:]]*(PROFILE|FG|CAP|MENU|VPASS|GAME)=' "$CONF"
-    for k in PROFILE FG CAP MENU VPASS; do echo "$k=${!k}"; done
+  { [[ -f "$CONF" ]] && grep -v -E '^[[:space:]]*(PROFILE|FG|CAP|MENU|VPASS|UPSCALE|GAME)=' "$CONF"
+    for k in PROFILE FG CAP MENU VPASS UPSCALE; do echo "$k=${!k}"; done
     [[ -n "${GAME:-}" ]] && echo "GAME=\"$GAME\""; } > "$tmp" && mv "$tmp" "$CONF"
 }
 # The user's own settings.ini keys (larp-settings.ini): set one, or drop it with an empty value (then the
@@ -88,9 +92,12 @@ pick_game() { # folder dialog until a folder with the game is chosen or the dial
   return 1
 }
 
-# --- card: the AMD card with the most memory ---
+# --- card: the AMD card with the most memory; on an APU that is its fixed carve-out from the RAM ---
+# LEONUESEN_DRM_DIR, LEONUESEN_DMI_DIR and LEONUESEN_MEMINFO stand in for /sys and /proc in the CI check.
+DRM_DIR="${LEONUESEN_DRM_DIR:-/sys/class/drm}" DMI_DIR="${LEONUESEN_DMI_DIR:-/sys/class/dmi/id}"
+MEMINFO="${LEONUESEN_MEMINFO:-/proc/meminfo}"
 CARD_NAME="unknown" CARD_VRAM_MB=0
-for d in /sys/class/drm/card[0-9]*/device; do
+for d in "$DRM_DIR"/card[0-9]*/device; do
   [[ -r "$d/vendor" ]] || continue
   v="$(cat "$d/vendor")"; m=0
   [[ -r "$d/mem_info_vram_total" ]] && m=$(( $(cat "$d/mem_info_vram_total") / 1048576 ))
@@ -99,22 +106,52 @@ for d in /sys/class/drm/card[0-9]*/device; do
     CARD_NAME="$v:$(cat "$d/device" 2>/dev/null)"
   fi
 done
+CARD_APU=0
 case "$CARD_NAME" in
   *:0x73ff|*:0x73e0|*:0x73e1|*:0x73e3) CARD_LABEL="RX 6600 / 6600 XT" ;;
   *:0x7550|*:0x7551) CARD_LABEL="RX 9070 / 9070 XT" ;;
+  0x1002:0x1681) CARD_LABEL="Radeon 680M (Z2 Go)" CARD_APU=1 ;;
+  0x1002:0x15bf|0x1002:0x15c8|0x1002:0x1900|0x1002:0x1901) CARD_LABEL="Radeon 780M/740M (Z1 Extreme / Z1)" CARD_APU=1 ;;
+  0x1002:0x150e) CARD_LABEL="Radeon 890M (Z2 Extreme)" CARD_APU=1 ;;
+  0x1002:0x1586) CARD_LABEL="Radeon 8060S (Strix Halo)" CARD_APU=1 ;;
+  0x1002:0x163f|0x1002:0x1435) CARD_LABEL="Steam Deck GPU" CARD_APU=1 ;;
   *) CARD_LABEL="$CARD_NAME" ;;
 esac
-if (( CARD_VRAM_MB >= 12000 )); then AUTO_PROFILE=9070; else AUTO_PROFILE=6600xt; fi
+# --- device: a Legion Go S by its DMI data (product names as in the Linux kernel's quirk lists) ---
+dmi() { cat "$DMI_DIR/$1" 2>/dev/null; }
+DEVICE=""
+if [[ "$(dmi sys_vendor)" == LENOVO ]]; then
+  case "$(dmi product_name)" in 83L3|83N6|83Q2|83Q3) DEVICE="Legion Go S" ;; esac
+  [[ "$(dmi product_version)" == "Legion Go S"* ]] && DEVICE="Legion Go S"
+fi
+[[ -z "$DEVICE" && "$CARD_APU" == 1 ]] && DEVICE="AMD-APU"
+mem_mb() { awk -v k="$1:" '$1 == k { print int($2 / 1024) }' "$MEMINFO" 2>/dev/null; }
+RAM_MB="$(mem_mb MemTotal)" SWAP_MB="$(mem_mb SwapTotal)"
+RAM_MB="${RAM_MB:-0}" SWAP_MB="${SWAP_MB:-0}"
+gb() { echo $(( ($1 + 512) / 1024 )); }
+if [[ -n "$DEVICE" ]]; then AUTO_PROFILE=legiongos
+elif (( CARD_VRAM_MB >= 12000 )); then AUTO_PROFILE=9070
+else AUTO_PROFILE=6600xt; fi
+# What the menu shows about the machine. On an APU the system's RAM (MemTotal) is without the carve-out.
+if [[ -n "$DEVICE" ]]; then
+  HW_LABEL="Gerät: $DEVICE, $CARD_LABEL, Speicher $(gb $((RAM_MB + CARD_VRAM_MB))) GB geteilt ($(gb "$CARD_VRAM_MB") GB fest für die Grafik), Swap $(gb "$SWAP_MB") GB"
+else
+  HW_LABEL="Karte: $CARD_LABEL, $(gb "$CARD_VRAM_MB") GB"
+fi
+# 16 GB shared hold SteamOS, the title and its graphics: without enough swap a peak ends the game.
+SWAP_LOW=""
+[[ -n "$DEVICE" ]] && (( SWAP_MB < 8000 )) && SWAP_LOW="Nur $(gb "$SWAP_MB") GB Swap: mit 16 GB geteiltem Speicher können Spitzen das Spiel beenden. Empfohlen sind mindestens 8 GB Swap (siehe HANDOVER.md, Handheld)."
 
 # --- menu ---
 find_game
 on() { [[ "$1" == "$2" ]] && echo on || echo off; }
-setup_dialogs() { # profile, frame generation, frame cap
-  local p f c
-  p=$(kdialog --title "Leonuesen larp" --radiolist "Karte erkannt: $CARD_LABEL, $(( (CARD_VRAM_MB + 512) / 1024 )) GB\nProfil:" \
+setup_dialogs() { # profile, frame generation, frame cap, render size
+  local p f c s
+  p=$(kdialog --title "Leonuesen larp" --radiolist "$HW_LABEL\nProfil:" \
       auto "Automatisch ($AUTO_PROFILE)" "$(on "$PROFILE" auto)" \
       6600xt "RX 6600 XT (8 GB, Series S, Speicherbremse)" "$(on "$PROFILE" 6600xt)" \
-      9070 "RX 9070 (16 GB, Series X)" "$(on "$PROFILE" 9070)") || return 0
+      9070 "RX 9070 (16 GB, Series X)" "$(on "$PROFILE" 9070)" \
+      legiongos "Legion Go S / Handheld (16 GB geteilt, Series S, 720p, Grenze 30)" "$(on "$PROFILE" legiongos)") || return 0
   PROFILE="$p"
   f=$(kdialog --title "Leonuesen larp" --radiolist "Frame Generation:" \
       off "Aus" "$(on "$FG" off)" \
@@ -123,11 +160,17 @@ setup_dialogs() { # profile, frame generation, frame cap
       fsr "FSR Frame Generation 2x (larp, am flüssigsten)" "$(on "$FG" fsr)" \
       mvfg "MVFG 2x (larp, kein Schmieren am Auto)" "$(on "$FG" mvfg)") || return 0
   FG="$f"
-  c=$(kdialog --title "Leonuesen larp" --radiolist "Bildraten-Grenze (Auto: 30 mit Lossless auf der 6600 XT, sonst 60):" \
+  c=$(kdialog --title "Leonuesen larp" --radiolist "Bildraten-Grenze (Auto: Handheld 30, 6600 XT 60 und 30 mit Lossless, 9070 60 und 40 mit Lossless):" \
       auto "Auto" "$(on "$CAP" auto)" \
       30 "30" "$(on "$CAP" 30)" 40 "40" "$(on "$CAP" 40)" 60 "60" "$(on "$CAP" 60)" \
       off "keine (larp-Standard)" "$(on "$CAP" off)") || return 0
   CAP="$c"
+  s=$(kdialog --title "Leonuesen larp" --radiolist "Renderstufe (FSR rechnet mit diesem Teil der Ausgabe je Seite und skaliert hoch):" \
+      auto "Profil-Standard (Handheld und 6600 XT: balanced, 9070: quality)" "$(on "$UPSCALE" auto)" \
+      quality "Quality (0.67, schärfer, langsamer)" "$(on "$UPSCALE" quality)" \
+      balanced "Balanced (0.58)" "$(on "$UPSCALE" balanced)" \
+      performance "Performance (0.5, schneller, weicher)" "$(on "$UPSCALE" performance)") || return 0
+  UPSCALE="$s"
 }
 fov_label() { [[ -n "$1" && "$1" != default ]] && echo "$1°" || echo "Spiel-Standard"; }
 fx_label() { [[ "$1" == off ]] && echo aus || echo an; }
@@ -155,10 +198,10 @@ if [[ -z "$NO_MENU" && ( "$MENU" == 1 || -n "$MENU_FORCE" || -z "$GAME" ) ]] && 
   [[ -n "$GAME" ]] || pick_game || exit 0
   while :; do
     vig="$(user_ini_get vignette)"; fov="$(user_ini_get fov_third_on_foot)"
-    a=$(kdialog --title "Leonuesen larp" --default start --menu "Karte: $CARD_LABEL, $(( (CARD_VRAM_MB + 512) / 1024 )) GB" \
+    a=$(kdialog --title "Leonuesen larp" --default start --menu "$HW_LABEL${SWAP_LOW:+\n⚠ $SWAP_LOW}" \
         start "▶ Spiel starten" \
         game "Spielordner: $(dirname "$GAME")" \
-        setup "Profil / Frame Generation / Bildrate: $PROFILE, $FG, $CAP" \
+        setup "Profil / Frame Generation / Bildrate / Renderstufe: $PROFILE, $FG, $CAP, $UPSCALE" \
         extras "Bild-Extras: Vignette $(fx_label "$vig"), Sichtfeld $(fov_label "$fov")$( [[ "$VPASS" == 1 ]] && echo ', Heck-Zusatz an')" \
         menu "Menü beim Start: $( [[ "$MENU" == 1 ]] && echo 'zeigen' || echo 'aus (direkt starten; wieder mit --menu)')") || exit 0
     case "$a" in
@@ -172,14 +215,25 @@ if [[ -z "$NO_MENU" && ( "$MENU" == 1 || -n "$MENU_FORCE" || -z "$GAME" ) ]] && 
   done
 fi
 [[ "$PROFILE" == auto ]] && PROFILE="$AUTO_PROFILE"
-[[ -f "$HERE/profiles/$PROFILE.env" ]] || die "Profil $PROFILE gibt es nicht (auto, 6600xt, 9070)"
+[[ -f "$HERE/profiles/$PROFILE.env" ]] || die "Profil $PROFILE gibt es nicht (auto, 6600xt, 9070, legiongos)"
 
-# --- profile: CONSOLE, SCALE, LARP_ARGS, CAP_FG, CAP_NOFG and the settings file profiles/<name>.ini ---
+# --- profile: CONSOLE, SCALE, LARP_ARGS, CAP_FG, CAP_NOFG, the Lossless values, DS_WORKERS and DS_CACHE_GB
+# (DirectStorage), PROFILE_ENV (KEY=value words exported unless the environment sets KEY) and the
+# settings file profiles/<name>.ini ---
 CONSOLE="" SCALE="" LARP_ARGS="" CAP_FG=60 CAP_NOFG=60 LSFG_FLOW=0.8 LSFG_PERF=0
+DS_WORKERS=10 DS_CACHE_GB=64 PROFILE_ENV=""
 # shellcheck source=/dev/null
 . "$HERE/profiles/$PROFILE.env"
 # LEONUESEN_LARP_ARGS (environment) replaces the profile's larp arguments, for tests such as another --card-budget.
 [[ -n "${LEONUESEN_LARP_ARGS:-}" ]] && LARP_ARGS="$LEONUESEN_LARP_ARGS"
+for kv in $PROFILE_ENV; do
+  k="${kv%%=*}"; [[ -n "${!k:-}" ]] || export "${kv?}"
+done
+case "$UPSCALE" in
+  auto) ;;
+  quality|balanced|performance) SCALE="$UPSCALE" ;;
+  *) say "UPSCALE=$UPSCALE unbekannt (auto, quality, balanced, performance), nehme das Profil: $SCALE" ;;
+esac
 if [[ "$CAP" == auto ]]; then
   case "$FG" in lsfg*) RATE="$CAP_FG" ;; *) RATE="$CAP_NOFG" ;; esac
 elif [[ "$CAP" == off ]]; then RATE=""
@@ -221,18 +275,20 @@ ini_apply() { # file source
 }
 ini_keys() { [[ -f "$1" ]] && sed -n -E 's/^[[:space:]]*([A-Za-z0-9_]+)[[:space:]]*=.*/\1/p' "$1"; return 0; }
 SETTINGS="$HOME_DIR/data/$TITLE_ID/settings.ini"
-# Keys the user file set last time but no longer sets (and the profile does not set) go back to default.
-USER_KEYS="$BASE/user-keys.list"
-if [[ -f "$USER_KEYS" ]]; then
+# Keys the user file or the profile set last time but no longer set (and the other does not set) go back
+# to default: a switch from legiongos to 6600xt must not keep 1280x720 or the coarser textures.
+USER_KEYS="$BASE/user-keys.list" PROFILE_KEYS="$BASE/profile-keys.list"
+if [[ -f "$USER_KEYS" || -f "$PROFILE_KEYS" ]]; then
   keep="$(ini_keys "$HERE/profiles/$PROFILE.ini"; ini_keys "$USER_INI")"
-  while read -r k; do
+  cat "$USER_KEYS" "$PROFILE_KEYS" 2>/dev/null | sort -u | while read -r k; do
     [[ -n "$k" ]] && ! grep -qx -- "$k" <<<"$keep" && printf '%s = default\n' "$k"
-  done < "$USER_KEYS" > "$BASE/reset.ini"
+  done > "$BASE/reset.ini"
   ini_apply "$SETTINGS" "$BASE/reset.ini"; rm -f "$BASE/reset.ini"
 fi
 ini_apply "$SETTINGS" "$HERE/profiles/$PROFILE.ini"
 ini_apply "$SETTINGS" "$USER_INI"
 ini_keys "$USER_INI" > "$USER_KEYS"
+ini_keys "$HERE/profiles/$PROFILE.ini" > "$PROFILE_KEYS"
 
 # --- environment for larp ---
 export WINEDLLOVERRIDES="dxgi=n,b"
@@ -240,7 +296,7 @@ export LARP_CACHE_DIR="$(win "$CACHE_DIR")" LARP_DATA_DIR="$(win "$HOME_DIR/data
 export LARP_SHADER_REPLACE="${LARP_SHADER_REPLACE:-$(win "$LARP_DIR/bin/shader-replace")}"
 export LARP_FSR_PATH="$(win "$LARP_DIR/bin/fsr")" LARP_UPSCALER="${LARP_UPSCALER:-fsr}" LARP_UPSCALER_SCALE="${LARP_UPSCALER_SCALE:-$SCALE}"
 export AMD_VULKAN_ICD=RADV LARP_AMD_GLASS_PREPASS=1 VKD3D_CONFIG="${VKD3D_CONFIG:-pipeline_library_app_cache}"
-export LARP_DSTORAGE_WORKERS="${LARP_DSTORAGE_WORKERS:-10}" LARP_DSTORAGE_STAGING_MB="${LARP_DSTORAGE_STAGING_MB:-128}" LARP_DSTORAGE_CACHE_GB="${LARP_DSTORAGE_CACHE_GB:-64}"
+export LARP_DSTORAGE_WORKERS="${LARP_DSTORAGE_WORKERS:-$DS_WORKERS}" LARP_DSTORAGE_STAGING_MB="${LARP_DSTORAGE_STAGING_MB:-128}" LARP_DSTORAGE_CACHE_GB="${LARP_DSTORAGE_CACHE_GB:-$DS_CACHE_GB}"
 [[ -n "$RATE" ]] && export LARP_FRAME_RATE="${LARP_FRAME_RATE:-$RATE}"
 [[ "$OVERLAY" != off ]] && export LARP_PERF_OVERLAY="${LARP_PERF_OVERLAY:-$OVERLAY}"
 export DISABLE_LSFGVK=1
@@ -281,7 +337,9 @@ printf '@echo off\r\n"%s" run "%s" --execute %s > "%s" 2>&1\r\necho [larp exited
   "$(win "$LARP_DIR/bin/larp.exe")" "$(win "$GAME")" "${ARGS[*]}" "$(win "$LOG")" "$(win "$LOG")" > "$CACHE_DIR/start.cmd"
 {
   echo "$(date '+%F %T') profile=$PROFILE card=$CARD_LABEL vram=${CARD_VRAM_MB}MB fg=$FG vpass=$VPASS cap=${RATE:-none} scale=${LARP_UPSCALER_SCALE} args=${ARGS[*]}"
+  echo "  device=${DEVICE:-none} ram=${RAM_MB}MB swap=${SWAP_MB}MB uma=${LARP_UMA:-auto} dstorage=${LARP_DSTORAGE_WORKERS}x/${LARP_DSTORAGE_CACHE_GB}GB"
   echo "  game=$GAME proton=$PROTONPATH home=$HOME_DIR cache=$CACHE_DIR"
+  [[ -n "$SWAP_LOW" ]] && echo "  WARNUNG: $SWAP_LOW"
 } | tee -a "$BASE/logs/starts.log" >&2
 [[ -n "$PRINT" ]] && { cat "$CACHE_DIR/start.cmd"; exit 0; }
 

@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
-# Packs Leonuesen-larp-x86_64.AppImage from an unpacked larp package.
+# Packs <name>-x86_64.AppImage (name: APPIMAGE_NAME, default Leonuesen-larp) from an unpacked larp package.
 #   leonuesen/appimage/build.sh <Larp dir (with bin/larp.exe)> <version> [out-dir]
 # Needs appimagetool on PATH or APPIMAGETOOL=<path>.
 set -euo pipefail
 larp="$1"; version="$2"; out="${3:-.}"
 here="$(cd "$(dirname "$0")" && pwd)"
+name="${APPIMAGE_NAME:-Leonuesen-larp}"
 test -f "$larp/bin/larp.exe"
 dir="$(mktemp -d)/Leonuesen-larp.AppDir"
 mkdir -p "$dir/larp" "$dir/leonuesen" "$dir/profiles"
@@ -14,10 +15,10 @@ cp "$here/../sum.sh" "$here/../HANDOVER.md" "$dir/leonuesen/"
 cp -r "$larp/." "$dir/larp/"
 rm -rf "$dir/larp/leonuesen"
 echo "$version" > "$dir/VERSION"
-cat >"$dir/leonuesen-larp.desktop" <<'DESKTOP'
+cat >"$dir/leonuesen-larp.desktop" <<DESKTOP
 [Desktop Entry]
 Type=Application
-Name=Leonuesen larp
+Name=${name//-/ }
 Comment=Runs an Xbox Series title with larp through Proton
 Exec=AppRun
 Icon=leonuesen-larp
@@ -39,4 +40,4 @@ cat >"$dir/leonuesen-larp.svg" <<'SVG'
 SVG
 ln -s leonuesen-larp.svg "$dir/.DirIcon"
 mkdir -p "$out"
-ARCH=x86_64 "${APPIMAGETOOL:-appimagetool}" --no-appstream "$dir" "$out/Leonuesen-larp-x86_64.AppImage"
+ARCH=x86_64 "${APPIMAGETOOL:-appimagetool}" --no-appstream "$dir" "$out/$name-x86_64.AppImage"
