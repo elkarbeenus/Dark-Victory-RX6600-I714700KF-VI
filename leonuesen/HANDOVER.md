@@ -135,5 +135,10 @@ larp belegt mehr Grafikspeicher (7,0–7,6 von 8 GB, wir ~5–6 GB). Das ist wah
        - Jede Minute eine Session-Watch-Zeile in play.log (fps, Warten auf die Karte, Speicher je Pool). Die Zeile hilft beim fps-Einbruch auf 8-GB-Karten (#3789), `LARP_SESSION_WATCH=0` schaltet sie ab.
      - Beim ersten Start wird einmal alles neu übersetzt.
      - Für die fps bringt 1.3.1 nichts. Der CFG-Pass #3758 ist erst auf main, mit voller Cache-Auswirkung, und macht die Shader nur 0,06 % kleiner.
+     - Erster Start (09.12., 6600 XT, FSR-FG, Haus am Wasser):
+       - Im Spiel nach 4:45 min.
+       - Im Stand Basis 29.9 ms Median, 31.4 ms@6000 Draws (test.8 lag bei 31.0, also gleich), 61–66 Bilder/s angezeigt.
+       - Kein Absturz, dieselben zwei Warnungen wie bei test.8 (SDL3, Overlay-Blend).
+       - Session watch nach 5 min: 6.8 GB auf der Karte (Budget 7.3), 0.87 GB im PC-Speicher.
      - #3169 (Kopien gepackt, 430 MB weniger auf der 6600 XT) ist unter Wine absichtlich aus, also nichts für uns.
    - Offene Perf-PRs (#3945 MVFG/Queues, #3906 Pacing-Jitter, #4042 ReBAR-Upload) erst nach dem Merge oben ansehen.
