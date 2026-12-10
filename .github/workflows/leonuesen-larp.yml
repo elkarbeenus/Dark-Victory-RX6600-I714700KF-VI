@@ -9,6 +9,14 @@ on:
   push:
     branches: [larp]
     tags: ['larp-v*']
+  # From a cloud session, where pushing a tag is refused (10.12.2026): run it
+  # by hand on larp with the tag; the release creates the tag on this commit.
+  #   gh workflow run leonuesen-larp.yml --ref larp -f release_tag=larp-v<version>-test.<n>
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'larp-v<version>-test.<n>: build and publish this pre-release'
+        required: true
 
 permissions:
   contents: write
@@ -18,6 +26,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
+  RELEASE_TAG: ${{ github.event.inputs.release_tag || github.ref_name }}
   BASE_TAG: v1.3.1-linux-rc.3
   BASE_ZIP: larp-v1.3.1-linux-rc.3-linux-FULL.zip
   BASE_SHA256: 708469254aa466d49b430da19adcc6dede839c57970750e6b39f2d655288c999
@@ -72,7 +81,7 @@ jobs:
 
   build:
     needs: check
-    if: startsWith(github.ref, 'refs/tags/')
+    if: startsWith(github.ref, 'refs/tags/') || github.event.inputs.release_tag != ''
     runs-on: windows-latest
     env:
       CARGO_TERM_COLOR: always
@@ -113,7 +122,7 @@ jobs:
           cp leonuesen/*.sh leonuesen/HANDOVER.md pkg/Larp/leonuesen/
           cp leonuesen/shim/umu-run pkg/Larp/leonuesen/shim/
           {
-            echo "Leonuesen larp ${GITHUB_REF_NAME}"
+            echo "Leonuesen larp ${RELEASE_TAG}"
             echo "Commit: ${GITHUB_SHA}"
             echo "Base: larpcity/larp ${BASE_TAG} (${BASE_ZIP}, sha256 ${BASE_SHA256})"
             echo "larp.exe SHA-256: $(sha256sum pkg/Larp/bin/larp.exe | cut -d' ' -f1)"
@@ -121,7 +130,7 @@ jobs:
             echo "License: GPL-3.0 (LICENSE.txt); source: https://github.com/${GITHUB_REPOSITORY}/tree/${GITHUB_SHA}"
           } > pkg/Larp/LEONUESEN.txt
           cat pkg/Larp/LEONUESEN.txt
-          out="Leonuesen-larp-${GITHUB_REF_NAME}.zip"
+          out="Leonuesen-larp-${RELEASE_TAG}.zip"
           (cd pkg && 7z a -tzip -mx=7 "../$out" Larp >/dev/null)
           sha256sum "$out" > "$out.sha256"
           echo "OUT=$out" >> "$GITHUB_ENV"
@@ -137,9 +146,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" "$OUT" "$OUT.sha256" --prerelease \
-            --title "Leonuesen larp $GITHUB_REF_NAME" \
-            --notes "Test build of the larp line (larpcity/larp ${BASE_TAG} plus our changes). Leonuesen-larp-x86_64.AppImage: put it beside the files/ folder (or choose the game folder in its menu) and start it (menu: game folder, profile 6600 XT / 9070 / auto, frame generation off / Lossless / FSR / MVFG, frame cap, picture extras: vignette, film grain, lens flares, field of view, FSR car pass). The zip: unpack, then Larp/leonuesen/start.sh. Source under GPL-3.0: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/tree/${GITHUB_SHA}"
+          [[ "$RELEASE_TAG" =~ ^larp-v[0-9][0-9A-Za-z.-]*-test\.[0-9]+$ ]] || { echo "::error::$RELEASE_TAG is not larp-v<version>-test.<n>"; exit 1; }
+          gh release create "$RELEASE_TAG" "$OUT" "$OUT.sha256" --prerelease --target "$GITHUB_SHA" \
+            --title "Leonuesen larp $RELEASE_TAG" \
+            --notes "Test build of the larp line (larpcity/larp ${BASE_TAG} plus our changes). Leonuesen-larp-x86_64.AppImage: put it beside the files/ folder (or choose the game folder in its menu) and start it (menu: game folder, profile 6600 XT / 9060 XT / 9070 / auto, frame generation off / Lossless / FSR / MVFG, frame cap, picture extras: vignette, film grain, lens flares, field of view, FSR car pass). The zip: unpack, then Larp/leonuesen/start.sh. Source under GPL-3.0: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/tree/${GITHUB_SHA}"
 
   appimage:
     needs: build
@@ -159,10 +169,10 @@ jobs:
           curl -fsSL -o appimagetool https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
           chmod +x appimagetool
           mkdir pkg && (cd pkg && 7z x -y ../dl/*.zip >/dev/null)
-          APPIMAGETOOL="$PWD/appimagetool" bash leonuesen/appimage/build.sh pkg/Larp "$GITHUB_REF_NAME" out
+          APPIMAGETOOL="$PWD/appimagetool" bash leonuesen/appimage/build.sh pkg/Larp "$RELEASE_TAG" out
           (cd out && sha256sum Leonuesen-larp-x86_64.AppImage > Leonuesen-larp-x86_64.AppImage.sha256 && ls -la)
 
       - name: Add to the pre-release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload "$GITHUB_REF_NAME" out/Leonuesen-larp-x86_64.AppImage out/Leonuesen-larp-x86_64.AppImage.sha256 --repo "$GITHUB_REPOSITORY"
+        run: gh release upload "$RELEASE_TAG" out/Leonuesen-larp-x86_64.AppImage out/Leonuesen-larp-x86_64.AppImage.sha256 --repo "$GITHUB_REPOSITORY"

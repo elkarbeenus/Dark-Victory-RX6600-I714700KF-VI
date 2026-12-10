@@ -138,6 +138,9 @@ larp belegt mehr Grafikspeicher (7,0–7,6 von 8 GB, wir ~5–6 GB). Das ist wah
      Neues Profil `9060xt` (RX 9060 XT 16 GB, Navi 44 `0x7590`, Auto bei ≥ 12 GB): Series X, FSR Balanced, RT-Schatten
      aus – ein Startwert, noch nicht gemessen; der Besitzer bestellt nächste Woche eine 9060 XT 16 GB oder eine 9070.
      Eine 9060 XT mit 8 GB bekommt das 6600xt-Profil (Speicherbremse).
+     Release aus der Cloud-Sitzung: Tags pushen lehnt deren Git-Proxy ab (HTTP 403); der Workflow läuft deshalb auch
+     von Hand: `gh workflow run leonuesen-larp.yml --ref larp -f release_tag=larp-v<version>-test.<n>` (das Release legt
+     den Tag auf den Commit). Vom eigenen PC geht weiter der Tag-Push.
      - Neu darin:
        - Tiled-Schatten-Fix für 32-Lane-Hosts (#432).
        - Schnellerer erster Start: Shader werden nicht mehr doppelt übersetzt (#4434).
