@@ -11,7 +11,7 @@
 #   ... --print                               only show what would start
 #   ... -- <larp args>                        extra arguments for larp run
 #
-# larp.conf (all optional): PROFILE=auto|6600xt|9070  FG=off|fsr|mvfg|lsfg2|lsfg3  CAP=auto|off|30|40|60
+# larp.conf (all optional): PROFILE=auto|6600xt|9060xt|9070  FG=off|fsr|mvfg|lsfg2|lsfg3  CAP=auto|off|30|40|60
 #   MENU=1|0  OVERLAY=small|off  GAME=/path/game_scarlett_master.exe  PROTONPATH=/path/to/Proton
 #   VPASS=0|1 (LARP_FG_VEHICLE_PASS, the car pass after FSR frame generation; test)
 #   HOME_DIR=... (data+cache, default ~/.local/share/leonuesen/larp/home)  CACHE_DIR=... (cache alone)
@@ -102,9 +102,13 @@ done
 case "$CARD_NAME" in
   *:0x73ff|*:0x73e0|*:0x73e1|*:0x73e3) CARD_LABEL="RX 6600 / 6600 XT" ;;
   *:0x7550|*:0x7551) CARD_LABEL="RX 9070 / 9070 XT" ;;
+  *:0x7590) CARD_LABEL="RX 9060 / 9060 XT" ;;
   *) CARD_LABEL="$CARD_NAME" ;;
 esac
-if (( CARD_VRAM_MB >= 12000 )); then AUTO_PROFILE=9070; else AUTO_PROFILE=6600xt; fi
+# RX 9060 XT with 16 GB (Navi 44, 0x7590): its own profile (10.12.2026); with 8 GB the 6600 XT's (memory brake).
+if (( CARD_VRAM_MB < 12000 )); then AUTO_PROFILE=6600xt
+elif [[ "$CARD_NAME" == *:0x7590 ]]; then AUTO_PROFILE=9060xt
+else AUTO_PROFILE=9070; fi
 
 # --- menu ---
 find_game
@@ -114,6 +118,7 @@ setup_dialogs() { # profile, frame generation, frame cap
   p=$(kdialog --title "Leonuesen larp" --radiolist "Karte erkannt: $CARD_LABEL, $(( (CARD_VRAM_MB + 512) / 1024 )) GB\nProfil:" \
       auto "Automatisch ($AUTO_PROFILE)" "$(on "$PROFILE" auto)" \
       6600xt "RX 6600 XT (8 GB, Series S, Speicherbremse)" "$(on "$PROFILE" 6600xt)" \
+      9060xt "RX 9060 XT (16 GB, Series X, FSR Balanced)" "$(on "$PROFILE" 9060xt)" \
       9070 "RX 9070 (16 GB, Series X)" "$(on "$PROFILE" 9070)") || return 0
   PROFILE="$p"
   f=$(kdialog --title "Leonuesen larp" --radiolist "Frame Generation:" \
@@ -172,7 +177,7 @@ if [[ -z "$NO_MENU" && ( "$MENU" == 1 || -n "$MENU_FORCE" || -z "$GAME" ) ]] && 
   done
 fi
 [[ "$PROFILE" == auto ]] && PROFILE="$AUTO_PROFILE"
-[[ -f "$HERE/profiles/$PROFILE.env" ]] || die "Profil $PROFILE gibt es nicht (auto, 6600xt, 9070)"
+[[ -f "$HERE/profiles/$PROFILE.env" ]] || die "Profil $PROFILE gibt es nicht (auto, 6600xt, 9060xt, 9070)"
 
 # --- profile: CONSOLE, SCALE, LARP_ARGS, CAP_FG, CAP_NOFG and the settings file profiles/<name>.ini ---
 CONSOLE="" SCALE="" LARP_ARGS="" CAP_FG=60 CAP_NOFG=60 LSFG_FLOW=0.8 LSFG_PERF=0

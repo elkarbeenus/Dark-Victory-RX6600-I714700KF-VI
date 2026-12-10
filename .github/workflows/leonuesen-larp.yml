@@ -18,10 +18,10 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  BASE_TAG: v1.3.1-linux-rc.1
-  BASE_ZIP: larp-v1.3.1-linux-rc.1-linux-FULL.zip
-  BASE_SHA256: e27a8c3d2918f3cf56008ed19552faa116ef9152154286615fca54f77c082c47
-  BASE_COMMIT: efd8157c269eb5c8f051a1e2dae8dd2f25c197ad
+  BASE_TAG: v1.3.1-linux-rc.3
+  BASE_ZIP: larp-v1.3.1-linux-rc.3-linux-FULL.zip
+  BASE_SHA256: 708469254aa466d49b430da19adcc6dede839c57970750e6b39f2d655288c999
+  BASE_COMMIT: 3a274a5a62e6fd17974ecbe72b88ec4e3fc1b5d4
 
 jobs:
   # Seconds, before the expensive build: the scripts parse, the launcher's dry run and the AppDir assembly
@@ -42,7 +42,7 @@ jobs:
           touch "$t/Larp/bin/larp.exe" "$t/files/game_scarlett_master.exe"
           printf '#!/bin/sh\n' > "$t/steam/Proton - Experimental/proton"; chmod +x "$t/steam/Proton - Experimental/proton"
           mkdir -p "$t/ad" && cp -r leonuesen/appimage/profiles "$t/ad/" && cp leonuesen/appimage/AppRun "$t/ad/" && mkdir -p "$t/ad/larp" && cp -r "$t/Larp/." "$t/ad/larp/"
-          for p in 6600xt 9070; do for fg in off lsfg2 fsr mvfg; do
+          for p in 6600xt 9060xt 9070; do for fg in off lsfg2 fsr mvfg; do
             XDG_CONFIG_HOME="$t/cfg" XDG_DATA_HOME="$t/data" GAME="$t/files/game_scarlett_master.exe" PROTONPATH="$t/steam/Proton - Experimental" \
               PROFILE=$p FG=$fg bash -u "$t/ad/AppRun" --no-menu --print 2>&1 | grep -q 'larp.exe" run' || { [[ $fg == lsfg2 ]] && echo "lsfg2 needs lsfg-vk (fine on the runner)"; [[ $fg == lsfg2 ]] || exit 1; }
           done; done

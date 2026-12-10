@@ -1,6 +1,6 @@
 # Leonuesen-Linie `larp`: Übergabe
 
-Stand 09.12.2026 (test.9). Dieser Zweig ist die neue Hauptlinie des Besitzers. Er wurde am 08.12. entschieden, nach dem Vergleich unten.
+Stand 10.12.2026 (test.10). Dieser Zweig ist die neue Hauptlinie des Besitzers. Er wurde am 08.12. entschieden, nach dem Vergleich unten.
 
 ## Herkunft und Lizenz
 
@@ -128,6 +128,16 @@ larp belegt mehr Grafikspeicher (7,0–7,6 von 8 GB, wir ~5–6 GB). Das ist wah
      - test.8, erster Start (09.12.): Shader übersetzt und Pipelines fertig in etwa 5 min (89 253 Pipelines). FSR-FG startet trotz „Windows 10“, im Log stehen „car fix: on“ und „vehicle pass: off“. Im Stand (andere Stelle als am Morgen): Basis Ø 30.5 bei 4840 Draws, 59 Bilder/s angezeigt, kein Absturz. Der Exit-Code 1 kommt vom Beenden durch die Bench.
      - Offen: Der Besitzer fährt mit test.8, einmal so und einmal mit `LARP_FG_VEHICLE_PASS=1`.
    - test.9 (09.12.): `v1.3.1-linux-rc.1` eingemischt (release/linux-v1.3.1 @ efd8157c), ohne Konflikt.
+   - test.10 (10.12.): `v1.3.1-linux-rc.3` eingemischt (Tag, Commit `3a274a5`), ohne Konflikt; Basis-Paket
+     `larp-v1.3.1-linux-rc.3-linux-FULL.zip` (SHA-256 wie auf der Release-Seite, `708469…c999`). Neu für uns: rc.2
+     schaltet den Fix gegen den FPS-Einbruch auf Karten unter 10 GB standardmäßig ein; der gemeinsame Speicherpool der
+     Render-Ziele behält deren Priorität und bekommt seine volle Seitenzahl (#4650, #4585); Wetter-Fix in F10 (aus);
+     empfohlene Einstellungen (`larp recommend`); rc.3: Absturz beim Start auf den größten Karten, Commit-Zahlen im
+     `play.log`. Cache laut Release ab rc.1: NONE (nichts neu übersetzt, Pipelines einmal neu aufgesetzt). Laut Release
+     auf AMD weiter offen: schwarze Straßen und blockige Schatten (die Fixes zielen auf NVIDIA).
+     Neues Profil `9060xt` (RX 9060 XT 16 GB, Navi 44 `0x7590`, Auto bei ≥ 12 GB): Series X, FSR Balanced, RT-Schatten
+     aus – ein Startwert, noch nicht gemessen; der Besitzer bestellt nächste Woche eine 9060 XT 16 GB oder eine 9070.
+     Eine 9060 XT mit 8 GB bekommt das 6600xt-Profil (Speicherbremse).
      - Neu darin:
        - Tiled-Schatten-Fix für 32-Lane-Hosts (#432).
        - Schnellerer erster Start: Shader werden nicht mehr doppelt übersetzt (#4434).
