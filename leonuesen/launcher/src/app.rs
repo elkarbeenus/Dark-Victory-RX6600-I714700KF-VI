@@ -597,6 +597,21 @@ impl App {
                 "Kleine Kopien bündeln (LARP_PACK_COPIES)",
                 "spart laut larp ~430 MB auf 8-GB-Karten; unter Proton noch ungemessen",
             );
+            ui.add_space(4.0);
+            theme::switch(
+                ui,
+                &mut self.s.waterfix,
+                "Wasser-Ränder-Fix (LARP_ALIAS_OVERLAP_LIMIT)",
+                "gegen rote, blaue oder lila Ränder an Wasserkanten; nur Karten unter 10 GB (dort teilt larp den Speicher), kann etwas VRAM kosten",
+            );
+        });
+        ui.add_space(6.0);
+        theme::card(ui, "Textur-Cache (LARP_KEPT_MIPS_MB)", |ui| {
+            theme::segmented(ui, &mut self.s.kept_mips, &[("", "Automatisch"), ("256", "256 MB"), ("512", "512 MB"), ("1024", "1 GB"), ("2048", "2 GB")]);
+            theme::hint(
+                ui,
+                "Wie viele gerade ungenutzte Texturen im Grafikspeicher bleiben. Mehr heißt weniger Nachladen, wenn du zurückkommst, braucht aber VRAM. Automatisch: 1/24 des Kartenbudgets (128–512 MB). Mit 16 GB lohnt 1–2 GB, mit 8 GB lieber Automatisch.",
+            );
         });
     }
 

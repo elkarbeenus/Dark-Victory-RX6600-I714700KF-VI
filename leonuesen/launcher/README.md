@@ -22,7 +22,9 @@ Das Fenster kommt nur, wenn ein Bildschirm da ist und `MENU=1` (Standard), `--me
 - **Grafik**:
   - Profil, Frame Generation, Bildraten-Grenze, F9-Anzeige.
   - Bild-Extras: Vignette, Filmkorn, Linsenreflexe, Sichtfeld.
-  - Experimentell: Heck-Zusatz (`VPASS`), RDNA-4-Schutz bvh4 (`BVH4`), Kopien bündeln (`PACK`).
+  - Experimentell: Heck-Zusatz (`VPASS`), RDNA-4-Schutz bvh4 (`BVH4`), Kopien bündeln (`PACK`), Wasser-Ränder-Fix
+    (`WATERFIX` → `LARP_ALIAS_OVERLAP_LIMIT=1`, ab test.13).
+  - Textur-Cache (`KEPT_MIPS` → `LARP_KEPT_MIPS_MB`, ab test.13).
 - **Pfade**:
   - Spielordner (Feld oder kdialog-Ordnerdialog).
   - Proton: Steam-Versionen und `compatibilitytools.d`, z. B. GE.

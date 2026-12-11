@@ -135,6 +135,10 @@ pub struct Settings {
     /// "" = the profile decides (auto on RDNA 4), "on", "off".
     pub bvh4: String,
     pub pack: bool,
+    /// LARP_ALIAS_OVERLAP_LIMIT (water edge fix, 8 GB cards).
+    pub waterfix: bool,
+    /// LARP_KEPT_MIPS_MB, "" = larp's default.
+    pub kept_mips: String,
     /// "" = found beside the AppImage.
     pub game: String,
     /// "" = Proton Experimental.
@@ -180,6 +184,8 @@ impl Settings {
                 _ => String::new(),
             },
             pack: flag(conf.get("PACK"), false),
+            waterfix: flag(conf.get("WATERFIX"), false),
+            kept_mips: s("KEPT_MIPS", "").chars().filter(|c| c.is_ascii_digit()).collect(),
             game: s("GAME", ""),
             protonpath: s("PROTONPATH", ""),
             home_dir: s("HOME_DIR", ""),
@@ -200,7 +206,7 @@ impl Settings {
     pub fn store(&self, conf: &mut KvFile, ini: &mut IniFile) {
         let opt = |v: &str| (!v.is_empty()).then(|| v.to_string());
         let b = |v: bool| Some(if v { "1" } else { "0" }.to_string());
-        let pairs: [(&str, Option<String>); 17] = [
+        let pairs: [(&str, Option<String>); 19] = [
             ("PROFILE", Some(self.profile.clone())),
             ("FG", Some(self.fg.clone())),
             ("CAP", Some(self.cap.clone())),
@@ -209,6 +215,8 @@ impl Settings {
             ("VPASS", b(self.vpass)),
             ("BVH4", opt(&self.bvh4)),
             ("PACK", b(self.pack)),
+            ("WATERFIX", b(self.waterfix)),
+            ("KEPT_MIPS", opt(&self.kept_mips)),
             ("GAME", opt(&self.game)),
             ("PROTONPATH", opt(&self.protonpath)),
             ("HOME_DIR", opt(&self.home_dir)),
@@ -276,6 +284,8 @@ mod tests {
         t.vignette = false;
         t.fov = "100".into();
         t.bvh4 = "on".into();
+        t.waterfix = true;
+        t.kept_mips = "1024".into();
         t.game = "/a b/files/game_scarlett_master.exe".into();
         t.store(&mut conf, &mut ini);
         conf.save().unwrap();

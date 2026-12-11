@@ -1,6 +1,6 @@
 # Leonuesen-Linie `larp`: Übergabe
 
-Stand 11.12.2026 (test.12). Dieser Zweig ist die neue Hauptlinie des Besitzers. Er wurde am 08.12. entschieden, nach dem Vergleich unten.
+Stand 11.12.2026 (test.13). Dieser Zweig ist die neue Hauptlinie des Besitzers. Er wurde am 08.12. entschieden, nach dem Vergleich unten.
 
 ## Herkunft und Lizenz
 
@@ -201,4 +201,21 @@ kdialog-Menü zurück.
        - CI-`check`: Fenster-Exit-Codes mit Ersatzprogramm, Sicherung + Aufräumen mit Ersatz-Proton.
      - Nicht geprüft: echter Controller, Steam-Spielmodus (gamescope), Update-Download (in der Sitzung blockt der
        Proxy `api.github.com` für `curl`), echtes Spiel.
+   - test.13 (11.12.): Durchsicht von `skuza-oss/vodka` (VODKA v0.5.5).
+     - Was VODKA ist: ein Windows-Fork von larp nur für NVIDIA (laut README keine AMD-Unterstützung). Für uns
+       unbrauchbar: DLSS/Streamline/MFG-Unlocker, Reflex, XeSS, Windows-Threadprioritäten, Raw-Maus-Thread,
+       WebView2-Launcher, ihr Async-Compute (eigene Fehler). Der Rauch-Fix (`narrow_guarded_selects`) betrifft nur
+       ihren eigenen Optimierer.
+     - Schon in rc.4: Warm-Manifest, Make-up-Fix, Wetter-Fix, `LARP_RESIDENCY_ALIAS_POOL`, `LARP_KEPT_MIPS_MB`.
+     - Übernommen, direkt aus larp-Main (sauber cherry-picked, `-x`): #5488 (Shifts hält seine Ressource am Leben),
+       #5522 (typisierte Buffer-Views 4 KiB Luft), #5504 (Heap-Pass erst nach Refresh veröffentlicht), #5490 (xasync
+       hält Queue und Callback), #5602 (fence_wait_detour 25 ms statt 1 ms).
+     - Übernommen von VODKA, nur als Schalter: larp #1816 (in larp nicht gemergt), ein Wasser-Ränder-Fix in
+       `poolheap.rs::lay_out`. `LARP_ALIAS_OVERLAP_LIMIT=1` begrenzt die Host-Überlappung zweier Alias-Pool-Mitglieder
+       auf ihre gemeinsamen Konsolen-Bytes. Standard aus (VODKA: an), weil es VRAM kosten kann. Wirkt nur auf Karten
+       unter 10 GiB (nur dort gibt es den Pool).
+     - Fenster und AppRun: `WATERFIX=0|1` und `KEPT_MIPS=<MiB>` (→ `LARP_KEPT_MIPS_MB`), `starts.log` zeigt
+       `water=` und `mips=`.
+     - Ideen für später: Spielsprache über `LC_ALL`/`LC_MESSAGES` für Proton. larp hängt
+       `GetUserDefaultLocaleName` nicht ein, Wine liest die Locale. VODKA hat dafür `LARP_GAME_LANGUAGE`.
    - Offene Perf-PRs (#3945 MVFG/Queues, #3906 Pacing-Jitter) erst nach dem Merge oben ansehen. #4042 ist seit test.11 drin.

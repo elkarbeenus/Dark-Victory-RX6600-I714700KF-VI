@@ -23,6 +23,8 @@
 #   BACKUP_ON_START=1|0 (saves/ and storage/ as BACKUP_DIR/saves-<time>-auto.tar.gz before each start,
 #     default on, keeps the newest BACKUP_KEEP=10; LEONUESEN_BACKUP=0|1 overrides)  BACKUP_DIR=... (default
 #     ~/.local/share/leonuesen/larp/backups)
+#   WATERFIX=0|1 (LARP_ALIAS_OVERLAP_LIMIT=1: water edge fix, larpcity #1816, cards under 10 GB; test)
+#   KEPT_MIPS=<MiB> (LARP_KEPT_MIPS_MB: unused texture mips kept in VRAM; empty = larp's default)
 #   GUI=1|0 (the launcher window; 0 = kdialog menu)  UPDATE_CHECK, GUI_SCALE: only the window reads them
 # Graphics keys of the profile go into larp's settings.ini at every start; own values in
 # ~/.config/leonuesen/larp-settings.ini (key = value) win over the profile.
@@ -55,7 +57,7 @@ done
 
 # --- saved choices (environment wins over the file) ---
 conf_get() { [[ -f "$CONF" ]] && sed -n "s/^[[:space:]]*$1=\"\{0,1\}\([^\"]*\)\"\{0,1\}[[:space:]]*$/\1/p" "$CONF" | tail -n 1; }
-CONF_KEYS="PROFILE FG CAP MENU OVERLAY GAME PROTONPATH HOME_DIR CACHE_DIR VPASS BVH4 PACK BACKUP_ON_START BACKUP_DIR BACKUP_KEEP GUI"
+CONF_KEYS="PROFILE FG CAP MENU OVERLAY GAME PROTONPATH HOME_DIR CACHE_DIR VPASS BVH4 PACK BACKUP_ON_START BACKUP_DIR BACKUP_KEEP GUI WATERFIX KEPT_MIPS"
 ENV_KEYS=" "
 for k in $CONF_KEYS; do [[ -n "${!k:-}" ]] && ENV_KEYS+="$k "; done
 load_conf() { # the file's values for every key the environment does not set (again after the window)
@@ -64,7 +66,7 @@ load_conf() { # the file's values for every key the environment does not set (ag
     [[ "$ENV_KEYS" == *" $k "* ]] || printf -v "$k" '%s' "$(conf_get "$k")"
   done
   PROFILE="${PROFILE:-auto}" FG="${FG:-off}" CAP="${CAP:-auto}" MENU="${MENU:-1}" OVERLAY="${OVERLAY:-small}" VPASS="${VPASS:-0}"
-  PACK="${PACK:-0}" BACKUP_ON_START="${BACKUP_ON_START:-1}" BACKUP_KEEP="${BACKUP_KEEP:-10}" GUI="${GUI:-1}"
+  PACK="${PACK:-0}" WATERFIX="${WATERFIX:-0}" BACKUP_ON_START="${BACKUP_ON_START:-1}" BACKUP_KEEP="${BACKUP_KEEP:-10}" GUI="${GUI:-1}"
 }
 load_conf
 conf_save() {
@@ -322,6 +324,8 @@ export LARP_FSR_PATH="$(win "$LARP_DIR/bin/fsr")" LARP_UPSCALER="${LARP_UPSCALER
 export AMD_VULKAN_ICD=RADV LARP_AMD_GLASS_PREPASS=1 VKD3D_CONFIG="${VKD3D_CONFIG:-pipeline_library_app_cache}"
 [[ "$USE_BVH4" == 1 && ",${RADV_DEBUG:-}," != *,bvh4,* ]] && export RADV_DEBUG="${RADV_DEBUG:+$RADV_DEBUG,}bvh4"
 [[ "${LEONUESEN_PACK_COPIES:-$PACK}" == 1 ]] && export LARP_PACK_COPIES="${LARP_PACK_COPIES:-1}"
+[[ "$WATERFIX" == 1 ]] && export LARP_ALIAS_OVERLAP_LIMIT="${LARP_ALIAS_OVERLAP_LIMIT:-1}"
+[[ "$KEPT_MIPS" =~ ^[0-9]+$ ]] && export LARP_KEPT_MIPS_MB="${LARP_KEPT_MIPS_MB:-$KEPT_MIPS}"
 export LARP_DSTORAGE_WORKERS="${LARP_DSTORAGE_WORKERS:-10}" LARP_DSTORAGE_STAGING_MB="${LARP_DSTORAGE_STAGING_MB:-128}" LARP_DSTORAGE_CACHE_GB="${LARP_DSTORAGE_CACHE_GB:-64}"
 [[ -n "$RATE" ]] && export LARP_FRAME_RATE="${LARP_FRAME_RATE:-$RATE}"
 [[ "$OVERLAY" != off ]] && export LARP_PERF_OVERLAY="${LARP_PERF_OVERLAY:-$OVERLAY}"
@@ -362,7 +366,7 @@ LOG="$HOME_DIR/play.log"
 printf '@echo off\r\n"%s" run "%s" --execute %s > "%s" 2>&1\r\necho [larp exited with code %%ERRORLEVEL%%] >> "%s"\r\n' \
   "$(win "$LARP_DIR/bin/larp.exe")" "$(win "$GAME")" "${ARGS[*]}" "$(win "$LOG")" "$(win "$LOG")" > "$CACHE_DIR/start.cmd"
 {
-  echo "$(date '+%F %T') profile=$PROFILE card=$CARD_LABEL vram=${CARD_VRAM_MB}MB fg=$FG vpass=$VPASS bvh4=$USE_BVH4${MESA_VER:+ (mesa $MESA_VER)} pack=${LARP_PACK_COPIES:-0} cap=${RATE:-none} scale=${LARP_UPSCALER_SCALE} args=${ARGS[*]}"
+  echo "$(date '+%F %T') profile=$PROFILE card=$CARD_LABEL vram=${CARD_VRAM_MB}MB fg=$FG vpass=$VPASS bvh4=$USE_BVH4${MESA_VER:+ (mesa $MESA_VER)} pack=${LARP_PACK_COPIES:-0} water=${LARP_ALIAS_OVERLAP_LIMIT:-0} mips=${LARP_KEPT_MIPS_MB:-auto} cap=${RATE:-none} scale=${LARP_UPSCALER_SCALE} args=${ARGS[*]}"
   echo "  game=$GAME proton=$PROTONPATH home=$HOME_DIR cache=$CACHE_DIR"
 } | tee -a "$BASE/logs/starts.log" >&2
 [[ -n "$PRINT" ]] && { cat "$CACHE_DIR/start.cmd"; exit 0; }
