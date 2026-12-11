@@ -1,6 +1,6 @@
 # Leonuesen-Linie `larp`: Übergabe
 
-Stand 11.12.2026 (test.13). Dieser Zweig ist die neue Hauptlinie des Besitzers. Er wurde am 08.12. entschieden, nach dem Vergleich unten.
+Stand 11.12.2026 (test.14). Dieser Zweig ist die neue Hauptlinie des Besitzers. Er wurde am 08.12. entschieden, nach dem Vergleich unten.
 
 ## Herkunft und Lizenz
 
@@ -218,4 +218,20 @@ kdialog-Menü zurück.
        `water=` und `mips=`.
      - Ideen für später: Spielsprache über `LC_ALL`/`LC_MESSAGES` für Proton. larp hängt
        `GetUserDefaultLocaleName` nicht ein, Wine liest die Locale. VODKA hat dafür `LARP_GAME_LANGUAGE`.
+   - test.14 (11.12.): Fixes aus larp-Main nach rc.4, Stand der Spiegelung 11.12. 11:47 UTC. Neue Releases gibt es nur
+     auf git.larpcity.xyz; dort ist rc.4 neu. git.larpcity.xyz blockt Bots und den Proxy der Sitzung, deshalb im
+     Cloud-Browser angesehen. GitHub ist ein automatischer Spiegel.
+     - Per Cherry-Pick (`-x`) übernommen:
+       - Overlay: #3165 (F9 zeigt RAM), #2220 (VRAM-Ziel im F9, Konflikt in `locales/pt-BR.json` gelöst).
+       - Speicher und Texturen: #4974, #1998, #4123.
+       - #2004: RT-Meshlets prüfen, NaN-Ecken vor dem BLAS-Aufbau bereinigen.
+       - Leistung: #5409, #2697 (Subrender ohne Sperren), #4448, #3091.
+       - #3649: F10-Spielzeit (Konflikt in `docs/faq.md`, nur der eigene Absatz behalten).
+       - #4620: Pool-Heap nach kurzem OOM nochmal versuchen.
+     - Nicht übernommen: #2626 (F10-Controls nach Tastenänderung). Konflikt in `mouse.rs`/`extra.rs`, braucht andere
+       Main-Änderungen; kommt mit rc.5.
+     - Aus linux-test #1726: Bildschirm wach halten (`kde-inhibit` / `gnome-session-inhibit`, sonst `xset`, nicht
+       unter gamescope). Code unverändert aus `linux/common.sh` in AppRun übernommen. Schalter `KEEP_AWAKE=1|0`
+       (Standard an) bzw. `LARP_LINUX_INHIBIT_IDLE`, auch im Fenster unter Info. Lokal mit einem Ersatz-`kde-inhibit`
+       geprüft: wird gestartet, endet mit dem Spiel, bei `KEEP_AWAKE=0` gar nicht.
    - Offene Perf-PRs (#3945 MVFG/Queues, #3906 Pacing-Jitter) erst nach dem Merge oben ansehen. #4042 ist seit test.11 drin.

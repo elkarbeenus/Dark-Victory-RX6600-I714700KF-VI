@@ -961,6 +961,12 @@ impl App {
         });
         ui.add_space(6.0);
         theme::card(ui, "Komfort", |ui| {
+            theme::switch(
+                ui,
+                &mut self.s.keep_awake,
+                "Bildschirm wach halten, solange das Spiel läuft",
+                "Controller-Eingaben zählen für den Bildschirmschoner nicht; im Desktop-Modus (KDE) hält das den Bildschirm an, im Steam-Spielmodus ist es nicht nötig",
+            );
             theme::switch(ui, &mut self.s.menu, "Dieses Fenster beim Start zeigen", "aus: startet sofort mit den gespeicherten Einstellungen; das Fenster kommt mit --menu zurück oder wenn das Spiel fehlt");
             ui.add_space(4.0);
             ui.label(RichText::new("Größe der Oberfläche").strong());

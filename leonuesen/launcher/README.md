@@ -40,7 +40,8 @@ Das Fenster kommt nur, wenn ein Bildschirm da ist und `MENU=1` (Standard), `--me
   - Installieren lädt das AppImage neben das laufende und prüft die SHA-256-Summe. Das alte bleibt als `.old`
     liegen, danach startet das Fenster die neue Version.
 - **Info**:
-  - System, Fenster beim Start an/aus (`MENU`), Größe der Oberfläche (`GUI_SCALE`).
+  - System, Bildschirm wach halten (`KEEP_AWAKE` → `LARP_LINUX_INHIBIT_IDLE`, ab test.14), Fenster beim Start an/aus
+    (`MENU`), Größe der Oberfläche (`GUI_SCALE`).
   - Startmenü-Eintrag (für „Nicht-Steam-Spiel hinzufügen“), Logs öffnen, Log-Paket, Cache leeren.
 
 ## Bedienung

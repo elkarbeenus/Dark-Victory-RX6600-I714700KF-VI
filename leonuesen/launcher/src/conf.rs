@@ -139,6 +139,8 @@ pub struct Settings {
     pub waterfix: bool,
     /// LARP_KEPT_MIPS_MB, "" = larp's default.
     pub kept_mips: String,
+    /// LARP_LINUX_INHIBIT_IDLE: keep the screen awake while the game runs.
+    pub keep_awake: bool,
     /// "" = found beside the AppImage.
     pub game: String,
     /// "" = Proton Experimental.
@@ -185,6 +187,7 @@ impl Settings {
             },
             pack: flag(conf.get("PACK"), false),
             waterfix: flag(conf.get("WATERFIX"), false),
+            keep_awake: flag(conf.get("KEEP_AWAKE"), true),
             kept_mips: s("KEPT_MIPS", "").chars().filter(|c| c.is_ascii_digit()).collect(),
             game: s("GAME", ""),
             protonpath: s("PROTONPATH", ""),
@@ -206,7 +209,7 @@ impl Settings {
     pub fn store(&self, conf: &mut KvFile, ini: &mut IniFile) {
         let opt = |v: &str| (!v.is_empty()).then(|| v.to_string());
         let b = |v: bool| Some(if v { "1" } else { "0" }.to_string());
-        let pairs: [(&str, Option<String>); 19] = [
+        let pairs: [(&str, Option<String>); 20] = [
             ("PROFILE", Some(self.profile.clone())),
             ("FG", Some(self.fg.clone())),
             ("CAP", Some(self.cap.clone())),
@@ -217,6 +220,7 @@ impl Settings {
             ("PACK", b(self.pack)),
             ("WATERFIX", b(self.waterfix)),
             ("KEPT_MIPS", opt(&self.kept_mips)),
+            ("KEEP_AWAKE", b(self.keep_awake)),
             ("GAME", opt(&self.game)),
             ("PROTONPATH", opt(&self.protonpath)),
             ("HOME_DIR", opt(&self.home_dir)),
@@ -286,6 +290,7 @@ mod tests {
         t.bvh4 = "on".into();
         t.waterfix = true;
         t.kept_mips = "1024".into();
+        t.keep_awake = false;
         t.game = "/a b/files/game_scarlett_master.exe".into();
         t.store(&mut conf, &mut ini);
         conf.save().unwrap();
