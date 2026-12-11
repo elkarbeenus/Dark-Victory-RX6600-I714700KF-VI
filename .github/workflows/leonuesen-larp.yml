@@ -21,8 +21,9 @@ on:
 permissions:
   contents: write
 
+# A manual release run has its own group: the push check of the same commit must not cancel it (11.12.2026).
 concurrency:
-  group: leonuesen-larp-${{ github.ref }}
+  group: leonuesen-larp-${{ github.ref }}-${{ github.event_name }}
   cancel-in-progress: true
 
 env:
