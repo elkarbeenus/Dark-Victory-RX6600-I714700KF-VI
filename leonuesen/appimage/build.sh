@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Packs Leonuesen-larp-x86_64.AppImage from an unpacked larp package.
 #   leonuesen/appimage/build.sh <Larp dir (with bin/larp.exe)> <version> [out-dir]
-# Needs appimagetool on PATH or APPIMAGETOOL=<path>.
+# Needs appimagetool on PATH or APPIMAGETOOL=<path>. LAUNCHER=<path>: the window (leonuesen-launcher,
+# built from leonuesen/launcher); without it the AppImage has only the kdialog menu.
 set -euo pipefail
 larp="$1"; version="$2"; out="${3:-.}"
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -9,6 +10,7 @@ test -f "$larp/bin/larp.exe"
 dir="$(mktemp -d)/Leonuesen-larp.AppDir"
 mkdir -p "$dir/larp" "$dir/leonuesen" "$dir/profiles"
 cp "$here/AppRun" "$dir/AppRun"; chmod +x "$dir/AppRun"
+if [[ -n "${LAUNCHER:-}" ]]; then install -m 755 "$LAUNCHER" "$dir/leonuesen-launcher"; fi
 cp "$here"/profiles/*.env "$here"/profiles/*.ini "$dir/profiles/"
 cp "$here/../sum.sh" "$here/../HANDOVER.md" "$dir/leonuesen/"
 cp -r "$larp/." "$dir/larp/"

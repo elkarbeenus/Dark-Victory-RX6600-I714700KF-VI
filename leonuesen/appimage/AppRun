@@ -3,10 +3,11 @@
 # frame-generation switch. Everything the game writes stays in ~/.local/share/leonuesen/larp; choices in
 # ~/.config/leonuesen/larp.conf.
 #
-#   Leonuesen-larp-x86_64.AppImage            menu (game folder, profile, frame generation, frame cap,
-#                                             picture extras), then start
+#   Leonuesen-larp-x86_64.AppImage            the launcher window (tabs: start, graphics, paths, saves with
+#                                             backups, updates, info), then start; without a display or with
+#                                             GUI=0 / LEONUESEN_GUI=0 the older kdialog menu
 #   ... --no-menu                             start with the saved choices
-#   ... --menu                                show the menu even when it is turned off
+#   ... --menu                                show the window (menu) even when it is turned off
 #   ... --bench <label> <seconds>             measuring run: start, press Enter until in game, measure, end larp
 #   ... --print                               only show what would start
 #   ... -- <larp args>                        extra arguments for larp run
@@ -17,6 +18,12 @@
 #   BVH4=auto|on|off (RADV_DEBUG=bvh4 against RDNA 4 ray-tracing device loss, larp #1761; auto = on with an
 #     RDNA 4 card unless the host's Mesa is 26.3 or newer; LEONUESEN_RADV_BVH4=0|1 overrides)
 #   HOME_DIR=... (data+cache, default ~/.local/share/leonuesen/larp/home)  CACHE_DIR=... (cache alone)
+#   PACK=0|1 (LARP_PACK_COPIES=1: larp packs small host copies, ~430 MB less VRAM on 8 GB cards; off under
+#     Proton by larp's default, untested there; LEONUESEN_PACK_COPIES=0|1 overrides)
+#   BACKUP_ON_START=1|0 (saves/ and storage/ as BACKUP_DIR/saves-<time>-auto.tar.gz before each start,
+#     default on, keeps the newest BACKUP_KEEP=10; LEONUESEN_BACKUP=0|1 overrides)  BACKUP_DIR=... (default
+#     ~/.local/share/leonuesen/larp/backups)
+#   GUI=1|0 (the launcher window; 0 = kdialog menu)  UPDATE_CHECK, GUI_SCALE: only the window reads them
 # Graphics keys of the profile go into larp's settings.ini at every start; own values in
 # ~/.config/leonuesen/larp-settings.ini (key = value) win over the profile.
 set -uo pipefail
@@ -48,10 +55,18 @@ done
 
 # --- saved choices (environment wins over the file) ---
 conf_get() { [[ -f "$CONF" ]] && sed -n "s/^[[:space:]]*$1=\"\{0,1\}\([^\"]*\)\"\{0,1\}[[:space:]]*$/\1/p" "$CONF" | tail -n 1; }
-for k in PROFILE FG CAP MENU OVERLAY GAME PROTONPATH HOME_DIR CACHE_DIR VPASS BVH4; do
-  [[ -n "${!k:-}" ]] || printf -v "$k" '%s' "$(conf_get "$k")"
-done
-PROFILE="${PROFILE:-auto}" FG="${FG:-off}" CAP="${CAP:-auto}" MENU="${MENU:-1}" OVERLAY="${OVERLAY:-small}" VPASS="${VPASS:-0}"
+CONF_KEYS="PROFILE FG CAP MENU OVERLAY GAME PROTONPATH HOME_DIR CACHE_DIR VPASS BVH4 PACK BACKUP_ON_START BACKUP_DIR BACKUP_KEEP GUI"
+ENV_KEYS=" "
+for k in $CONF_KEYS; do [[ -n "${!k:-}" ]] && ENV_KEYS+="$k "; done
+load_conf() { # the file's values for every key the environment does not set (again after the window)
+  local k
+  for k in $CONF_KEYS; do
+    [[ "$ENV_KEYS" == *" $k "* ]] || printf -v "$k" '%s' "$(conf_get "$k")"
+  done
+  PROFILE="${PROFILE:-auto}" FG="${FG:-off}" CAP="${CAP:-auto}" MENU="${MENU:-1}" OVERLAY="${OVERLAY:-small}" VPASS="${VPASS:-0}"
+  PACK="${PACK:-0}" BACKUP_ON_START="${BACKUP_ON_START:-1}" BACKUP_KEEP="${BACKUP_KEEP:-10}" GUI="${GUI:-1}"
+}
+load_conf
 conf_save() {
   mkdir -p "$CONF_DIR"
   local tmp="$CONF.tmp" k
@@ -89,6 +104,15 @@ pick_game() { # folder dialog until a folder with the game is chosen or the dial
   done
   return 1
 }
+
+mesa_version() { # major.minor of the host's RADV, empty when unknown
+  local v
+  v="$(pacman -Q vulkan-radeon 2>/dev/null | sed -n -E 's/^[^ ]+ ([0-9]+:)?([0-9]+\.[0-9]+).*/\2/p')"
+  [[ -z "$v" ]] && command -v vulkaninfo >/dev/null &&
+    v="$(vulkaninfo --summary 2>/dev/null | sed -n -E 's/.*driverInfo[[:space:]]*=[[:space:]]*Mesa ([0-9]+\.[0-9]+).*/\1/p' | head -n 1)"
+  echo "$v"
+}
+ver_lt() { [[ "$1" != "$2" && "$(printf '%s\n%s\n' "$1" "$2" | sort -V | head -n 1)" == "$1" ]]; }
 
 # --- card: the AMD card with the most memory ---
 CARD_NAME="unknown" CARD_VRAM_MB=0
@@ -159,7 +183,26 @@ extras_dialogs() { # larp 1.3.1's picture rows (settings.ini; each default is th
   [[ "$v" == default ]] && v=""
   user_ini_set fov_third_on_foot "$v"; user_ini_set fov_third_vehicle "$v"
 }
-if [[ -z "$NO_MENU" && ( "$MENU" == 1 || -n "$MENU_FORCE" || -z "$GAME" ) ]] && gui; then
+SHOW_MENU=""
+[[ -z "$NO_MENU" && ( "$MENU" == 1 || -n "$MENU_FORCE" || -z "$GAME" ) ]] && SHOW_MENU=1
+# --- the launcher window (leonuesen-launcher): writes larp.conf / larp-settings.ini; exit 0 = start the game,
+# 3 = closed without starting, anything else (no window, crash) = the kdialog menu below ---
+GUI_BIN="${LEONUESEN_GUI_BIN:-$HERE/leonuesen-launcher}"
+if [[ -n "$SHOW_MENU" && "${LEONUESEN_GUI:-$GUI}" != 0 && -x "$GUI_BIN" && -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]]; then
+  AUTO_GAME="$(GAME=""; find_game && echo "$GAME")"
+  LEONUESEN_MESA=""; [[ -n "$RDNA4" ]] && LEONUESEN_MESA="$(mesa_version)"
+  LEONUESEN_CONF="$CONF" LEONUESEN_USER_INI="$USER_INI" LEONUESEN_BASE="$BASE" LEONUESEN_HERE="$HERE" \
+  LEONUESEN_CARD_LABEL="$CARD_LABEL" LEONUESEN_VRAM_MB="$CARD_VRAM_MB" LEONUESEN_AUTO_PROFILE="$AUTO_PROFILE" \
+  LEONUESEN_RDNA4="$RDNA4" LEONUESEN_MESA="$LEONUESEN_MESA" LEONUESEN_GAME_FOUND="$AUTO_GAME" LEONUESEN_TITLE_ID="$TITLE_ID" \
+  LEONUESEN_VERSION="$(cat "$HERE/VERSION" 2>/dev/null || echo unbekannt)" LEONUESEN_LINE=larp "$GUI_BIN"
+  rc=$?
+  case "$rc" in
+    0) load_conf; find_game; SHOW_MENU="" ;;
+    3) exit 0 ;;
+    *) say "Fenster beendet mit Code $rc, nehme das kdialog-Menü" ;;
+  esac
+fi
+if [[ -n "$SHOW_MENU" ]] && gui; then
   [[ -n "$GAME" ]] || pick_game || exit 0
   while :; do
     vig="$(user_ini_get vignette)"; fov="$(user_ini_get fov_third_on_foot)"
@@ -190,14 +233,6 @@ CONSOLE="" SCALE="" LARP_ARGS="" CAP_FG=60 CAP_NOFG=60 LSFG_FLOW=0.8 LSFG_PERF=0
 # --- RDNA 4 ray tracing: RADV_DEBUG=bvh4 (larp's troubleshooting, #1761: device removed after minutes with Mesa
 # 26.2.x; bvh4 builds the RDNA 3 BVH layout at about the same frame rate; Mesa 26.3 has the fixes). Choice:
 # LEONUESEN_RADV_BVH4 (0|1), else BVH4 in larp.conf, else the profile's RADV_BVH4 (9060xt, 9070: auto).
-mesa_version() { # major.minor of the host's RADV, empty when unknown
-  local v
-  v="$(pacman -Q vulkan-radeon 2>/dev/null | sed -n -E 's/^[^ ]+ ([0-9]+:)?([0-9]+\.[0-9]+).*/\2/p')"
-  [[ -z "$v" ]] && command -v vulkaninfo >/dev/null &&
-    v="$(vulkaninfo --summary 2>/dev/null | sed -n -E 's/.*driverInfo[[:space:]]*=[[:space:]]*Mesa ([0-9]+\.[0-9]+).*/\1/p' | head -n 1)"
-  echo "$v"
-}
-ver_lt() { [[ "$1" != "$2" && "$(printf '%s\n%s\n' "$1" "$2" | sort -V | head -n 1)" == "$1" ]]; }
 MESA_VER="" USE_BVH4=0
 case "${LEONUESEN_RADV_BVH4:-${BVH4:-$RADV_BVH4}}" in
   1|on) USE_BVH4=1 ;;
@@ -236,6 +271,20 @@ mkdir -p "$HOME_DIR/data/$TITLE_ID" "$CACHE_DIR" "$PREFIX" "$BASE/logs" || die "
 # --- one game at a time ---
 if pgrep -f '[Ll]arp\\bin\\larp\.exe|[v]ictory\.exe' >/dev/null; then die "Es läuft schon ein Spiel (larp oder victory)."; fi
 
+# --- save backup before the start (saves/ + storage/; the window lists and restores them) ---
+SAVE_DIR="$HOME_DIR/data/$TITLE_ID"
+if [[ "${LEONUESEN_BACKUP:-$BACKUP_ON_START}" == 1 && -z "$PRINT" && -z "$BENCH" && -d "$SAVE_DIR/saves" ]]; then
+  BDIR="${BACKUP_DIR:-$BASE/backups}"
+  parts=(); for p in saves storage; do [[ -d "$SAVE_DIR/$p" ]] && parts+=("$p"); done
+  bfile="$BDIR/saves-$(date +%F_%H-%M-%S)-auto.tar.gz"
+  if mkdir -p "$BDIR" && tar -czf "$bfile.part" -C "$SAVE_DIR" "${parts[@]}" 2>/dev/null && mv -f "$bfile.part" "$bfile"; then
+    keep="$BACKUP_KEEP"; [[ "$keep" =~ ^[0-9]+$ ]] && (( keep > 0 )) || keep=10
+    ls -1t "$BDIR"/saves-*-auto.tar.gz 2>/dev/null | tail -n +$((keep + 1)) | while read -r old; do rm -f -- "$old"; done
+  else
+    rm -f "$bfile.part"; say "Sicherung der Spielstände nach $BDIR fehlgeschlagen, starte trotzdem"
+  fi
+fi
+
 # --- graphics keys into larp's settings.ini (key lines anywhere in the file; larp reads them by key) ---
 ini_apply() { # file source
   local file="$1" src="$2" key val
@@ -272,6 +321,7 @@ export LARP_SHADER_REPLACE="${LARP_SHADER_REPLACE:-$(win "$LARP_DIR/bin/shader-r
 export LARP_FSR_PATH="$(win "$LARP_DIR/bin/fsr")" LARP_UPSCALER="${LARP_UPSCALER:-fsr}" LARP_UPSCALER_SCALE="${LARP_UPSCALER_SCALE:-$SCALE}"
 export AMD_VULKAN_ICD=RADV LARP_AMD_GLASS_PREPASS=1 VKD3D_CONFIG="${VKD3D_CONFIG:-pipeline_library_app_cache}"
 [[ "$USE_BVH4" == 1 && ",${RADV_DEBUG:-}," != *,bvh4,* ]] && export RADV_DEBUG="${RADV_DEBUG:+$RADV_DEBUG,}bvh4"
+[[ "${LEONUESEN_PACK_COPIES:-$PACK}" == 1 ]] && export LARP_PACK_COPIES="${LARP_PACK_COPIES:-1}"
 export LARP_DSTORAGE_WORKERS="${LARP_DSTORAGE_WORKERS:-10}" LARP_DSTORAGE_STAGING_MB="${LARP_DSTORAGE_STAGING_MB:-128}" LARP_DSTORAGE_CACHE_GB="${LARP_DSTORAGE_CACHE_GB:-64}"
 [[ -n "$RATE" ]] && export LARP_FRAME_RATE="${LARP_FRAME_RATE:-$RATE}"
 [[ "$OVERLAY" != off ]] && export LARP_PERF_OVERLAY="${LARP_PERF_OVERLAY:-$OVERLAY}"
@@ -312,7 +362,7 @@ LOG="$HOME_DIR/play.log"
 printf '@echo off\r\n"%s" run "%s" --execute %s > "%s" 2>&1\r\necho [larp exited with code %%ERRORLEVEL%%] >> "%s"\r\n' \
   "$(win "$LARP_DIR/bin/larp.exe")" "$(win "$GAME")" "${ARGS[*]}" "$(win "$LOG")" "$(win "$LOG")" > "$CACHE_DIR/start.cmd"
 {
-  echo "$(date '+%F %T') profile=$PROFILE card=$CARD_LABEL vram=${CARD_VRAM_MB}MB fg=$FG vpass=$VPASS bvh4=$USE_BVH4${MESA_VER:+ (mesa $MESA_VER)} cap=${RATE:-none} scale=${LARP_UPSCALER_SCALE} args=${ARGS[*]}"
+  echo "$(date '+%F %T') profile=$PROFILE card=$CARD_LABEL vram=${CARD_VRAM_MB}MB fg=$FG vpass=$VPASS bvh4=$USE_BVH4${MESA_VER:+ (mesa $MESA_VER)} pack=${LARP_PACK_COPIES:-0} cap=${RATE:-none} scale=${LARP_UPSCALER_SCALE} args=${ARGS[*]}"
   echo "  game=$GAME proton=$PROTONPATH home=$HOME_DIR cache=$CACHE_DIR"
 } | tee -a "$BASE/logs/starts.log" >&2
 [[ -n "$PRINT" ]] && { cat "$CACHE_DIR/start.cmd"; exit 0; }

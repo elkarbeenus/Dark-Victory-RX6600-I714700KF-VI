@@ -1,6 +1,6 @@
 # Leonuesen-Linie `larp`: Übergabe
 
-Stand 11.12.2026 (test.11). Dieser Zweig ist die neue Hauptlinie des Besitzers. Er wurde am 08.12. entschieden, nach dem Vergleich unten.
+Stand 11.12.2026 (test.12). Dieser Zweig ist die neue Hauptlinie des Besitzers. Er wurde am 08.12. entschieden, nach dem Vergleich unten.
 
 ## Herkunft und Lizenz
 
@@ -25,6 +25,12 @@ Mit den schweren Standard-Einstellungen des Spiels (RT-Schatten an, ohne larps H
 
 Die Renderauflösung ändert an larps fps kaum etwas (Balanced gegen Quality). In dieser Szene begrenzt also nicht die Pixelmenge.
 larp belegt mehr Grafikspeicher (7,0–7,6 von 8 GB, wir ~5–6 GB). Das ist wahrscheinlich die Ursache für gelegentliches Textur-Flackern. `stream_budget = 3000` in `options.ini` hat daran messbar nichts geändert.
+
+## Launcher-Fenster (ab test.12)
+
+Siehe `leonuesen/launcher/README.md`. Es hat Reiter für Start, Grafik, Pfade, Spielstände (Sicherung,
+Wiederherstellen, Übernehmen), Updates und Info und lässt sich mit dem Controller bedienen. `GUI=0` bringt das
+kdialog-Menü zurück.
 
 ## Starten und Messen (`leonuesen/`)
 
@@ -172,4 +178,27 @@ larp belegt mehr Grafikspeicher (7,0–7,6 von 8 GB, wir ~5–6 GB). Das ist wah
        26.2.x, mit bvh4 bei gleicher fps stabil; Mesa 26.3 hat die Fixes). Profile 9060xt/9070: `RADV_BVH4=auto` = an
        bei RDNA-4-Karte, außer die Host-Mesa (`pacman -Q vulkan-radeon`, sonst `vulkaninfo`) ist ≥ 26.3. Schalter:
        `BVH4=auto|on|off` in `larp.conf`, `LEONUESEN_RADV_BVH4=0|1` übersteuert. `starts.log` zeigt `bvh4=… (mesa …)`.
+   - test.12 (11.12.): **Launcher-Fenster** statt kdialog-Menü (Wunsch des Besitzers: „schöne GUI mit Reitern,
+     Auto-Updates, Spielpfad, Savepfad zum Backuppen, QoL“). Code: `leonuesen/launcher/` (Rust, egui/eframe 0.38 mit
+     glow, evdev für den Controller), Beschreibung in `leonuesen/launcher/README.md`.
+     - AppRun startet das Fenster mit den `LEONUESEN_*`-Werten. Das Fenster schreibt nur `larp.conf` und
+       `larp-settings.ini`. Exit 0 = spielen (AppRun liest neu), 3 = beenden, sonst kdialog-Menü als Rückfall.
+       Abschalten: `GUI=0` in `larp.conf` oder `LEONUESEN_GUI=0`.
+     - Neu in AppRun (je mit Schalter):
+       - Sicherung von `saves/`+`storage/` vor jedem Start nach `BACKUP_DIR` (Standard
+         `~/.local/share/leonuesen/larp/backups`, Name `saves-<Zeit>-auto.tar.gz`). An mit `BACKUP_ON_START=1`, es
+         bleiben die neuesten `BACKUP_KEEP=10`; `LEONUESEN_BACKUP=0|1` übersteuert.
+       - `PACK=1` → `LARP_PACK_COPIES=1` (`LEONUESEN_PACK_COPIES`), ungemessen.
+       - `starts.log` zeigt `pack=`.
+     - Updates: GitHub-API über `curl`. Installieren lädt neben das laufende AppImage, prüft die SHA-256 aus
+       `.sha256`, behält das alte als `.old` und startet das neue mit `--menu`.
+     - Geprüft in der Cloud-Sitzung (Xvfb, Mesa llvmpipe, xdotool):
+       - Alle Reiter gerendert und als Screenshot angesehen.
+       - Exit-Codes 0 (Enter auf „Spielen“, F5) und 3 („Beenden“); `PROFILE=9070` wird gespeichert.
+       - Wiederherstellen über den Bestätigungsdialog: alte Stände vorher gesichert, Marker-Datei weg.
+       - Tab-Reihenfolge Spielen → Beenden → Inhalt.
+       - 13 Unit-Tests (Konfig, Sicherung/Wiederherstellen/Import ohne Mischen, Release-Auswahl, Stick).
+       - CI-`check`: Fenster-Exit-Codes mit Ersatzprogramm, Sicherung + Aufräumen mit Ersatz-Proton.
+     - Nicht geprüft: echter Controller, Steam-Spielmodus (gamescope), Update-Download (in der Sitzung blockt der
+       Proxy `api.github.com` für `curl`), echtes Spiel.
    - Offene Perf-PRs (#3945 MVFG/Queues, #3906 Pacing-Jitter) erst nach dem Merge oben ansehen. #4042 ist seit test.11 drin.
