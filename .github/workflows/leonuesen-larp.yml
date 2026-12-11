@@ -27,10 +27,10 @@ concurrency:
 
 env:
   RELEASE_TAG: ${{ github.event.inputs.release_tag || github.ref_name }}
-  BASE_TAG: v1.3.1-linux-rc.3
-  BASE_ZIP: larp-v1.3.1-linux-rc.3-linux-FULL.zip
-  BASE_SHA256: 708469254aa466d49b430da19adcc6dede839c57970750e6b39f2d655288c999
-  BASE_COMMIT: 3a274a5a62e6fd17974ecbe72b88ec4e3fc1b5d4
+  BASE_TAG: v1.3.1-linux-rc.4
+  BASE_ZIP: larp-v1.3.1-linux-rc.4-linux-FULL.zip
+  BASE_SHA256: 563c92d63fa9481085730c0edcd50ebd93394a82161132ee13f04791655cb1ef
+  BASE_COMMIT: 8e011c6809c5e4c0c1b7277e6011064da3fc4e16
 
 jobs:
   # Seconds, before the expensive build: the scripts parse, the launcher's dry run and the AppDir assembly

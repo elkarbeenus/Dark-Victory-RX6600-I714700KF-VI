@@ -14,6 +14,8 @@
 # larp.conf (all optional): PROFILE=auto|6600xt|9060xt|9070  FG=off|fsr|mvfg|lsfg2|lsfg3  CAP=auto|off|30|40|60
 #   MENU=1|0  OVERLAY=small|off  GAME=/path/game_scarlett_master.exe  PROTONPATH=/path/to/Proton
 #   VPASS=0|1 (LARP_FG_VEHICLE_PASS, the car pass after FSR frame generation; test)
+#   BVH4=auto|on|off (RADV_DEBUG=bvh4 against RDNA 4 ray-tracing device loss, larp #1761; auto = on with an
+#     RDNA 4 card unless the host's Mesa is 26.3 or newer; LEONUESEN_RADV_BVH4=0|1 overrides)
 #   HOME_DIR=... (data+cache, default ~/.local/share/leonuesen/larp/home)  CACHE_DIR=... (cache alone)
 # Graphics keys of the profile go into larp's settings.ini at every start; own values in
 # ~/.config/leonuesen/larp-settings.ini (key = value) win over the profile.
@@ -46,7 +48,7 @@ done
 
 # --- saved choices (environment wins over the file) ---
 conf_get() { [[ -f "$CONF" ]] && sed -n "s/^[[:space:]]*$1=\"\{0,1\}\([^\"]*\)\"\{0,1\}[[:space:]]*$/\1/p" "$CONF" | tail -n 1; }
-for k in PROFILE FG CAP MENU OVERLAY GAME PROTONPATH HOME_DIR CACHE_DIR VPASS; do
+for k in PROFILE FG CAP MENU OVERLAY GAME PROTONPATH HOME_DIR CACHE_DIR VPASS BVH4; do
   [[ -n "${!k:-}" ]] || printf -v "$k" '%s' "$(conf_get "$k")"
 done
 PROFILE="${PROFILE:-auto}" FG="${FG:-off}" CAP="${CAP:-auto}" MENU="${MENU:-1}" OVERLAY="${OVERLAY:-small}" VPASS="${VPASS:-0}"
@@ -99,10 +101,11 @@ for d in /sys/class/drm/card[0-9]*/device; do
     CARD_NAME="$v:$(cat "$d/device" 2>/dev/null)"
   fi
 done
+RDNA4=""
 case "$CARD_NAME" in
   *:0x73ff|*:0x73e0|*:0x73e1|*:0x73e3) CARD_LABEL="RX 6600 / 6600 XT" ;;
-  *:0x7550|*:0x7551) CARD_LABEL="RX 9070 / 9070 XT" ;;
-  *:0x7590) CARD_LABEL="RX 9060 / 9060 XT" ;;
+  *:0x7550|*:0x7551) CARD_LABEL="RX 9070 / 9070 XT"; RDNA4=1 ;;
+  *:0x7590) CARD_LABEL="RX 9060 / 9060 XT"; RDNA4=1 ;;
   *) CARD_LABEL="$CARD_NAME" ;;
 esac
 # RX 9060 XT with 16 GB (Navi 44, 0x7590): its own profile (10.12.2026); with 8 GB the 6600 XT's (memory brake).
@@ -180,9 +183,32 @@ fi
 [[ -f "$HERE/profiles/$PROFILE.env" ]] || die "Profil $PROFILE gibt es nicht (auto, 6600xt, 9060xt, 9070)"
 
 # --- profile: CONSOLE, SCALE, LARP_ARGS, CAP_FG, CAP_NOFG and the settings file profiles/<name>.ini ---
-CONSOLE="" SCALE="" LARP_ARGS="" CAP_FG=60 CAP_NOFG=60 LSFG_FLOW=0.8 LSFG_PERF=0
+CONSOLE="" SCALE="" LARP_ARGS="" CAP_FG=60 CAP_NOFG=60 LSFG_FLOW=0.8 LSFG_PERF=0 RADV_BVH4=off
 # shellcheck source=/dev/null
 . "$HERE/profiles/$PROFILE.env"
+
+# --- RDNA 4 ray tracing: RADV_DEBUG=bvh4 (larp's troubleshooting, #1761: device removed after minutes with Mesa
+# 26.2.x; bvh4 builds the RDNA 3 BVH layout at about the same frame rate; Mesa 26.3 has the fixes). Choice:
+# LEONUESEN_RADV_BVH4 (0|1), else BVH4 in larp.conf, else the profile's RADV_BVH4 (9060xt, 9070: auto).
+mesa_version() { # major.minor of the host's RADV, empty when unknown
+  local v
+  v="$(pacman -Q vulkan-radeon 2>/dev/null | sed -n -E 's/^[^ ]+ ([0-9]+:)?([0-9]+\.[0-9]+).*/\2/p')"
+  [[ -z "$v" ]] && command -v vulkaninfo >/dev/null &&
+    v="$(vulkaninfo --summary 2>/dev/null | sed -n -E 's/.*driverInfo[[:space:]]*=[[:space:]]*Mesa ([0-9]+\.[0-9]+).*/\1/p' | head -n 1)"
+  echo "$v"
+}
+ver_lt() { [[ "$1" != "$2" && "$(printf '%s\n%s\n' "$1" "$2" | sort -V | head -n 1)" == "$1" ]]; }
+MESA_VER="" USE_BVH4=0
+case "${LEONUESEN_RADV_BVH4:-${BVH4:-$RADV_BVH4}}" in
+  1|on) USE_BVH4=1 ;;
+  0|off|"") ;;
+  auto)
+    if [[ -n "$RDNA4" ]]; then
+      MESA_VER="$(mesa_version)"
+      { [[ -z "$MESA_VER" ]] || ver_lt "$MESA_VER" 26.3; } && USE_BVH4=1
+    fi ;;
+  *) die "BVH4=${LEONUESEN_RADV_BVH4:-${BVH4:-$RADV_BVH4}}: auto, on oder off" ;;
+esac
 # LEONUESEN_LARP_ARGS (environment) replaces the profile's larp arguments, for tests such as another --card-budget.
 [[ -n "${LEONUESEN_LARP_ARGS:-}" ]] && LARP_ARGS="$LEONUESEN_LARP_ARGS"
 if [[ "$CAP" == auto ]]; then
@@ -245,6 +271,7 @@ export LARP_CACHE_DIR="$(win "$CACHE_DIR")" LARP_DATA_DIR="$(win "$HOME_DIR/data
 export LARP_SHADER_REPLACE="${LARP_SHADER_REPLACE:-$(win "$LARP_DIR/bin/shader-replace")}"
 export LARP_FSR_PATH="$(win "$LARP_DIR/bin/fsr")" LARP_UPSCALER="${LARP_UPSCALER:-fsr}" LARP_UPSCALER_SCALE="${LARP_UPSCALER_SCALE:-$SCALE}"
 export AMD_VULKAN_ICD=RADV LARP_AMD_GLASS_PREPASS=1 VKD3D_CONFIG="${VKD3D_CONFIG:-pipeline_library_app_cache}"
+[[ "$USE_BVH4" == 1 && ",${RADV_DEBUG:-}," != *,bvh4,* ]] && export RADV_DEBUG="${RADV_DEBUG:+$RADV_DEBUG,}bvh4"
 export LARP_DSTORAGE_WORKERS="${LARP_DSTORAGE_WORKERS:-10}" LARP_DSTORAGE_STAGING_MB="${LARP_DSTORAGE_STAGING_MB:-128}" LARP_DSTORAGE_CACHE_GB="${LARP_DSTORAGE_CACHE_GB:-64}"
 [[ -n "$RATE" ]] && export LARP_FRAME_RATE="${LARP_FRAME_RATE:-$RATE}"
 [[ "$OVERLAY" != off ]] && export LARP_PERF_OVERLAY="${LARP_PERF_OVERLAY:-$OVERLAY}"
@@ -285,7 +312,7 @@ LOG="$HOME_DIR/play.log"
 printf '@echo off\r\n"%s" run "%s" --execute %s > "%s" 2>&1\r\necho [larp exited with code %%ERRORLEVEL%%] >> "%s"\r\n' \
   "$(win "$LARP_DIR/bin/larp.exe")" "$(win "$GAME")" "${ARGS[*]}" "$(win "$LOG")" "$(win "$LOG")" > "$CACHE_DIR/start.cmd"
 {
-  echo "$(date '+%F %T') profile=$PROFILE card=$CARD_LABEL vram=${CARD_VRAM_MB}MB fg=$FG vpass=$VPASS cap=${RATE:-none} scale=${LARP_UPSCALER_SCALE} args=${ARGS[*]}"
+  echo "$(date '+%F %T') profile=$PROFILE card=$CARD_LABEL vram=${CARD_VRAM_MB}MB fg=$FG vpass=$VPASS bvh4=$USE_BVH4${MESA_VER:+ (mesa $MESA_VER)} cap=${RATE:-none} scale=${LARP_UPSCALER_SCALE} args=${ARGS[*]}"
   echo "  game=$GAME proton=$PROTONPATH home=$HOME_DIR cache=$CACHE_DIR"
 } | tee -a "$BASE/logs/starts.log" >&2
 [[ -n "$PRINT" ]] && { cat "$CACHE_DIR/start.cmd"; exit 0; }

@@ -1,6 +1,6 @@
 # Leonuesen-Linie `larp`: Übergabe
 
-Stand 10.12.2026 (test.10). Dieser Zweig ist die neue Hauptlinie des Besitzers. Er wurde am 08.12. entschieden, nach dem Vergleich unten.
+Stand 11.12.2026 (test.11). Dieser Zweig ist die neue Hauptlinie des Besitzers. Er wurde am 08.12. entschieden, nach dem Vergleich unten.
 
 ## Herkunft und Lizenz
 
@@ -160,4 +160,16 @@ larp belegt mehr Grafikspeicher (7,0–7,6 von 8 GB, wir ~5–6 GB). Das ist wah
        - Ergebnis: Der Heck-Fix kostet nichts Messbares. Die ~10 % gegenüber test.6 kommen entweder von 1.3.x oder von anderen Strecken und Szenen. Ungeklärt, ein A/B von test.7 gegen test.9 an derselben Stelle fehlt noch.
        - Das Spiel läuft in einem Fenster mit 1823×990, die FG-Bilder werden also verkleinert. Ob das vor 1.3.0 auch so war, ist unbekannt (die Warnung gibt es erst seit 1.3.0).
      - #3169 (Kopien gepackt, 430 MB weniger auf der 6600 XT) ist unter Wine absichtlich aus, also nichts für uns.
-   - Offene Perf-PRs (#3945 MVFG/Queues, #3906 Pacing-Jitter, #4042 ReBAR-Upload) erst nach dem Merge oben ansehen.
+   - test.11 (11.12.): `v1.3.1-linux-rc.4` eingemischt (Tag, Commit `8e011c6`), ohne Konflikt; Basis-Paket
+     `larp-v1.3.1-linux-rc.4-linux-FULL.zip` (SHA-256 aus der Release-API, `563c92…b1ef`). Laut Release 167 PRs, 418 von
+     1.110 Shader-Programmen neu übersetzt (erster Start dauert länger).
+     - Neu für uns (unter Proton an): #4042 Upload-Puffer im ReBAR-Speicher (`GPU_UPLOAD`, solange im Budget),
+       #5401 AMD-Root-Signaturen (Konstanten zuerst, `LARP_ROOT_CONSTANTS_FIRST=0` schaltet ab), #2335 RT-Zähler im
+       VRAM, #4219, Shader-Optimierungen (#3436, #3883, #3758), F10-Fixes (Frame-Cap sofort, rechter Stick auf Tasten).
+     - Nicht für uns: #3169 (Kopien packen) ist unter Wine weiter aus; `LARP_PACK_COPIES=1` erzwingt es (unter Proton
+       ungemessen, 6600 XT: laut PR ~430 MB weniger VRAM). #4434 war schon in test.10.
+     - Neu von uns: `RADV_DEBUG=bvh4` für RDNA 4 (larp-Doku #1761: Gerät nach Minuten mit RT verloren unter Mesa
+       26.2.x, mit bvh4 bei gleicher fps stabil; Mesa 26.3 hat die Fixes). Profile 9060xt/9070: `RADV_BVH4=auto` = an
+       bei RDNA-4-Karte, außer die Host-Mesa (`pacman -Q vulkan-radeon`, sonst `vulkaninfo`) ist ≥ 26.3. Schalter:
+       `BVH4=auto|on|off` in `larp.conf`, `LEONUESEN_RADV_BVH4=0|1` übersteuert. `starts.log` zeigt `bvh4=… (mesa …)`.
+   - Offene Perf-PRs (#3945 MVFG/Queues, #3906 Pacing-Jitter) erst nach dem Merge oben ansehen. #4042 ist seit test.11 drin.

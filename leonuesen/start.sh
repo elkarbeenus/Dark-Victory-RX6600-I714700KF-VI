@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# larp (larpcity/larp v1.3.1-linux-rc.3) without umu: plain Steam Proton, everything beside this script.
+# larp (larpcity/larp v1.3.1-linux-rc.4) without umu: plain Steam Proton, everything beside this script.
 # Usage: ./start.sh [extra larp args]   e.g. ./start.sh --console series-s   (8 GB cards; the 9070 runs series-x, the default)
 # GAME=/path/to/game_scarlett_master.exe  (default: ../files or ../../files)
 # PROTONPATH=/path/to/Proton             (default: Proton - Experimental)
