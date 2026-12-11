@@ -544,7 +544,7 @@ impl App {
     fn tab_grafik(&mut self, ui: &mut egui::Ui) {
         let auto_label = format!("Automatisch ({})", profile_name(&self.ctx.auto_profile));
         theme::card(ui, "Profil", |ui| {
-            let opts = [("auto", auto_label.as_str()), ("6600xt", "RX 6600 XT"), ("9060xt", "RX 9060 XT"), ("9070", "RX 9070")];
+            let opts = [("auto", auto_label.as_str()), ("6600xt", "RX 6600 XT"), ("6600xt-low", "6600 XT Low"), ("9060xt", "RX 9060 XT"), ("9070", "RX 9070")];
             theme::segmented(ui, &mut self.s.profile, &opts);
             theme::hint(ui, profile_help(&self.effective_profile()));
         });
@@ -1104,6 +1104,7 @@ fn fg_help(fg: &str) -> &'static str {
 fn profile_name(p: &str) -> &'static str {
     match p {
         "6600xt" => "RX 6600 XT",
+        "6600xt-low" => "RX 6600 XT Low",
         "9060xt" => "RX 9060 XT",
         "9070" => "RX 9070",
         _ => "unbekannt",
@@ -1113,6 +1114,7 @@ fn profile_name(p: &str) -> &'static str {
 fn profile_help(p: &str) -> &'static str {
     match p {
         "6600xt" => "8 GB: Series-S-Modus mit Speicherbremse, FSR Balanced (1120×624 → 1080p), RT-Schatten, Partikelschatten und Spiegelungen sparsam.",
+        "6600xt-low" => "Wie RX 6600 XT, dazu weniger Objekte: Detailweite 0,75 und kleine Objekte früher ausgeblendet. Mehr fps in der Stadt, Details tauchen später auf.",
         "9060xt" => "16 GB: Series-X-Modus, FSR Balanced, RT-Schatten aus. Ein Startwert, noch nicht gemessen.",
         "9070" => "16 GB: Series-X-Modus, FSR Qualität (1280×720 → 1080p), sonst die Werte des Spiels, nur ohne Bewegungsunschärfe.",
         _ => "",

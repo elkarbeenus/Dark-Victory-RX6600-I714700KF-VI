@@ -52,7 +52,7 @@ jobs:
           touch "$t/Larp/bin/larp.exe" "$t/files/game_scarlett_master.exe"
           printf '#!/bin/sh\n' > "$t/steam/Proton - Experimental/proton"; chmod +x "$t/steam/Proton - Experimental/proton"
           mkdir -p "$t/ad" && cp -r leonuesen/appimage/profiles "$t/ad/" && cp leonuesen/appimage/AppRun "$t/ad/" && mkdir -p "$t/ad/larp" && cp -r "$t/Larp/." "$t/ad/larp/"
-          for p in 6600xt 9060xt 9070; do for fg in off lsfg2 fsr mvfg; do
+          for p in 6600xt 6600xt-low 9060xt 9070; do for fg in off lsfg2 fsr mvfg; do
             XDG_CONFIG_HOME="$t/cfg" XDG_DATA_HOME="$t/data" GAME="$t/files/game_scarlett_master.exe" PROTONPATH="$t/steam/Proton - Experimental" \
               PROFILE=$p FG=$fg bash -u "$t/ad/AppRun" --no-menu --print 2>&1 | grep -q 'larp.exe" run' || { [[ $fg == lsfg2 ]] && echo "lsfg2 needs lsfg-vk (fine on the runner)"; [[ $fg == lsfg2 ]] || exit 1; }
           done; done
