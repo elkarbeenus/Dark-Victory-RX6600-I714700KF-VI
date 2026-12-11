@@ -127,7 +127,12 @@ pub fn install(rel: &Release, target: &Path, done: Arc<AtomicU64>) -> Result<Pat
         }
     }
     use std::os::unix::fs::PermissionsExt;
-    fs::set_permissions(&part, fs::Permissions::from_mode(0o755)).map_err(|e| e.to_string())?;
+    // exFAT and other drives without Unix modes refuse chmod; their files are executable by mount option
+    let _ = fs::set_permissions(&part, fs::Permissions::from_mode(0o755));
+    if fs::metadata(&part).map(|m| m.permissions().mode() & 0o111 == 0).unwrap_or(true) {
+        let _ = fs::remove_file(&part);
+        return Err("das Laufwerk erlaubt kein ausführbares AppImage".into());
+    }
     let old = PathBuf::from(format!("{}.old", target.display()));
     if target.exists() {
         fs::rename(target, &old).map_err(|e| format!("altes AppImage nicht umbenennbar: {e}"))?;
