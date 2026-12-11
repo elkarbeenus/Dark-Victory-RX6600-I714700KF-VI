@@ -235,3 +235,17 @@ kdialog-Menü zurück.
        (Standard an) bzw. `LARP_LINUX_INHIBIT_IDLE`, auch im Fenster unter Info. Lokal mit einem Ersatz-`kde-inhibit`
        geprüft: wird gestartet, endet mit dem Spiel, bei `KEEP_AWAKE=0` gar nicht.
    - Offene Perf-PRs (#3945 MVFG/Queues, #3906 Pacing-Jitter) erst nach dem Merge oben ansehen. #4042 ist seit test.11 drin.
+
+## test.16 (11.12.2026): #5119, #3000 (`LARP_CARD_TIMES`) und das Profil `6600xt-low`
+
+- Aufbau: test.14 (rc.4 und die GUI aus einem anderen Chat), dazu larpcity main #5119 (Puffer-Kopien in die Heaps der Schicht, plus ein `AtomicBool`-Import, der in der Pick-Basis fehlte) und #3000. #4448 und #4620 waren schon mit rc.4 drin. test.15 hat nicht gebaut, weil dieser Import fehlte.
+- `6600xt-low` = 6600xt + `object_detail_distance 0.75` und `small_cull_threshold 2` (Titel: 1/1). Wird nur von Hand gewählt. Die anderen Profile setzen beide Schlüssel auf `default`.
+- Messung im Stand (Haus am Wasser), je 150 s, in der Reihenfolge normal / low / normal:
+
+| Lauf | Draws Median | Basis Median | ms@6000 Draws |
+|---|---|---|---|
+| normal a | 4566 | 29.0 ms | 33.1 |
+| low | 7235 | 36.7 ms | 32.6 |
+| normal b | 7384 | 33.3 ms | 31.4 |
+
+- Ergebnis: Low senkt die Draws hier kaum (7235 gegen 7384), und die Bildzeit bei gleicher Draw-Zahl liegt im Rauschen. Im Stand bringt es keine messbaren fps. Die Draw-Zahl schwankt vor allem mit Verkehr und Szene, nicht mit der Detailweite. Ungeprüft ist noch die Stadtfahrt.
