@@ -231,7 +231,7 @@ fi
 [[ -f "$HERE/profiles/$PROFILE.env" ]] || die "Profil $PROFILE gibt es nicht (auto, 6600xt, 6600xt-low, 9060xt, 9070)"
 
 # --- profile: CONSOLE, SCALE, LARP_ARGS, CAP_FG, CAP_NOFG and the settings file profiles/<name>.ini ---
-CONSOLE="" SCALE="" LARP_ARGS="" CAP_FG=60 CAP_NOFG=60 LSFG_FLOW=0.8 LSFG_PERF=0 RADV_BVH4=off
+CONSOLE="" SCALE="" LARP_ARGS="" CAP_FG=60 CAP_NOFG=60 LSFG_FLOW=0.8 LSFG_PERF=0 RADV_BVH4=off ALIAS_SHARE=""
 # shellcheck source=/dev/null
 . "$HERE/profiles/$PROFILE.env"
 
@@ -330,6 +330,9 @@ export AMD_VULKAN_ICD=RADV LARP_AMD_GLASS_PREPASS=1 VKD3D_CONFIG="${VKD3D_CONFIG
 [[ "$WATERFIX" == 1 ]] && export LARP_ALIAS_OVERLAP_LIMIT="${LARP_ALIAS_OVERLAP_LIMIT:-1}"
 [[ "$KEPT_MIPS" =~ ^[0-9]+$ ]] && export LARP_KEPT_MIPS_MB="${LARP_KEPT_MIPS_MB:-$KEPT_MIPS}"
 export LARP_DSTORAGE_WORKERS="${LARP_DSTORAGE_WORKERS:-10}" LARP_DSTORAGE_STAGING_MB="${LARP_DSTORAGE_STAGING_MB:-128}" LARP_DSTORAGE_CACHE_GB="${LARP_DSTORAGE_CACHE_GB:-64}"
+# The profile's ALIAS_SHARE (1|0) says whether larp shares its alias pool's heaps (LARP_ALIAS_SHARE); empty leaves
+# larp's own rule (shared under 10 GiB). larpcity main #6148 shares under 16 GiB under Wine: ~1.5-2.5 GB less VRAM.
+[[ -n "$ALIAS_SHARE" ]] && export LARP_ALIAS_SHARE="${LARP_ALIAS_SHARE:-$ALIAS_SHARE}"
 [[ -n "$RATE" ]] && export LARP_FRAME_RATE="${LARP_FRAME_RATE:-$RATE}"
 [[ "$OVERLAY" != off ]] && export LARP_PERF_OVERLAY="${LARP_PERF_OVERLAY:-$OVERLAY}"
 export DISABLE_LSFGVK=1
@@ -369,7 +372,7 @@ LOG="$HOME_DIR/play.log"
 printf '@echo off\r\n"%s" run "%s" --execute %s > "%s" 2>&1\r\necho [larp exited with code %%ERRORLEVEL%%] >> "%s"\r\n' \
   "$(win "$LARP_DIR/bin/larp.exe")" "$(win "$GAME")" "${ARGS[*]}" "$(win "$LOG")" "$(win "$LOG")" > "$CACHE_DIR/start.cmd"
 {
-  echo "$(date '+%F %T') profile=$PROFILE card=$CARD_LABEL vram=${CARD_VRAM_MB}MB fg=$FG vpass=$VPASS bvh4=$USE_BVH4${MESA_VER:+ (mesa $MESA_VER)} pack=${LARP_PACK_COPIES:-0} water=${LARP_ALIAS_OVERLAP_LIMIT:-0} mips=${LARP_KEPT_MIPS_MB:-auto} cap=${RATE:-none} scale=${LARP_UPSCALER_SCALE} args=${ARGS[*]}"
+  echo "$(date '+%F %T') profile=$PROFILE card=$CARD_LABEL vram=${CARD_VRAM_MB}MB fg=$FG vpass=$VPASS bvh4=$USE_BVH4${MESA_VER:+ (mesa $MESA_VER)} pack=${LARP_PACK_COPIES:-0} water=${LARP_ALIAS_OVERLAP_LIMIT:-0} alias=${LARP_ALIAS_SHARE:-auto} mips=${LARP_KEPT_MIPS_MB:-auto} cap=${RATE:-none} scale=${LARP_UPSCALER_SCALE} args=${ARGS[*]}"
   echo "  game=$GAME proton=$PROTONPATH home=$HOME_DIR cache=$CACHE_DIR"
 } | tee -a "$BASE/logs/starts.log" >&2
 [[ -n "$PRINT" ]] && { cat "$CACHE_DIR/start.cmd"; exit 0; }
