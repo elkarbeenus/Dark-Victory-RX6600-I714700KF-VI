@@ -52,11 +52,18 @@ jobs:
           touch "$t/Larp/bin/larp.exe" "$t/files/game_scarlett_master.exe"
           printf '#!/bin/sh\n' > "$t/steam/Proton - Experimental/proton"; chmod +x "$t/steam/Proton - Experimental/proton"
           mkdir -p "$t/ad" && cp -r leonuesen/appimage/profiles "$t/ad/" && cp leonuesen/appimage/AppRun "$t/ad/" && mkdir -p "$t/ad/larp" && cp -r "$t/Larp/." "$t/ad/larp/"
-          for p in 6600xt 6600xt-low 9060xt 9070; do for fg in off lsfg2 fsr mvfg; do
+          for p in 6600xt 6600xt-low 9060xt 9070 legiongos; do for fg in off lsfg2 fsr mvfg; do
             XDG_CONFIG_HOME="$t/cfg" XDG_DATA_HOME="$t/data" GAME="$t/files/game_scarlett_master.exe" PROTONPATH="$t/steam/Proton - Experimental" \
               PROFILE=$p FG=$fg bash -u "$t/ad/AppRun" --no-menu --print 2>&1 | grep -q 'larp.exe" run' || { [[ $fg == lsfg2 ]] && echo "lsfg2 needs lsfg-vk (fine on the runner)"; [[ $fg == lsfg2 ]] || exit 1; }
           done; done
           ini="$t/data/leonuesen/larp/home/data/7952987A/settings.ini"
+          # A Legion Go S (DMI 83L3, Radeon 680M with a 6 GB carve-out) gets legiongos with LARP_UMA=1, no card budget.
+          mkdir -p "$t/gos/drm/card0/device" "$t/gos/dmi"; echo 0x1002 > "$t/gos/drm/card0/device/vendor"; echo 0x1681 > "$t/gos/drm/card0/device/device"
+          echo 6442450944 > "$t/gos/drm/card0/device/mem_info_vram_total"; echo LENOVO > "$t/gos/dmi/sys_vendor"; echo 83L3 > "$t/gos/dmi/product_name"
+          printf 'MemTotal: 10000000 kB\nSwapTotal: 9000000 kB\n' > "$t/gos/meminfo"
+          gos="$(XDG_CONFIG_HOME="$t/cfg" XDG_DATA_HOME="$t/data" GAME="$t/files/game_scarlett_master.exe" PROTONPATH="$t/steam/Proton - Experimental" \
+            LEONUESEN_DRM_DIR="$t/gos/drm" LEONUESEN_DMI_DIR="$t/gos/dmi" LEONUESEN_MEMINFO="$t/gos/meminfo" FG=fsr bash -u "$t/ad/AppRun" --no-menu --print 2>&1)"
+          grep -q 'profile=legiongos card=Legion Go S' <<<"$gos" && grep -q 'uma=1 dstorage=4x/32GB' <<<"$gos" && ! grep -q 'card-budget' <<<"$gos"
           grep -q '^motion_blur = off' "$ini"
           # A key from the user's own file goes back to default once the file no longer sets it.
           dry() { XDG_CONFIG_HOME="$t/cfg" XDG_DATA_HOME="$t/data" GAME="$t/files/game_scarlett_master.exe" PROTONPATH="$t/steam/Proton - Experimental" \

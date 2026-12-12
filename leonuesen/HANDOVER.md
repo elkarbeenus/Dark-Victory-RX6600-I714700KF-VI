@@ -249,3 +249,18 @@ kdialog-Menü zurück.
 | normal b | 7384 | 33.3 ms | 31.4 |
 
 - Ergebnis: Low senkt die Draws hier kaum (7235 gegen 7384), und die Bildzeit bei gleicher Draw-Zahl liegt im Rauschen. Im Stand bringt es keine messbaren fps. Die Draw-Zahl schwankt vor allem mit Verkehr und Szene, nicht mit der Detailweite. Ungeprüft ist noch die Stadtfahrt.
+
+## test.17 (12.12.2026): Handheld-Profil `legiongos` in der larp-Linie, 9070 mit `LARP_ALIAS_SHARE=1`
+
+- Auf der Legion Go S lief bisher das normale larp mit dem 6600-XT-Profil, und zwar mit ~12 fps.
+  - `--card-budget 7000` übersteigt den 6-GB-BIOS-Anteil.
+  - larp erkennt geteilten Speicher von selbst nur bis 4 GB Anteil.
+- Die Erkennung kommt aus dem Zweig `handheld` (anderer Chat, unverändert gelassen): DMI 83L3/83N6/83Q2/83Q3 oder eine AMD-APU (680M, 780M/740M, 890M, 8060S, Steam Deck) → Auto-Profil `legiongos`.
+  - Für die CI-Prüfung gibt es die Stellvertreter `LEONUESEN_DRM_DIR`, `LEONUESEN_DMI_DIR` und `LEONUESEN_MEMINFO`.
+- Das Profil ist anders als im Handheld-Zweig. Laut Besitzer sah das Bild dort mit 720p, ~416p Renderauflösung und gröberen Texturen schlimm aus.
+  - Ausgabe 1080p mit FSR Performance (960×540) und `upscaler_sharpening 0.3`.
+  - Texturen und Detailweite wie im Spiel, dazu die Schlüssel des 6600-XT-Profils.
+  - Series S, `--stream-budget 2000`, kein Kartenbudget, `LARP_UMA=1` (`PROFILE_ENV`), DirectStorage 4 Worker und 32 GB.
+- Neue Profil-Schlüssel: `DS_WORKERS`, `DS_CACHE_GB` und `PROFILE_ENV`. `upscaler_sharpening = default` steht in den anderen `.ini`.
+- In `starts.log` steht auf Handhelds eine Zeile mit `device=`, RAM, Swap und `uma=`, unter 8 GB Swap dazu eine Warnung.
+- Auf dem Gerät noch nicht gemessen. Der Besitzer testet auf der Go S (BIOS UMA 6 GB).

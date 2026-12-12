@@ -12,7 +12,7 @@
 #   ... --print                               only show what would start
 #   ... -- <larp args>                        extra arguments for larp run
 #
-# larp.conf (all optional): PROFILE=auto|6600xt|6600xt-low|9060xt|9070  FG=off|fsr|mvfg|lsfg2|lsfg3  CAP=auto|off|30|40|60
+# larp.conf (all optional): PROFILE=auto|6600xt|6600xt-low|9060xt|9070|legiongos  FG=off|fsr|mvfg|lsfg2|lsfg3  CAP=auto|off|30|40|60
 #   MENU=1|0  OVERLAY=small|off  GAME=/path/game_scarlett_master.exe  PROTONPATH=/path/to/Proton
 #   VPASS=0|1 (LARP_FG_VEHICLE_PASS, the car pass after FSR frame generation; test)
 #   BVH4=auto|on|off (RADV_DEBUG=bvh4 against RDNA 4 ray-tracing device loss, larp #1761; auto = on with an
@@ -118,9 +118,12 @@ mesa_version() { # major.minor of the host's RADV, empty when unknown
 }
 ver_lt() { [[ "$1" != "$2" && "$(printf '%s\n%s\n' "$1" "$2" | sort -V | head -n 1)" == "$1" ]]; }
 
-# --- card: the AMD card with the most memory ---
+# --- card: the AMD card with the most memory; on an APU that is its fixed carve-out from the RAM ---
+# LEONUESEN_DRM_DIR, LEONUESEN_DMI_DIR and LEONUESEN_MEMINFO stand in for /sys and /proc in the CI check.
+DRM_DIR="${LEONUESEN_DRM_DIR:-/sys/class/drm}" DMI_DIR="${LEONUESEN_DMI_DIR:-/sys/class/dmi/id}"
+MEMINFO="${LEONUESEN_MEMINFO:-/proc/meminfo}"
 CARD_NAME="unknown" CARD_VRAM_MB=0
-for d in /sys/class/drm/card[0-9]*/device; do
+for d in "$DRM_DIR"/card[0-9]*/device; do
   [[ -r "$d/vendor" ]] || continue
   v="$(cat "$d/vendor")"; m=0
   [[ -r "$d/mem_info_vram_total" ]] && m=$(( $(cat "$d/mem_info_vram_total") / 1048576 ))
@@ -129,15 +132,39 @@ for d in /sys/class/drm/card[0-9]*/device; do
     CARD_NAME="$v:$(cat "$d/device" 2>/dev/null)"
   fi
 done
-RDNA4=""
+RDNA4="" CARD_APU=0
 case "$CARD_NAME" in
   *:0x73ff|*:0x73e0|*:0x73e1|*:0x73e3) CARD_LABEL="RX 6600 / 6600 XT" ;;
   *:0x7550|*:0x7551) CARD_LABEL="RX 9070 / 9070 XT"; RDNA4=1 ;;
   *:0x7590) CARD_LABEL="RX 9060 / 9060 XT"; RDNA4=1 ;;
+  0x1002:0x1681) CARD_LABEL="Radeon 680M (Z2 Go)" CARD_APU=1 ;;
+  0x1002:0x15bf|0x1002:0x15c8|0x1002:0x1900|0x1002:0x1901) CARD_LABEL="Radeon 780M/740M (Z1 Extreme / Z1)" CARD_APU=1 ;;
+  0x1002:0x150e) CARD_LABEL="Radeon 890M (Z2 Extreme)" CARD_APU=1 ;;
+  0x1002:0x1586) CARD_LABEL="Radeon 8060S (Strix Halo)" CARD_APU=1 ;;
+  0x1002:0x163f|0x1002:0x1435) CARD_LABEL="Steam Deck GPU" CARD_APU=1 ;;
   *) CARD_LABEL="$CARD_NAME" ;;
 esac
 # RX 9060 XT with 16 GB (Navi 44, 0x7590): its own profile (10.12.2026); with 8 GB the 6600 XT's (memory brake).
-if (( CARD_VRAM_MB < 12000 )); then AUTO_PROFILE=6600xt
+# --- device: a Legion Go S by its DMI data (product names as in the Linux kernel's quirk lists), or another
+# AMD APU. Handhelds get the legiongos profile: on shared memory the 6600 XT's 7 GB card budget overcommits
+# a 4-8 GB carve-out, and larp sees a carve-out over 4 GB as a discrete card. ---
+dmi() { cat "$DMI_DIR/$1" 2>/dev/null; }
+DEVICE=""
+if [[ "$(dmi sys_vendor)" == LENOVO ]]; then
+  case "$(dmi product_name)" in 83L3|83N6|83Q2|83Q3) DEVICE="Legion Go S" ;; esac
+  [[ "$(dmi product_version)" == "Legion Go S"* ]] && DEVICE="Legion Go S"
+fi
+[[ -z "$DEVICE" && "$CARD_APU" == 1 ]] && DEVICE="AMD-APU"
+mem_mb() { awk -v k="$1:" '$1 == k { print int($2 / 1024) }' "$MEMINFO" 2>/dev/null; }
+RAM_MB="$(mem_mb MemTotal)" SWAP_MB="$(mem_mb SwapTotal)"
+RAM_MB="${RAM_MB:-0}" SWAP_MB="${SWAP_MB:-0}"
+SWAP_LOW=""
+if [[ -n "$DEVICE" ]]; then
+  [[ "$DEVICE" != AMD-APU ]] && CARD_LABEL="$DEVICE · $CARD_LABEL"
+  (( SWAP_MB < 8000 )) && SWAP_LOW="nur $(( (SWAP_MB + 512) / 1024 )) GB Swap: mit geteiltem Speicher können Spitzen das Spiel beenden, empfohlen sind 8 GB"
+fi
+if [[ -n "$DEVICE" ]]; then AUTO_PROFILE=legiongos
+elif (( CARD_VRAM_MB < 12000 )); then AUTO_PROFILE=6600xt
 elif [[ "$CARD_NAME" == *:0x7590 ]]; then AUTO_PROFILE=9060xt
 else AUTO_PROFILE=9070; fi
 
@@ -151,7 +178,8 @@ setup_dialogs() { # profile, frame generation, frame cap
       6600xt "RX 6600 XT (8 GB, Series S, Speicherbremse)" "$(on "$PROFILE" 6600xt)" \
       6600xt-low "RX 6600 XT Low (wie 6600 XT, weniger ferne Objekte, mehr fps)" "$(on "$PROFILE" 6600xt-low)" \
       9060xt "RX 9060 XT (16 GB, Series X, FSR Balanced)" "$(on "$PROFILE" 9060xt)" \
-      9070 "RX 9070 (16 GB, Series X)" "$(on "$PROFILE" 9070)") || return 0
+      9070 "RX 9070 (16 GB, Series X)" "$(on "$PROFILE" 9070)" \
+      legiongos "Legion Go S / Handheld (geteilter Speicher, FSR Performance auf 1080p)" "$(on "$PROFILE" legiongos)") || return 0
   PROFILE="$p"
   f=$(kdialog --title "Leonuesen larp" --radiolist "Frame Generation:" \
       off "Aus" "$(on "$FG" off)" \
@@ -228,10 +256,11 @@ if [[ -n "$SHOW_MENU" ]] && gui; then
   done
 fi
 [[ "$PROFILE" == auto ]] && PROFILE="$AUTO_PROFILE"
-[[ -f "$HERE/profiles/$PROFILE.env" ]] || die "Profil $PROFILE gibt es nicht (auto, 6600xt, 6600xt-low, 9060xt, 9070)"
+[[ -f "$HERE/profiles/$PROFILE.env" ]] || die "Profil $PROFILE gibt es nicht (auto, 6600xt, 6600xt-low, 9060xt, 9070, legiongos)"
 
 # --- profile: CONSOLE, SCALE, LARP_ARGS, CAP_FG, CAP_NOFG and the settings file profiles/<name>.ini ---
 CONSOLE="" SCALE="" LARP_ARGS="" CAP_FG=60 CAP_NOFG=60 LSFG_FLOW=0.8 LSFG_PERF=0 RADV_BVH4=off ALIAS_SHARE=""
+DS_WORKERS=10 DS_CACHE_GB=64 PROFILE_ENV=""
 # shellcheck source=/dev/null
 . "$HERE/profiles/$PROFILE.env"
 
@@ -251,6 +280,10 @@ case "${LEONUESEN_RADV_BVH4:-${BVH4:-$RADV_BVH4}}" in
 esac
 # LEONUESEN_LARP_ARGS (environment) replaces the profile's larp arguments, for tests such as another --card-budget.
 [[ -n "${LEONUESEN_LARP_ARGS:-}" ]] && LARP_ARGS="$LEONUESEN_LARP_ARGS"
+# PROFILE_ENV: KEY=value words a profile exports for larp, unless the environment sets KEY (legiongos: LARP_UMA=1).
+for kv in $PROFILE_ENV; do
+  k="${kv%%=*}"; [[ -n "${!k:-}" ]] || export "${kv?}"
+done
 if [[ "$CAP" == auto ]]; then
   case "$FG" in lsfg*) RATE="$CAP_FG" ;; *) RATE="$CAP_NOFG" ;; esac
 elif [[ "$CAP" == off ]]; then RATE=""
@@ -329,7 +362,7 @@ export AMD_VULKAN_ICD=RADV LARP_AMD_GLASS_PREPASS=1 VKD3D_CONFIG="${VKD3D_CONFIG
 [[ "${LEONUESEN_PACK_COPIES:-$PACK}" == 1 ]] && export LARP_PACK_COPIES="${LARP_PACK_COPIES:-1}"
 [[ "$WATERFIX" == 1 ]] && export LARP_ALIAS_OVERLAP_LIMIT="${LARP_ALIAS_OVERLAP_LIMIT:-1}"
 [[ "$KEPT_MIPS" =~ ^[0-9]+$ ]] && export LARP_KEPT_MIPS_MB="${LARP_KEPT_MIPS_MB:-$KEPT_MIPS}"
-export LARP_DSTORAGE_WORKERS="${LARP_DSTORAGE_WORKERS:-10}" LARP_DSTORAGE_STAGING_MB="${LARP_DSTORAGE_STAGING_MB:-128}" LARP_DSTORAGE_CACHE_GB="${LARP_DSTORAGE_CACHE_GB:-64}"
+export LARP_DSTORAGE_WORKERS="${LARP_DSTORAGE_WORKERS:-$DS_WORKERS}" LARP_DSTORAGE_STAGING_MB="${LARP_DSTORAGE_STAGING_MB:-128}" LARP_DSTORAGE_CACHE_GB="${LARP_DSTORAGE_CACHE_GB:-$DS_CACHE_GB}"
 # The profile's ALIAS_SHARE (1|0) says whether larp shares its alias pool's heaps (LARP_ALIAS_SHARE); empty leaves
 # larp's own rule (shared under 10 GiB). larpcity main #6148 shares under 16 GiB under Wine: ~1.5-2.5 GB less VRAM.
 [[ -n "$ALIAS_SHARE" ]] && export LARP_ALIAS_SHARE="${LARP_ALIAS_SHARE:-$ALIAS_SHARE}"
@@ -373,7 +406,9 @@ printf '@echo off\r\n"%s" run "%s" --execute %s > "%s" 2>&1\r\necho [larp exited
   "$(win "$LARP_DIR/bin/larp.exe")" "$(win "$GAME")" "${ARGS[*]}" "$(win "$LOG")" "$(win "$LOG")" > "$CACHE_DIR/start.cmd"
 {
   echo "$(date '+%F %T') profile=$PROFILE card=$CARD_LABEL vram=${CARD_VRAM_MB}MB fg=$FG vpass=$VPASS bvh4=$USE_BVH4${MESA_VER:+ (mesa $MESA_VER)} pack=${LARP_PACK_COPIES:-0} water=${LARP_ALIAS_OVERLAP_LIMIT:-0} alias=${LARP_ALIAS_SHARE:-auto} mips=${LARP_KEPT_MIPS_MB:-auto} cap=${RATE:-none} scale=${LARP_UPSCALER_SCALE} args=${ARGS[*]}"
+  [[ -n "$DEVICE" ]] && echo "  device=$DEVICE ram=${RAM_MB}MB swap=${SWAP_MB}MB uma=${LARP_UMA:-auto} dstorage=${LARP_DSTORAGE_WORKERS}x/${LARP_DSTORAGE_CACHE_GB}GB"
   echo "  game=$GAME proton=$PROTONPATH home=$HOME_DIR cache=$CACHE_DIR"
+  [[ -n "$SWAP_LOW" ]] && echo "  WARNUNG: $SWAP_LOW"
 } | tee -a "$BASE/logs/starts.log" >&2
 [[ -n "$PRINT" ]] && { cat "$CACHE_DIR/start.cmd"; exit 0; }
 
