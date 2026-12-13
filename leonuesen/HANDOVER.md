@@ -282,6 +282,8 @@ kdialog-Menü zurück.
   blockt das Löschen.
   - Lehre: vor dem Dispatch `git fetch` und prüfen, dass `origin/larp` der eigene Commit ist. Vor dem Nummerieren
     die Release-Liste ansehen.
+  - 13.12.: Das falsche test.15-Release ist gelöscht. Der Tag `larp-v1.3.1-rc.4-test.15` bleibt auf `7b81bf16`, also dem
+    ersten test.15, dessen Build am fehlenden `AtomicBool`-Import scheiterte. test.18 ist am PC installiert.
 - Stand larpcity main: Die Linux-Arbeit zieht nach main (#6100, #6132). rc.5 wird erwartet, dann neu aufsetzen statt
   einzeln zu picken. Darin u. a. FSR-FG-Proxy-Swapchain (#3624), RDNA2-ISA-Fixes (#2095), abgesicherter Modus
   (#1879), GE-Proton-Erkennung (#6379).
