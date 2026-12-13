@@ -1,6 +1,6 @@
 # Leonuesen-Linie `larp`: Übergabe
 
-Stand 11.12.2026 (test.14). Dieser Zweig ist die neue Hauptlinie des Besitzers. Er wurde am 08.12. entschieden, nach dem Vergleich unten.
+Stand 13.12.2026 (test.15). Dieser Zweig ist die neue Hauptlinie des Besitzers. Er wurde am 08.12. entschieden, nach dem Vergleich unten.
 
 ## Herkunft und Lizenz
 
@@ -234,6 +234,17 @@ kdialog-Menü zurück.
        unter gamescope). Code unverändert aus `linux/common.sh` in AppRun übernommen. Schalter `KEEP_AWAKE=1|0`
        (Standard an) bzw. `LARP_LINUX_INHIBIT_IDLE`, auch im Fenster unter Info. Lokal mit einem Ersatz-`kde-inhibit`
        geprüft: wird gestartet, endet mit dem Spiel, bei `KEEP_AWAKE=0` gar nicht.
+   - test.15 (13.12.): RT-Fixes aus larp-Main (Spiegel vom 13.12. 04:09 UTC), vorgezogen für die RDNA-4-Karte. Grund:
+     VODKA v0.7.0 hat sie auch, deren AMD/Linux ist aber erst experimentell.
+     - #5484: UAV-Barrieren auf Ziel-AS und Positions-Pool vor `rt::copied`. Konflikt gelöst: das Feld heißt bei uns
+       `copies.pool`, in Main `_pool`; die Tests von beiden Seiten bleiben.
+     - #5507: Raytracing-Schreibzugriffe über Queues hinweg in `Touch::meet` geordnet.
+     - #5996: RTAS-Kopier-Barrieren unter Wine.
+     - #6204: aktualisierbare AS bleiben ganz, die RT-Kopie ist geordnet.
+     - Keine Shader-Änderung.
+     - Stand larp Main: Die Linux-Arbeit zieht nach Main (#6100, #6132). rc.5 erwartet, dann neu aufsetzen statt
+       weiter einzeln zu picken. Darin u. a. FSR-FG-Proxy-Swapchain (#3624), RDNA2-ISA-Fixes (#2095),
+       abgesicherter Modus (#1879), GE-Proton-Erkennung (#6379).
    - Offene Perf-PRs (#3945 MVFG/Queues, #3906 Pacing-Jitter) erst nach dem Merge oben ansehen. #4042 ist seit test.11 drin.
 
 ## test.16 (11.12.2026): #5119, #3000 (`LARP_CARD_TIMES`) und das Profil `6600xt-low`
