@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# Stand-in for umu-run: plain Steam Proton, prefix inside larp-test (no install, no container).
+export STEAM_COMPAT_DATA_PATH="$WINEPREFIX"
+export STEAM_COMPAT_CLIENT_INSTALL_PATH="$HOME/.steam/steam"
+unset WINEPREFIX
+mkdir -p "$STEAM_COMPAT_DATA_PATH"
+exec "$PROTONPATH/proton" run "$@"

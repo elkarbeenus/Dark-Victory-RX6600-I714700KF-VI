@@ -1,0 +1,241 @@
+name: Leonuesen larp build
+
+# Builds larp.exe and the replacement shaders from this branch and publishes a
+# pre-release: the official larp FULL package this line is based on, with our
+# larp.exe, our shaders and the leonuesen/ scripts in it. Started by pushing a
+# tag larp-v<version>-test.<n> (workflow_dispatch would need the file on the
+# default branch, which this line does not touch).
+on:
+  push:
+    branches: [larp]
+    tags: ['larp-v*']
+  # From a cloud session, where pushing a tag is refused (10.12.2026): run it
+  # by hand on larp with the tag; the release creates the tag on this commit.
+  #   gh workflow run leonuesen-larp.yml --ref larp -f release_tag=larp-v<version>-test.<n>
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'larp-v<version>-test.<n>: build and publish this pre-release'
+        required: true
+
+permissions:
+  contents: write
+
+# A manual release run has its own group: the push check of the same commit must not cancel it (11.12.2026).
+concurrency:
+  group: leonuesen-larp-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: true
+
+env:
+  RELEASE_TAG: ${{ github.event.inputs.release_tag || github.ref_name }}
+  BASE_TAG: v1.4-rc.1
+  BASE_ZIP: larp-v1.4-linux-rc.1-linux-FULL.zip
+  BASE_SHA256: 7807fa14937991a44f9e96b7eb61b0417cf3be34449be4745d59f75603347998
+  BASE_COMMIT: 5bbbfdb640449938b346cba9bf7888d7ef223085
+
+jobs:
+  # Seconds, before the expensive build: the scripts parse, the launcher's dry run and the AppDir assembly
+  # work on a stand-in package. Runs on every push to larp; the build below only for a tag.
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Scripts, launcher dry run, AppDir assembly
+        run: |
+          set -euo pipefail
+          for f in leonuesen/*.sh leonuesen/shim/umu-run leonuesen/appimage/AppRun leonuesen/appimage/build.sh; do
+            bash -n "$f"; test -x "$f" || { echo "$f: not executable in git"; exit 1; }
+            ! grep -q $'\r' "$f" || { echo "$f: CR bytes"; exit 1; }
+          done
+          python3 -c "import yaml,sys; yaml.safe_load(open('.github/workflows/leonuesen-larp.yml'))"
+          t="$RUNNER_TEMP"; mkdir -p "$t/Larp/bin/fsr" "$t/files" "$t/steam/Proton - Experimental/files/bin"
+          touch "$t/Larp/bin/larp.exe" "$t/files/game_scarlett_master.exe"
+          printf '#!/bin/sh\n' > "$t/steam/Proton - Experimental/proton"; chmod +x "$t/steam/Proton - Experimental/proton"
+          mkdir -p "$t/ad" && cp -r leonuesen/appimage/profiles "$t/ad/" && cp leonuesen/appimage/AppRun "$t/ad/" && mkdir -p "$t/ad/larp" && cp -r "$t/Larp/." "$t/ad/larp/"
+          for p in 6600xt 6600xt-low 9060xt 9070 legiongos; do for fg in off lsfg2 fsr mvfg; do
+            XDG_CONFIG_HOME="$t/cfg" XDG_DATA_HOME="$t/data" GAME="$t/files/game_scarlett_master.exe" PROTONPATH="$t/steam/Proton - Experimental" \
+              PROFILE=$p FG=$fg bash -u "$t/ad/AppRun" --no-menu --print 2>&1 | grep -q 'larp.exe" run' || { [[ $fg == lsfg2 ]] && echo "lsfg2 needs lsfg-vk (fine on the runner)"; [[ $fg == lsfg2 ]] || exit 1; }
+          done; done
+          ini="$t/data/leonuesen/larp/home/data/7952987A/settings.ini"
+          # A Legion Go S (DMI 83L3, Radeon 680M with a 6 GB carve-out) gets legiongos with LARP_UMA=1, no card budget.
+          mkdir -p "$t/gos/drm/card0/device" "$t/gos/dmi"; echo 0x1002 > "$t/gos/drm/card0/device/vendor"; echo 0x1681 > "$t/gos/drm/card0/device/device"
+          echo 6442450944 > "$t/gos/drm/card0/device/mem_info_vram_total"; echo LENOVO > "$t/gos/dmi/sys_vendor"; echo 83L3 > "$t/gos/dmi/product_name"
+          printf 'MemTotal: 10000000 kB\nSwapTotal: 9000000 kB\n' > "$t/gos/meminfo"
+          gos="$(XDG_CONFIG_HOME="$t/cfg" XDG_DATA_HOME="$t/data" GAME="$t/files/game_scarlett_master.exe" PROTONPATH="$t/steam/Proton - Experimental" \
+            LEONUESEN_DRM_DIR="$t/gos/drm" LEONUESEN_DMI_DIR="$t/gos/dmi" LEONUESEN_MEMINFO="$t/gos/meminfo" FG=fsr bash -u "$t/ad/AppRun" --no-menu --print 2>&1)"
+          grep -q 'profile=legiongos card=Legion Go S' <<<"$gos" && grep -q 'uma=1 dstorage=4x/32GB' <<<"$gos" && ! grep -q 'card-budget' <<<"$gos"
+          grep -q '^motion_blur = off' "$ini"
+          # A key from the user's own file goes back to default once the file no longer sets it.
+          dry() { XDG_CONFIG_HOME="$t/cfg" XDG_DATA_HOME="$t/data" GAME="$t/files/game_scarlett_master.exe" PROTONPATH="$t/steam/Proton - Experimental" \
+            PROFILE=6600xt FG=off bash -u "$t/ad/AppRun" --no-menu --print >/dev/null; }
+          mkdir -p "$t/cfg/leonuesen"; echo 'small_cull_threshold = 4' > "$t/cfg/leonuesen/larp-settings.ini"
+          dry; grep -q '^small_cull_threshold = 4' "$ini"
+          rm "$t/cfg/leonuesen/larp-settings.ini"; dry
+          grep -q '^small_cull_threshold = default' "$ini" && grep -q '^rt_dynamic_shadows = off' "$ini"
+          # The menu with a scripted kdialog: no game beside the AppImage, so the folder dialog comes first;
+          # then picture extras (vignette off, car pass on, 100 degrees) and start.
+          mkdir -p "$t/kd" "$t/g/x/files" "$t/far" && mv "$t/files/game_scarlett_master.exe" "$t/g/x/files/"
+          printf '#!/bin/bash\nn=$(cat "$KD_Q.n" 2>/dev/null || echo 1); echo $((n+1)) > "$KD_Q.n"; printf "%%b\\n" "$(sed -n "${n}p" "$KD_Q")"\n' > "$t/kd/kdialog"; chmod +x "$t/kd/kdialog"
+          printf '%s\n' "$t/g/x" extras 'film_grain\nlens_flares\nvpass' 100 start > "$t/kd/q"
+          PATH="$t/kd:$PATH" KD_Q="$t/kd/q" DISPLAY=:0 XDG_CONFIG_HOME="$t/cfg2" XDG_DATA_HOME="$t/data2" APPIMAGE="$t/far/x.AppImage" \
+            PROTONPATH="$t/steam/Proton - Experimental" PROFILE=6600xt FG=fsr bash -u "$t/ad/AppRun" --print > "$t/kd/out" 2>&1
+          grep -q 'x\\files\\game_scarlett_master.exe' "$t/kd/out"
+          grep -q '^VPASS=1' "$t/cfg2/leonuesen/larp.conf" && grep -q "^GAME=\"$t/g/x/files/game_scarlett_master.exe\"" "$t/cfg2/leonuesen/larp.conf"
+          ini2="$t/data2/leonuesen/larp/home/data/7952987A/settings.ini"
+          grep -q '^vignette = off' "$ini2" && grep -q '^fov_third_vehicle = 100' "$ini2" && ! grep -q '^film_grain' "$ini2"
+          mv "$t/g/x/files/game_scarlett_master.exe" "$t/files/"
+          # The launcher window (a stand-in): exit 0 starts with what it wrote, 3 ends, other codes fall back
+          # to the kdialog menu (absent on the runner, so it starts with the saved choices).
+          mkdir -p "$t/gui"
+          printf '#!/bin/bash\n[[ -n "$LEONUESEN_HERE" && -n "$LEONUESEN_CARD_LABEL" && -n "$LEONUESEN_GAME_FOUND" ]] || exit 9\nprintf "PROFILE=9070\\nFG=mvfg\\n" >> "$LEONUESEN_CONF"\nexit ${GUI_RC:-0}\n' > "$t/gui/win"
+          chmod +x "$t/gui/win"
+          gdry() { DISPLAY=:0 XDG_CONFIG_HOME="$t/cfg3" XDG_DATA_HOME="$t/data3" APPIMAGE="$t/x.AppImage" PROTONPATH="$t/steam/Proton - Experimental" \
+            LEONUESEN_GUI_BIN="$t/gui/win" bash -u "$t/ad/AppRun" --print 2>&1; }
+          out="$(gdry)"; grep -q 'profile=9070 .*fg=mvfg' <<<"$out" && grep -q 'larp.exe" run' <<<"$out"
+          out="$(GUI_RC=3 gdry || true)"; ! grep -q 'larp.exe" run' <<<"$out"
+          out="$(GUI_RC=2 gdry)"; grep -q 'Fenster beendet mit Code 2' <<<"$out" && grep -q 'larp.exe" run' <<<"$out"
+          # Save backup before each start (a stand-in Proton that ends at once), newest BACKUP_KEEP kept.
+          sv="$t/data4/leonuesen/larp/home/data/7952987A"; mkdir -p "$sv/saves/s" "$sv/storage"; echo 1 > "$sv/saves/s/f"
+          for i in 1 2 3; do
+            XDG_CONFIG_HOME="$t/cfg4" XDG_DATA_HOME="$t/data4" GAME="$t/files/game_scarlett_master.exe" PROTONPATH="$t/steam/Proton - Experimental" \
+              PROFILE=6600xt BACKUP_KEEP=2 bash -u "$t/ad/AppRun" --no-menu >/dev/null 2>&1; sleep 1.1
+          done
+          test "$(ls "$t/data4/leonuesen/larp/backups"/saves-*-auto.tar.gz | wc -l)" = 2
+          tar -tzf "$(ls -1t "$t/data4/leonuesen/larp/backups"/*.tar.gz | head -1)" | grep -q '^saves/s/f$'
+          APPIMAGETOOL=true bash leonuesen/appimage/build.sh "$t/Larp" check "$t/out"
+          echo check ok
+
+  # The launcher window (Rust, egui; leonuesen/launcher): tests, then the binary for the AppImage. Built on
+  # Ubuntu 22.04 so it needs no newer glibc than 2.35.
+  launcher:
+    runs-on: ubuntu-22.04
+    env:
+      CARGO_TERM_COLOR: always
+      RUSTUP_TOOLCHAIN: stable
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Rust stable (not larp's toolchain file)
+        run: rustup toolchain install stable --profile minimal
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: "leonuesen/launcher -> target"
+
+      - name: Test and build
+        working-directory: leonuesen/launcher
+        run: |
+          cargo test --release --locked
+          cargo build --release --locked
+          ./target/release/leonuesen-launcher --version
+          echo "needs $(objdump -T target/release/leonuesen-launcher | grep -o 'GLIBC_[0-9.]*' | sort -Vu | tail -1)"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: leonuesen-launcher
+          path: leonuesen/launcher/target/release/leonuesen-launcher
+          retention-days: 14
+
+  build:
+    needs: check
+    if: startsWith(github.ref, 'refs/tags/') || github.event.inputs.release_tag != ''
+    runs-on: windows-latest
+    env:
+      CARGO_TERM_COLOR: always
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Rust toolchain (rust-toolchain.toml)
+        shell: bash
+        run: rustup show active-toolchain || rustup toolchain install
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Build larp.exe and the replacement shaders
+        run: cargo build --release -p larp
+
+      - name: Package on the official base
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fsSL -o base.zip "https://github.com/larpcity/larp/releases/download/$BASE_TAG/$BASE_ZIP"
+          echo "$BASE_SHA256  base.zip" | sha256sum -c -
+          mkdir pkg && (cd pkg && 7z x -y ../base.zip >/dev/null)
+          test -f pkg/Larp/bin/larp.exe
+          cp target/release/larp.exe pkg/Larp/bin/larp.exe
+          # Our DXC builds the same HLSL into different bytes than the official build: keep the
+          # official shaders unless this line changed the replacement shaders or their build.
+          if git diff --quiet "$BASE_COMMIT" HEAD -- shaders/ apps/larp/build.rs; then
+            SHADERS="official ($BASE_TAG)"
+          else
+            rm -rf pkg/Larp/bin/shader-replace
+            mkdir -p pkg/Larp/bin/shader-replace
+            cp -r target/shader-replace/. pkg/Larp/bin/shader-replace/
+            SHADERS="built here"
+          fi
+          mkdir -p pkg/Larp/leonuesen/shim
+          cp leonuesen/*.sh leonuesen/HANDOVER.md pkg/Larp/leonuesen/
+          cp leonuesen/shim/umu-run pkg/Larp/leonuesen/shim/
+          {
+            echo "Leonuesen larp ${RELEASE_TAG}"
+            echo "Commit: ${GITHUB_SHA}"
+            echo "Base: larpcity/larp ${BASE_TAG} (${BASE_ZIP}, sha256 ${BASE_SHA256})"
+            echo "larp.exe SHA-256: $(sha256sum pkg/Larp/bin/larp.exe | cut -d' ' -f1)"
+            echo "Shaders: $(find pkg/Larp/bin/shader-replace -type f | wc -l) files, ${SHADERS}"
+            echo "License: GPL-3.0 (LICENSE.txt); source: https://github.com/${GITHUB_REPOSITORY}/tree/${GITHUB_SHA}"
+          } > pkg/Larp/LEONUESEN.txt
+          cat pkg/Larp/LEONUESEN.txt
+          out="Leonuesen-larp-${RELEASE_TAG}.zip"
+          (cd pkg && 7z a -tzip -mx=7 "../$out" Larp >/dev/null)
+          sha256sum "$out" > "$out.sha256"
+          echo "OUT=$out" >> "$GITHUB_ENV"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: larp-package
+          path: ${{ env.OUT }}
+          retention-days: 3
+
+      - name: Pre-release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [[ "$RELEASE_TAG" =~ ^larp-v[0-9][0-9A-Za-z.-]*-test\.[0-9]+$ ]] || { echo "::error::$RELEASE_TAG is not larp-v<version>-test.<n>"; exit 1; }
+          gh release create "$RELEASE_TAG" "$OUT" "$OUT.sha256" --prerelease --target "$GITHUB_SHA" \
+            --title "Leonuesen larp $RELEASE_TAG" \
+            --notes "Test build of the larp line (larpcity/larp ${BASE_TAG} plus our changes). Leonuesen-larp-x86_64.AppImage: put it beside the files/ folder (or choose the game folder in its window) and start it. The launcher window has tabs for start, graphics (profile 6600 XT / 9060 XT / 9070 / auto, frame generation off / FSR / MVFG / Lossless, frame cap, picture extras, RDNA 4 bvh4), paths (game, Proton, data, cache), saves (backup before each start, restore, import), updates (check and one-click install) and info; it works with a controller. GUI=0 in larp.conf brings back the old kdialog menu. The zip: unpack, then Larp/leonuesen/start.sh. Source under GPL-3.0: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/tree/${GITHUB_SHA}"
+
+  appimage:
+    needs: [build, launcher]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: larp-package
+          path: dl
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: leonuesen-launcher
+          path: launcher
+
+      - name: AppImage
+        run: |
+          set -euo pipefail
+          sudo apt-get install -y -qq libfuse2
+          curl -fsSL -o appimagetool https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
+          chmod +x appimagetool
+          mkdir pkg && (cd pkg && 7z x -y ../dl/*.zip >/dev/null)
+          chmod +x launcher/leonuesen-launcher
+          LAUNCHER="$PWD/launcher/leonuesen-launcher" APPIMAGETOOL="$PWD/appimagetool" bash leonuesen/appimage/build.sh pkg/Larp "$RELEASE_TAG" out
+          (cd out && sha256sum Leonuesen-larp-x86_64.AppImage > Leonuesen-larp-x86_64.AppImage.sha256 && ls -la)
+
+      - name: Add to the pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$RELEASE_TAG" out/Leonuesen-larp-x86_64.AppImage out/Leonuesen-larp-x86_64.AppImage.sha256 --repo "$GITHUB_REPOSITORY"

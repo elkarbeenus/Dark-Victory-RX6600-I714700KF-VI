@@ -1,3 +1,15 @@
+# Leonuesen line `larp`
+
+This branch is the Leonuesen line based on **[LarpCity (`larpcity/larp`)](https://github.com/larpcity/larp)**, release candidate `v1.4-rc.1` (`5bbbfdb6`), with its full history. It is not an official LarpCity build; please do not report problems from it to larpcity.
+Our own changes are separate commits on top. They target Linux/Proton on AMD Radeon (RX 6600 XT, RX 9070 XT) and the Legion Go S.
+
+- **Download:** pre-releases `larp-v…-test.N` of this repository: `Leonuesen-larp-x86_64.AppImage` beside the game folder `files/` (or choose the game folder in its window). It needs only Steam's Proton, no umu-launcher and no winetricks.
+- **Handover, measurements and plan (German):** [leonuesen/HANDOVER.md](leonuesen/HANDOVER.md).
+- **Build:** a manual run of [.github/workflows/leonuesen-larp.yml](.github/workflows/leonuesen-larp.yml) with `release_tag=larp-v<version>-test.<n>` builds `larp.exe` and the replacement shaders on Windows and publishes them in the official FULL package, with the AppImage.
+- **License:** GPL-3.0-or-later like LarpCity ([LICENSE](LICENSE)); credits below are unchanged.
+
+---
+
 # LarpCity (`larp`)
 
 [![CI](https://github.com/larpcity/larp/actions/workflows/ci.yml/badge.svg)](https://github.com/larpcity/larp/actions/workflows/ci.yml)

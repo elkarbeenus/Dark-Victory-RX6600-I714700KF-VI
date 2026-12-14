@@ -1,0 +1,661 @@
+#!/usr/bin/env bash
+# Leonuesen larp AppImage: larp (larpcity/larp, GPL-3.0) with plain Steam Proton, a profile per card and a
+# frame-generation switch. Everything the game writes stays in ~/.local/share/leonuesen/larp; choices in
+# ~/.config/leonuesen/larp.conf.
+#
+#   Leonuesen-larp-x86_64.AppImage            the launcher window (tabs: start, graphics, paths, saves with
+#                                             backups, updates, info), then start; without a display or with
+#                                             GUI=0 / LEONUESEN_GUI=0 the older kdialog menu
+#   ... --no-menu                             start with the saved choices
+#   ... --menu                                show the window (menu) even when it is turned off
+#   ... --bench <label> <seconds>             measuring run: start, press Enter until in game, measure, end larp
+#   ... --print                               only show what would start
+#   ... -- <larp args>                        extra arguments for larp run
+#
+# larp.conf (all optional): PROFILE=auto|6600xt|6600xt-low|9060xt|9070|legiongos  FG=off|fsr|mvfg|lsfg2|lsfg3  CAP=auto|off|30|40|60
+#   MENU=1|0  OVERLAY=small|off  GAME=/path/game_scarlett_master.exe  PROTONPATH=/path/to/Proton
+#   VPASS=0|1 (LARP_FG_VEHICLE_PASS, the car pass after FSR frame generation; test)
+#   BVH4=auto|on|off (RADV_DEBUG=bvh4 against RDNA 4 ray-tracing device loss, larp #1761; auto = on with an
+#     RDNA 4 card unless the host's Mesa is 26.3 or newer; LEONUESEN_RADV_BVH4=0|1 overrides)
+#   HOME_DIR=... (data+cache, default ~/.local/share/leonuesen/larp/home)  CACHE_DIR=... (cache alone)
+#   PACK=0|1 (LARP_PACK_COPIES=1: larp packs small host copies, ~430 MB less VRAM on 8 GB cards; off under
+#     Proton by larp's default, untested there; LEONUESEN_PACK_COPIES=0|1 overrides)
+#   BACKUP_ON_START=1|0 (saves/ and storage/ as BACKUP_DIR/saves-<time>-auto.tar.gz before each start,
+#     default on, keeps the newest BACKUP_KEEP=10; LEONUESEN_BACKUP=0|1 overrides)  BACKUP_DIR=... (default
+#     ~/.local/share/leonuesen/larp/backups)
+#   WATERFIX=0|1 (LARP_ALIAS_OVERLAP_LIMIT=1: water edge fix, larpcity #1816, cards under 10 GB; test)
+#   KEPT_MIPS=<MiB> (LARP_KEPT_MIPS_MB: unused texture mips kept in VRAM; empty = larp's default)
+#   KEEP_AWAKE=1|0 (keeps the screen from blanking while the game runs: kde-inhibit / gnome-session-inhibit,
+#     else xset; not under gamescope; from larp's linux/common.sh, #1726; LARP_LINUX_INHIBIT_IDLE=0|1 overrides)
+#   GUI=1|0 (the launcher window; 0 = kdialog menu)  UPDATE_CHECK, GUI_SCALE: only the window reads them
+# Graphics keys of the profile go into larp's settings.ini at every start; own values in
+# ~/.config/leonuesen/larp-settings.ini (key = value) win over the profile.
+set -uo pipefail
+HERE="$(cd "$(dirname "$(readlink -f "$0")")" && pwd -P)"
+LARP_DIR="$HERE/larp"
+CONF_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/leonuesen"
+CONF="$CONF_DIR/larp.conf"
+USER_INI="$CONF_DIR/larp-settings.ini"
+BASE="${XDG_DATA_HOME:-$HOME/.local/share}/leonuesen/larp"
+TITLE_ID=7952987A
+
+say() { echo "leonuesen-larp: $*" >&2; }
+die() { say "$*"; command -v kdialog >/dev/null && [[ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" && -z "${BENCH:-}" ]] && kdialog --title "Leonuesen larp" --error "$*" 2>/dev/null; exit 1; }
+win() { local p; p="$(readlink -f "$1")"; printf 'Z:%s' "${p//\//\\}"; }
+
+# --- arguments ---
+MENU_FORCE="" NO_MENU="" PRINT="" BENCH="" BENCH_SECS="" EXTRA=()
+while (($#)); do
+  case "$1" in
+    --menu) MENU_FORCE=1 ;;
+    --no-menu) NO_MENU=1 ;;
+    --print) PRINT=1 ;;
+    --bench) BENCH="${2:?--bench <label> <seconds>}"; BENCH_SECS="${3:?--bench <label> <seconds>}"; NO_MENU=1; shift 2 ;;
+    --) shift; EXTRA+=("$@"); break ;;
+    *) EXTRA+=("$1") ;;
+  esac
+  shift
+done
+
+# --- saved choices (environment wins over the file) ---
+conf_get() { [[ -f "$CONF" ]] && sed -n "s/^[[:space:]]*$1=\"\{0,1\}\([^\"]*\)\"\{0,1\}[[:space:]]*$/\1/p" "$CONF" | tail -n 1; }
+CONF_KEYS="PROFILE FG CAP MENU OVERLAY GAME PROTONPATH HOME_DIR CACHE_DIR VPASS BVH4 PACK BACKUP_ON_START BACKUP_DIR BACKUP_KEEP GUI WATERFIX KEPT_MIPS KEEP_AWAKE"
+ENV_KEYS=" "
+for k in $CONF_KEYS; do [[ -n "${!k:-}" ]] && ENV_KEYS+="$k "; done
+load_conf() { # the file's values for every key the environment does not set (again after the window)
+  local k
+  for k in $CONF_KEYS; do
+    [[ "$ENV_KEYS" == *" $k "* ]] || printf -v "$k" '%s' "$(conf_get "$k")"
+  done
+  PROFILE="${PROFILE:-auto}" FG="${FG:-off}" CAP="${CAP:-auto}" MENU="${MENU:-1}" OVERLAY="${OVERLAY:-small}" VPASS="${VPASS:-0}"
+  PACK="${PACK:-0}" WATERFIX="${WATERFIX:-0}" KEEP_AWAKE="${KEEP_AWAKE:-1}" BACKUP_ON_START="${BACKUP_ON_START:-1}" BACKUP_KEEP="${BACKUP_KEEP:-10}" GUI="${GUI:-1}"
+}
+load_conf
+conf_save() {
+  mkdir -p "$CONF_DIR"
+  local tmp="$CONF.tmp" k
+  { [[ -f "$CONF" ]] && grep -v -E '^[[:space:]]*(PROFILE|FG|CAP|MENU|VPASS|GAME)=' "$CONF"
+    for k in PROFILE FG CAP MENU VPASS; do echo "$k=${!k}"; done
+    [[ -n "${GAME:-}" ]] && echo "GAME=\"$GAME\""; } > "$tmp" && mv "$tmp" "$CONF"
+}
+# The user's own settings.ini keys (larp-settings.ini): set one, or drop it with an empty value (then the
+# reset below puts it back to larp's default at the next start).
+user_ini_set() { # key value
+  mkdir -p "$CONF_DIR"; touch "$USER_INI"
+  local tmp="$USER_INI.tmp"
+  grep -v -E "^[[:space:]]*$1[[:space:]]*=" "$USER_INI" > "$tmp"
+  [[ -n "$2" ]] && printf '%s = %s\n' "$1" "$2" >> "$tmp"
+  mv "$tmp" "$USER_INI"
+}
+user_ini_get() { [[ -f "$USER_INI" ]] && sed -n -E "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*([^[:space:]]*).*/\1/p" "$USER_INI" | tail -n 1; return 0; }
+# The game: files/ beside the AppImage (or one folder up), or GAME. A chosen folder may be files/ itself or
+# the folder that contains it.
+game_in() { local d; for d in "$1" "$1/files"; do [[ -f "$d/game_scarlett_master.exe" ]] && { echo "$d/game_scarlett_master.exe"; return 0; }; done; return 1; }
+find_game() {
+  [[ -n "${GAME:-}" && -f "$GAME" ]] && return 0
+  local g; for g in "$(dirname "${APPIMAGE:-$HERE}")" "$(dirname "${APPIMAGE:-$HERE}")/.."; do
+    GAME="$(game_in "$g")" && return 0
+  done
+  GAME=""; return 1
+}
+gui() { command -v kdialog >/dev/null && [[ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]]; }
+pick_game() { # folder dialog until a folder with the game is chosen or the dialog is closed
+  local d g start; start="$(dirname "${GAME:-${APPIMAGE:-$HOME}}")"
+  while d=$(kdialog --title "Leonuesen larp: Spielordner (files/ mit game_scarlett_master.exe)" --getexistingdirectory "$start"); do
+    if g="$(game_in "$d")"; then GAME="$g"; return 0; fi
+    kdialog --title "Leonuesen larp" --sorry "In $d liegt kein game_scarlett_master.exe (auch nicht in files/).\nBitte den Ordner files/ oder den Ordner darüber wählen."
+    start="$d"
+  done
+  return 1
+}
+
+mesa_version() { # major.minor of the host's RADV, empty when unknown
+  local v
+  v="$(pacman -Q vulkan-radeon 2>/dev/null | sed -n -E 's/^[^ ]+ ([0-9]+:)?([0-9]+\.[0-9]+).*/\2/p')"
+  [[ -z "$v" ]] && command -v vulkaninfo >/dev/null &&
+    v="$(vulkaninfo --summary 2>/dev/null | sed -n -E 's/.*driverInfo[[:space:]]*=[[:space:]]*Mesa ([0-9]+\.[0-9]+).*/\1/p' | head -n 1)"
+  echo "$v"
+}
+ver_lt() { [[ "$1" != "$2" && "$(printf '%s\n%s\n' "$1" "$2" | sort -V | head -n 1)" == "$1" ]]; }
+
+# --- card: the AMD card with the most memory; on an APU that is its fixed carve-out from the RAM ---
+# LEONUESEN_DRM_DIR, LEONUESEN_DMI_DIR and LEONUESEN_MEMINFO stand in for /sys and /proc in the CI check.
+DRM_DIR="${LEONUESEN_DRM_DIR:-/sys/class/drm}" DMI_DIR="${LEONUESEN_DMI_DIR:-/sys/class/dmi/id}"
+MEMINFO="${LEONUESEN_MEMINFO:-/proc/meminfo}"
+CARD_NAME="unknown" CARD_VRAM_MB=0
+for d in "$DRM_DIR"/card[0-9]*/device; do
+  [[ -r "$d/vendor" ]] || continue
+  v="$(cat "$d/vendor")"; m=0
+  [[ -r "$d/mem_info_vram_total" ]] && m=$(( $(cat "$d/mem_info_vram_total") / 1048576 ))
+  if (( m > CARD_VRAM_MB )); then
+    CARD_VRAM_MB=$m
+    CARD_NAME="$v:$(cat "$d/device" 2>/dev/null)"
+  fi
+done
+RDNA4="" CARD_APU=0
+case "$CARD_NAME" in
+  *:0x73ff|*:0x73e0|*:0x73e1|*:0x73e3) CARD_LABEL="RX 6600 / 6600 XT" ;;
+  *:0x7550|*:0x7551) CARD_LABEL="RX 9070 / 9070 XT"; RDNA4=1 ;;
+  *:0x7590) CARD_LABEL="RX 9060 / 9060 XT"; RDNA4=1 ;;
+  0x1002:0x1681) CARD_LABEL="Radeon 680M (Z2 Go)" CARD_APU=1 ;;
+  0x1002:0x15bf|0x1002:0x15c8|0x1002:0x1900|0x1002:0x1901) CARD_LABEL="Radeon 780M/740M (Z1 Extreme / Z1)" CARD_APU=1 ;;
+  0x1002:0x150e) CARD_LABEL="Radeon 890M (Z2 Extreme)" CARD_APU=1 ;;
+  0x1002:0x1586) CARD_LABEL="Radeon 8060S (Strix Halo)" CARD_APU=1 ;;
+  0x1002:0x163f|0x1002:0x1435) CARD_LABEL="Steam Deck GPU" CARD_APU=1 ;;
+  *) CARD_LABEL="$CARD_NAME" ;;
+esac
+# RX 9060 XT with 16 GB (Navi 44, 0x7590): its own profile (10.12.2026); with 8 GB the 6600 XT's (memory brake).
+# --- device: a Legion Go S by its DMI data (product names as in the Linux kernel's quirk lists), or another
+# AMD APU. Handhelds get the legiongos profile: on shared memory the 6600 XT's 7 GB card budget overcommits
+# a 4-8 GB carve-out, and larp sees a carve-out over 4 GB as a discrete card. ---
+dmi() { cat "$DMI_DIR/$1" 2>/dev/null; }
+DEVICE=""
+if [[ "$(dmi sys_vendor)" == LENOVO ]]; then
+  case "$(dmi product_name)" in 83L3|83N6|83Q2|83Q3) DEVICE="Legion Go S" ;; esac
+  [[ "$(dmi product_version)" == "Legion Go S"* ]] && DEVICE="Legion Go S"
+fi
+[[ -z "$DEVICE" && "$CARD_APU" == 1 ]] && DEVICE="AMD-APU"
+mem_mb() { awk -v k="$1:" '$1 == k { print int($2 / 1024) }' "$MEMINFO" 2>/dev/null; }
+RAM_MB="$(mem_mb MemTotal)" SWAP_MB="$(mem_mb SwapTotal)"
+RAM_MB="${RAM_MB:-0}" SWAP_MB="${SWAP_MB:-0}"
+SWAP_LOW=""
+if [[ -n "$DEVICE" ]]; then
+  [[ "$DEVICE" != AMD-APU ]] && CARD_LABEL="$DEVICE · $CARD_LABEL"
+  (( SWAP_MB < 8000 )) && SWAP_LOW="nur $(( (SWAP_MB + 512) / 1024 )) GB Swap: mit geteiltem Speicher können Spitzen das Spiel beenden, empfohlen sind 8 GB"
+fi
+if [[ -n "$DEVICE" ]]; then AUTO_PROFILE=legiongos
+elif (( CARD_VRAM_MB < 12000 )); then AUTO_PROFILE=6600xt
+elif [[ "$CARD_NAME" == *:0x7590 ]]; then AUTO_PROFILE=9060xt
+else AUTO_PROFILE=9070; fi
+
+# --- menu ---
+find_game
+on() { [[ "$1" == "$2" ]] && echo on || echo off; }
+setup_dialogs() { # profile, frame generation, frame cap
+  local p f c
+  p=$(kdialog --title "Leonuesen larp" --radiolist "Karte erkannt: $CARD_LABEL, $(( (CARD_VRAM_MB + 512) / 1024 )) GB\nProfil:" \
+      auto "Automatisch ($AUTO_PROFILE)" "$(on "$PROFILE" auto)" \
+      6600xt "RX 6600 XT (8 GB, Series S, Speicherbremse)" "$(on "$PROFILE" 6600xt)" \
+      6600xt-low "RX 6600 XT Low (wie 6600 XT, weniger ferne Objekte, mehr fps)" "$(on "$PROFILE" 6600xt-low)" \
+      9060xt "RX 9060 XT (16 GB, Series X, FSR Balanced)" "$(on "$PROFILE" 9060xt)" \
+      9070 "RX 9070 (16 GB, Series X)" "$(on "$PROFILE" 9070)" \
+      legiongos "Legion Go S / Handheld (geteilter Speicher, FSR Performance auf 1080p)" "$(on "$PROFILE" legiongos)") || return 0
+  PROFILE="$p"
+  f=$(kdialog --title "Leonuesen larp" --radiolist "Frame Generation:" \
+      off "Aus" "$(on "$FG" off)" \
+      lsfg2 "Lossless Scaling x2 (lsfg-vk)" "$(on "$FG" lsfg2)" \
+      lsfg3 "Lossless Scaling x3 (lsfg-vk)" "$(on "$FG" lsfg3)" \
+      fsr "FSR Frame Generation 2x (larp, am flüssigsten)" "$(on "$FG" fsr)" \
+      mvfg "MVFG 2x (larp, kein Schmieren am Auto)" "$(on "$FG" mvfg)") || return 0
+  FG="$f"
+  c=$(kdialog --title "Leonuesen larp" --radiolist "Bildraten-Grenze (Auto: 30 mit Lossless auf der 6600 XT, sonst 60):" \
+      auto "Auto" "$(on "$CAP" auto)" \
+      30 "30" "$(on "$CAP" 30)" 40 "40" "$(on "$CAP" 40)" 60 "60" "$(on "$CAP" 60)" \
+      off "keine (larp-Standard)" "$(on "$CAP" off)") || return 0
+  CAP="$c"
+}
+fov_label() { [[ -n "$1" && "$1" != default ]] && echo "$1°" || echo "Spiel-Standard"; }
+fx_label() { [[ "$1" == off ]] && echo aus || echo an; }
+extras_dialogs() { # larp 1.3.1's picture rows (settings.ini; each default is the title's own look) and the car pass
+  local sel v k fov
+  sel=$(kdialog --title "Leonuesen larp: Bild-Extras" --separate-output --checklist \
+      "Angehakt = an (Spiel-Standard: alle drei Effekte an).\nNur Optik, kein Einfluss auf die Bildrate." \
+      vignette "Vignette (dunkle Bildecken, auch beim Zielen und schnellen Fahren)" "$( [[ "$(user_ini_get vignette)" == off ]] && echo off || echo on)" \
+      film_grain "Filmkorn (experimentell)" "$( [[ "$(user_ini_get film_grain)" == off ]] && echo off || echo on)" \
+      lens_flares "Linsenreflexe (experimentell)" "$( [[ "$(user_ini_get lens_flares)" == off ]] && echo off || echo on)" \
+      vpass "Heck-Fix-Zusatzdurchgang bei FSR-FG (Test, gegen Schmieren am Auto)" "$( [[ "$VPASS" == 1 ]] && echo on || echo off)") || return 0
+  for k in vignette film_grain lens_flares; do
+    if grep -qx "$k" <<<"$sel"; then user_ini_set "$k" ""; else user_ini_set "$k" off; fi
+  done
+  grep -qx vpass <<<"$sel" && VPASS=1 || VPASS=0
+  fov="$(user_ini_get fov_third_on_foot)"; [[ -z "$fov" ]] && fov=default
+  v=$(kdialog --title "Leonuesen larp: Sichtfeld" --radiolist "Sichtfeld Third Person (zu Fuß und im Fahrzeug):" \
+      default "Spiel-Standard" "$(on "$fov" default)" \
+      80 "80°" "$(on "$fov" 80)" 90 "90°" "$(on "$fov" 90)" 100 "100°" "$(on "$fov" 100)" \
+      110 "110°" "$(on "$fov" 110)" 120 "120°" "$(on "$fov" 120)") || return 0
+  [[ "$v" == default ]] && v=""
+  user_ini_set fov_third_on_foot "$v"; user_ini_set fov_third_vehicle "$v"
+}
+SHOW_MENU=""
+[[ -z "$NO_MENU" && ( "$MENU" == 1 || -n "$MENU_FORCE" || -z "$GAME" ) ]] && SHOW_MENU=1
+# --- the launcher window (leonuesen-launcher): writes larp.conf / larp-settings.ini; exit 0 = start the game,
+# 3 = closed without starting, anything else (no window, crash) = the kdialog menu below ---
+GUI_BIN="${LEONUESEN_GUI_BIN:-$HERE/leonuesen-launcher}"
+if [[ -n "$SHOW_MENU" && "${LEONUESEN_GUI:-$GUI}" != 0 && -x "$GUI_BIN" && -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]]; then
+  AUTO_GAME="$(GAME=""; find_game && echo "$GAME")"
+  LEONUESEN_MESA=""; [[ -n "$RDNA4" ]] && LEONUESEN_MESA="$(mesa_version)"
+  LEONUESEN_CONF="$CONF" LEONUESEN_USER_INI="$USER_INI" LEONUESEN_BASE="$BASE" LEONUESEN_HERE="$HERE" \
+  LEONUESEN_CARD_LABEL="$CARD_LABEL" LEONUESEN_VRAM_MB="$CARD_VRAM_MB" LEONUESEN_AUTO_PROFILE="$AUTO_PROFILE" \
+  LEONUESEN_RDNA4="$RDNA4" LEONUESEN_MESA="$LEONUESEN_MESA" LEONUESEN_GAME_FOUND="$AUTO_GAME" LEONUESEN_TITLE_ID="$TITLE_ID" \
+  LEONUESEN_VERSION="$(cat "$HERE/VERSION" 2>/dev/null || echo unbekannt)" LEONUESEN_LINE=larp "$GUI_BIN"
+  rc=$?
+  case "$rc" in
+    0) load_conf; find_game; SHOW_MENU="" ;;
+    3) exit 0 ;;
+    *) say "Fenster beendet mit Code $rc, nehme das kdialog-Menü" ;;
+  esac
+fi
+if [[ -n "$SHOW_MENU" ]] && gui; then
+  [[ -n "$GAME" ]] || pick_game || exit 0
+  while :; do
+    vig="$(user_ini_get vignette)"; fov="$(user_ini_get fov_third_on_foot)"
+    a=$(kdialog --title "Leonuesen larp" --default start --menu "Karte: $CARD_LABEL, $(( (CARD_VRAM_MB + 512) / 1024 )) GB" \
+        start "▶ Spiel starten" \
+        game "Spielordner: $(dirname "$GAME")" \
+        setup "Profil / Frame Generation / Bildrate: $PROFILE, $FG, $CAP" \
+        extras "Bild-Extras: Vignette $(fx_label "$vig"), Sichtfeld $(fov_label "$fov")$( [[ "$VPASS" == 1 ]] && echo ', Heck-Zusatz an')" \
+        menu "Menü beim Start: $( [[ "$MENU" == 1 ]] && echo 'zeigen' || echo 'aus (direkt starten; wieder mit --menu)')") || exit 0
+    case "$a" in
+      start) conf_save; break ;;
+      game) pick_game ;;
+      setup) setup_dialogs ;;
+      extras) extras_dialogs ;;
+      menu) [[ "$MENU" == 1 ]] && MENU=0 || MENU=1 ;;
+    esac
+    conf_save
+  done
+fi
+[[ "$PROFILE" == auto ]] && PROFILE="$AUTO_PROFILE"
+[[ -f "$HERE/profiles/$PROFILE.env" ]] || die "Profil $PROFILE gibt es nicht (auto, 6600xt, 6600xt-low, 9060xt, 9070, legiongos)"
+
+# --- profile: CONSOLE, SCALE, LARP_ARGS, CAP_FG, CAP_NOFG and the settings file profiles/<name>.ini ---
+CONSOLE="" SCALE="" LARP_ARGS="" CAP_FG=60 CAP_NOFG=60 LSFG_FLOW=0.8 LSFG_PERF=0 RADV_BVH4=off ALIAS_SHARE=""
+DS_WORKERS=10 DS_CACHE_GB=64 PROFILE_ENV=""
+# shellcheck source=/dev/null
+. "$HERE/profiles/$PROFILE.env"
+
+# --- RDNA 4 ray tracing: RADV_DEBUG=bvh4 (larp's troubleshooting, #1761: device removed after minutes with Mesa
+# 26.2.x; bvh4 builds the RDNA 3 BVH layout at about the same frame rate; Mesa 26.3 has the fixes). Choice:
+# LEONUESEN_RADV_BVH4 (0|1), else BVH4 in larp.conf, else the profile's RADV_BVH4 (9060xt, 9070: auto).
+MESA_VER="" USE_BVH4=0
+case "${LEONUESEN_RADV_BVH4:-${BVH4:-$RADV_BVH4}}" in
+  1|on) USE_BVH4=1 ;;
+  0|off|"") ;;
+  auto)
+    if [[ -n "$RDNA4" ]]; then
+      MESA_VER="$(mesa_version)"
+      { [[ -z "$MESA_VER" ]] || ver_lt "$MESA_VER" 26.3; } && USE_BVH4=1
+    fi ;;
+  *) die "BVH4=${LEONUESEN_RADV_BVH4:-${BVH4:-$RADV_BVH4}}: auto, on oder off" ;;
+esac
+# LEONUESEN_LARP_ARGS (environment) replaces the profile's larp arguments, for tests such as another --card-budget.
+[[ -n "${LEONUESEN_LARP_ARGS:-}" ]] && LARP_ARGS="$LEONUESEN_LARP_ARGS"
+# PROFILE_ENV: KEY=value words a profile exports for larp, unless the environment sets KEY (legiongos: LARP_UMA=1).
+for kv in $PROFILE_ENV; do
+  k="${kv%%=*}"; [[ -n "${!k:-}" ]] || export "${kv?}"
+done
+if [[ "$CAP" == auto ]]; then
+  case "$FG" in lsfg*) RATE="$CAP_FG" ;; *) RATE="$CAP_NOFG" ;; esac
+elif [[ "$CAP" == off ]]; then RATE=""
+else RATE="$CAP"; fi
+
+# --- game, Proton, folders ---
+[[ -n "${GAME:-}" && -f "$GAME" ]] || die "Spiel nicht gefunden: files/game_scarlett_master.exe neben dem AppImage (Spielordner im Menü wählen: --menu, oder GAME=... in $CONF)"
+steam_libs() {
+  echo "$HOME/.local/share/Steam"
+  sed -n 's/^[[:space:]]*"path"[[:space:]]*"\(.*\)"/\1/p' "$HOME/.local/share/Steam/steamapps/libraryfolders.vdf" 2>/dev/null
+}
+if [[ -z "${PROTONPATH:-}" ]]; then
+  while read -r lib; do
+    [[ -x "$lib/steamapps/common/Proton - Experimental/proton" ]] && { PROTONPATH="$lib/steamapps/common/Proton - Experimental"; break; }
+  done < <(steam_libs)
+fi
+[[ -n "${PROTONPATH:-}" && -x "$PROTONPATH/proton" ]] || die "Proton Experimental nicht gefunden (in Steam installieren oder PROTONPATH=... in $CONF)"
+HOME_DIR="${HOME_DIR:-$BASE/home}"
+CACHE_DIR="${CACHE_DIR:-$HOME_DIR/cache}"
+PREFIX="$BASE/prefix"
+mkdir -p "$HOME_DIR/data/$TITLE_ID" "$CACHE_DIR" "$PREFIX" "$BASE/logs" || die "kann $BASE nicht anlegen"
+
+# --- one game at a time ---
+if pgrep -f '[Ll]arp\\bin\\larp\.exe|[v]ictory\.exe' >/dev/null; then die "Es läuft schon ein Spiel (larp oder victory)."; fi
+
+# --- save backup before the start (saves/ + storage/; the window lists and restores them) ---
+SAVE_DIR="$HOME_DIR/data/$TITLE_ID"
+if [[ "${LEONUESEN_BACKUP:-$BACKUP_ON_START}" == 1 && -z "$PRINT" && -z "$BENCH" && -d "$SAVE_DIR/saves" ]]; then
+  BDIR="${BACKUP_DIR:-$BASE/backups}"
+  parts=(); for p in saves storage; do [[ -d "$SAVE_DIR/$p" ]] && parts+=("$p"); done
+  bfile="$BDIR/saves-$(date +%F_%H-%M-%S)-auto.tar.gz"
+  if mkdir -p "$BDIR" && tar -czf "$bfile.part" -C "$SAVE_DIR" "${parts[@]}" 2>/dev/null && mv -f "$bfile.part" "$bfile"; then
+    keep="$BACKUP_KEEP"; [[ "$keep" =~ ^[0-9]+$ ]] && (( keep > 0 )) || keep=10
+    ls -1t "$BDIR"/saves-*-auto.tar.gz 2>/dev/null | tail -n +$((keep + 1)) | while read -r old; do rm -f -- "$old"; done
+  else
+    rm -f "$bfile.part"; say "Sicherung der Spielstände nach $BDIR fehlgeschlagen, starte trotzdem"
+  fi
+fi
+
+# --- graphics keys into larp's settings.ini (key lines anywhere in the file; larp reads them by key) ---
+ini_apply() { # file source
+  local file="$1" src="$2" key val
+  [[ -f "$src" ]] || return 0
+  while IFS='=' read -r key val; do
+    key="${key//[[:space:]]/}"; val="$(echo "$val" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')"
+    [[ -z "$key" || "$key" == \;* || "$key" == \#* || "$key" == \[* || -z "$val" ]] && continue
+    if grep -q -E "^[[:space:]]*$key[[:space:]]*=" "$file" 2>/dev/null; then
+      sed -i -E "s|^[[:space:]]*$key[[:space:]]*=.*|$key = $val|" "$file"
+    else
+      printf '%s = %s\n' "$key" "$val" >> "$file"
+    fi
+  done < "$src"
+}
+ini_keys() { [[ -f "$1" ]] && sed -n -E 's/^[[:space:]]*([A-Za-z0-9_]+)[[:space:]]*=.*/\1/p' "$1"; return 0; }
+SETTINGS="$HOME_DIR/data/$TITLE_ID/settings.ini"
+# Keys the user file set last time but no longer sets (and the profile does not set) go back to default.
+USER_KEYS="$BASE/user-keys.list"
+if [[ -f "$USER_KEYS" ]]; then
+  keep="$(ini_keys "$HERE/profiles/$PROFILE.ini"; ini_keys "$USER_INI")"
+  while read -r k; do
+    [[ -n "$k" ]] && ! grep -qx -- "$k" <<<"$keep" && printf '%s = default\n' "$k"
+  done < "$USER_KEYS" > "$BASE/reset.ini"
+  ini_apply "$SETTINGS" "$BASE/reset.ini"; rm -f "$BASE/reset.ini"
+fi
+ini_apply "$SETTINGS" "$HERE/profiles/$PROFILE.ini"
+ini_apply "$SETTINGS" "$USER_INI"
+ini_keys "$USER_INI" > "$USER_KEYS"
+
+# --- environment for larp ---
+export WINEDLLOVERRIDES="dxgi=n,b"
+export LARP_CACHE_DIR="$(win "$CACHE_DIR")" LARP_DATA_DIR="$(win "$HOME_DIR/data")"
+export LARP_SHADER_REPLACE="${LARP_SHADER_REPLACE:-$(win "$LARP_DIR/bin/shader-replace")}"
+export LARP_FSR_PATH="$(win "$LARP_DIR/bin/fsr")" LARP_UPSCALER="${LARP_UPSCALER:-fsr}" LARP_UPSCALER_SCALE="${LARP_UPSCALER_SCALE:-$SCALE}"
+export AMD_VULKAN_ICD=RADV LARP_AMD_GLASS_PREPASS=1 VKD3D_CONFIG="${VKD3D_CONFIG:-pipeline_library_app_cache}"
+[[ "$USE_BVH4" == 1 && ",${RADV_DEBUG:-}," != *,bvh4,* ]] && export RADV_DEBUG="${RADV_DEBUG:+$RADV_DEBUG,}bvh4"
+[[ "${LEONUESEN_PACK_COPIES:-$PACK}" == 1 ]] && export LARP_PACK_COPIES="${LARP_PACK_COPIES:-1}"
+[[ "$WATERFIX" == 1 ]] && export LARP_ALIAS_OVERLAP_LIMIT="${LARP_ALIAS_OVERLAP_LIMIT:-1}"
+[[ "$KEPT_MIPS" =~ ^[0-9]+$ ]] && export LARP_KEPT_MIPS_MB="${LARP_KEPT_MIPS_MB:-$KEPT_MIPS}"
+export LARP_DSTORAGE_WORKERS="${LARP_DSTORAGE_WORKERS:-$DS_WORKERS}" LARP_DSTORAGE_STAGING_MB="${LARP_DSTORAGE_STAGING_MB:-128}" LARP_DSTORAGE_CACHE_GB="${LARP_DSTORAGE_CACHE_GB:-$DS_CACHE_GB}"
+# The profile's ALIAS_SHARE (1|0) says whether larp shares its alias pool's heaps (LARP_ALIAS_SHARE); empty leaves
+# larp's own rule (shared under 10 GiB). larpcity main #6148 shares under 16 GiB under Wine: ~1.5-2.5 GB less VRAM.
+[[ -n "$ALIAS_SHARE" ]] && export LARP_ALIAS_SHARE="${LARP_ALIAS_SHARE:-$ALIAS_SHARE}"
+[[ -n "$RATE" ]] && export LARP_FRAME_RATE="${LARP_FRAME_RATE:-$RATE}"
+[[ "$OVERLAY" != off ]] && export LARP_PERF_OVERLAY="${LARP_PERF_OVERLAY:-$OVERLAY}"
+export DISABLE_LSFGVK=1
+case "$FG" in
+  off) ;;
+  fsr) export LARP_FRAME_GENERATION=2x LARP_FRAME_GENERATOR=fsr
+    [[ "$VPASS" == 1 ]] && export LARP_FG_VEHICLE_PASS="${LARP_FG_VEHICLE_PASS:-1}" ;;
+  mvfg) export LARP_FRAME_GENERATION=2x LARP_FRAME_GENERATOR=mvfg ;;
+  lsfg[234])
+    layer="" dll=""
+    for d in "$HOME/.local/share/vulkan/implicit_layer.d" /usr/share/vulkan/implicit_layer.d /etc/vulkan/implicit_layer.d; do
+      layer="$(grep -lis lsfg "$d"/*.json 2>/dev/null | head -n 1)"; [[ -n "$layer" ]] && break
+    done
+    [[ -n "$layer" ]] || die "Lossless gewählt, aber lsfg-vk ist nicht installiert (keine Vulkan-Ebene mit lsfg)"
+    while read -r lib; do
+      [[ -f "$lib/steamapps/common/Lossless Scaling/Lossless.dll" ]] && { dll="$lib/steamapps/common/Lossless Scaling/Lossless.dll"; break; }
+    done < <(steam_libs)
+    unset DISABLE_LSFGVK
+    export LSFGVK_PROFILE="${LSFGVK_PROFILE:-leonuesen}" LSFGVK_ENV=1 LSFGVK_MULTIPLIER="${FG#lsfg}"
+    # the profile's Lossless values (6600 XT: performance mode, flow scale 0.5; measured 08.12.), vsync pacing
+    export LSFGVK_FLOW_SCALE="${LSFGVK_FLOW_SCALE:-$LSFG_FLOW}" LSFGVK_PACING_MODE="${LSFGVK_PACING_MODE:-vsync}"
+    [[ "$LSFG_PERF" == 1 ]] && export LSFGVK_PERFORMANCE_MODE="${LSFGVK_PERFORMANCE_MODE:-1}"
+    export LSFGVK_LOG_FILE="${LSFGVK_LOG_FILE:-$BASE/logs/lsfg-vk.log}"
+    [[ -n "$dll" ]] && export LSFGVK_DLL_PATH="$dll" ;;
+  *) die "FG=$FG: off, fsr, mvfg, lsfg2, lsfg3 oder lsfg4" ;;
+esac
+export STEAM_COMPAT_DATA_PATH="$PREFIX" STEAM_COMPAT_CLIENT_INSTALL_PATH="$HOME/.steam/steam"
+unset WINEPREFIX
+
+# --- the batch file larp runs from (its output is the play log) ---
+ARGS=()
+[[ -n "$CONSOLE" ]] && ARGS+=(--console "$CONSOLE")
+# shellcheck disable=SC2206
+ARGS+=($LARP_ARGS "${EXTRA[@]}")
+LOG="$HOME_DIR/play.log"
+[[ -f "$LOG" ]] && mv -f "$LOG" "$HOME_DIR/play.prev.log"
+printf '@echo off\r\n"%s" run "%s" --execute %s > "%s" 2>&1\r\necho [larp exited with code %%ERRORLEVEL%%] >> "%s"\r\n' \
+  "$(win "$LARP_DIR/bin/larp.exe")" "$(win "$GAME")" "${ARGS[*]}" "$(win "$LOG")" "$(win "$LOG")" > "$CACHE_DIR/start.cmd"
+{
+  echo "$(date '+%F %T') profile=$PROFILE card=$CARD_LABEL vram=${CARD_VRAM_MB}MB fg=$FG vpass=$VPASS bvh4=$USE_BVH4${MESA_VER:+ (mesa $MESA_VER)} pack=${LARP_PACK_COPIES:-0} water=${LARP_ALIAS_OVERLAP_LIMIT:-0} alias=${LARP_ALIAS_SHARE:-auto} mips=${LARP_KEPT_MIPS_MB:-auto} cap=${RATE:-none} scale=${LARP_UPSCALER_SCALE} args=${ARGS[*]}"
+  [[ -n "$DEVICE" ]] && echo "  device=$DEVICE ram=${RAM_MB}MB swap=${SWAP_MB}MB uma=${LARP_UMA:-auto} dstorage=${LARP_DSTORAGE_WORKERS}x/${LARP_DSTORAGE_CACHE_GB}GB"
+  echo "  game=$GAME proton=$PROTONPATH home=$HOME_DIR cache=$CACHE_DIR"
+  [[ -n "$SWAP_LOW" ]] && echo "  WARNUNG: $SWAP_LOW"
+} | tee -a "$BASE/logs/starts.log" >&2
+[[ -n "$PRINT" ]] && { cat "$CACHE_DIR/start.cmd"; exit 0; }
+
+# --- screen awake while the game runs: taken unchanged from larpcity/larp linux/common.sh (linux-test,
+# #1726, 07.12.2026). Gamepad input through Wine is no idle input for the desktop. ---
+# Keeping the screen awake while the game runs. The game reads gamepads
+# through Wine, which the display server does not count as user activity, and
+# Wine's power-request calls (SetThreadExecutionState, PowerSetRequest) are
+# stubs, so nothing else stops the screensaver or DPMS from blanking the
+# screen mid-game. LARP_LINUX_INHIBIT_IDLE=0 turns this off.
+#
+# Two mechanisms, each one a no-op where it does not apply:
+#   * GNOME and KDE sessions (Wayland or X11): a session-bus inhibitor, held
+#     by gnome-session-inhibit / kde-inhibit. Such an inhibitor lasts only as
+#     long as the D-Bus connection that asked for it, so a one-shot `gdbus
+#     call` would release it at once; the tool stays up around a watchdog
+#     command that ends when this script does.
+#   * X11 sessions without a running session inhibitor: the X server's own
+#     screensaver and DPMS are switched off and put back to what `xset q`
+#     reported, for desktops without an inhibitor service (tiling window
+#     managers). Not under gamescope (Steam Deck Game Mode): xset there
+#     reaches only its nested Xwayland. The old settings are also saved to
+#     $XDG_RUNTIME_DIR, one file per display, so the next launch on that
+#     display restores them after a SIGKILL, whether or not it changes them
+#     again.
+LARP_IDLE_HOLDER_PID=""
+LARP_IDLE_XSET_TIMEOUT=""
+LARP_IDLE_XSET_CYCLE=""
+LARP_IDLE_XSET_DPMS=0
+LARP_IDLE_XSET_SAVED=""
+
+larp_inhibit_idle_enabled() {
+  local value="${LARP_LINUX_INHIBIT_IDLE:-1}"
+  value="${value,,}"
+  [[ "$value" != "0" && "$value" != "off" && "$value" != "false" && "$value" != "no" ]]
+}
+
+# Prints "<screensaver timeout> <cycle> <dpms: on|off|none>" from `xset q`;
+# fails when the X server does not answer.
+larp_xset_idle_state() {
+  local line timeout="" cycle="" dpms="none"
+  while IFS= read -r line; do
+    if [[ "$line" =~ timeout:[[:space:]]*([0-9]+)[[:space:]]+cycle:[[:space:]]*([0-9]+) ]]; then
+      timeout="${BASH_REMATCH[1]}"
+      cycle="${BASH_REMATCH[2]}"
+    elif [[ "$line" == *"DPMS is Enabled"* ]]; then
+      dpms="on"
+    elif [[ "$line" == *"DPMS is Disabled"* ]]; then
+      dpms="off"
+    fi
+  done < <(xset q 2>/dev/null)
+  [[ -n "$timeout" ]] || return 1
+  printf '%s %s %s\n' "$timeout" "$cycle" "$dpms"
+}
+
+# Succeeds while the inhibitor started by larp_inhibit_idle_start is still a
+# running child of this shell; a PID that has exited may belong to another
+# process by now.
+larp_idle_holder_running() {
+  [[ -n "$LARP_IDLE_HOLDER_PID" ]] || return 1
+  local running
+  running=" $(jobs -pr) "
+  running="${running//$'\n'/ }"
+  [[ "$running" == *" $LARP_IDLE_HOLDER_PID "* ]]
+}
+
+# Succeeds when the X server's screensaver and DPMS are the ones that blank
+# this screen and xset is there to change them.
+larp_xset_applies() {
+  local desktop=":${XDG_CURRENT_DESKTOP:-}:"
+  desktop="${desktop^^}"
+  [[ -n "${DISPLAY:-}" && -z "${WAYLAND_DISPLAY:-}" && "${XDG_SESSION_TYPE:-x11}" != "wayland" ]] \
+    && [[ -z "${GAMESCOPE_WAYLAND_DISPLAY:-}" && "$desktop" != *:GAMESCOPE:* ]] \
+    && command -v xset >/dev/null 2>&1
+}
+
+# Prints the file that holds the settings to put back on this display; fails
+# without $XDG_RUNTIME_DIR or $DISPLAY.
+larp_xset_saved_file() {
+  [[ -n "${XDG_RUNTIME_DIR:-}" && -n "${DISPLAY:-}" ]] || return 1
+  printf '%s/larp-xset-idle-%s\n' "$XDG_RUNTIME_DIR" "${DISPLAY//[^A-Za-z0-9._-]/_}"
+}
+
+# Prints the start time of process <pid> (field 22 of /proc/<pid>/stat, in
+# clock ticks since boot); fails without /proc or that process.
+larp_proc_start_time() {
+  local stat
+  local -a fields
+  { read -r stat < "/proc/$1/stat"; } 2>/dev/null || return 1
+  # The command name (field 2) is in parentheses and may hold spaces.
+  read -r -a fields <<< "${stat##*) }"
+  [[ "${fields[19]:-}" =~ ^[0-9]+$ ]] || return 1
+  printf '%s\n' "${fields[19]}"
+}
+
+# Puts back the settings a launcher that was killed (SIGKILL) left in <file>:
+# "<pid> <start time or -> <display> <timeout or -> <cycle or ->
+# <dpms: 1 if switched off>". Fails while that launcher is still running; the
+# settings are its to restore.
+larp_xset_restore_saved() {
+  local file="$1" pid="" start="" display="" timeout="" cycle="" dpms="" now
+  [[ -f "$file" ]] || return 0
+  read -r pid start display timeout cycle dpms < "$file" || true
+  if [[ "$pid" =~ ^[0-9]+$ ]] && kill -0 "$pid" 2>/dev/null; then
+    # Another process may have the dead launcher's PID by now; the start time
+    # tells them apart. Without /proc, the PID alone has to do.
+    now="$(larp_proc_start_time "$pid")" || now="-"
+    [[ "$start" != "-" && "$now" != "-" && "$start" != "$now" ]] || return 1
+  fi
+  if [[ "$display" == "$DISPLAY" ]]; then
+    [[ "$timeout" == "-" ]] || xset s "$timeout" "$cycle" 2>/dev/null || true
+    [[ "$dpms" != "1" ]] || xset +dpms 2>/dev/null || true
+  fi
+  rm -f "$file"
+  return 0
+}
+
+# Switches the X server's screensaver and DPMS off, recording the old settings
+# in <saved file> (none if empty).
+larp_xset_idle_start() {
+  local saved="$1" state timeout cycle dpms start
+  state="$(larp_xset_idle_state)" || return 0
+  read -r timeout cycle dpms <<< "$state"
+
+  # What will be changed is recorded first, so that a signal arriving while
+  # xset runs still finds it to put back.
+  [[ "$timeout" -eq 0 ]] || { LARP_IDLE_XSET_TIMEOUT="$timeout"; LARP_IDLE_XSET_CYCLE="$cycle"; }
+  [[ "$dpms" != "on" ]] || LARP_IDLE_XSET_DPMS=1
+  [[ -n "$LARP_IDLE_XSET_TIMEOUT" || "$LARP_IDLE_XSET_DPMS" -eq 1 ]] || return 0
+  start="$(larp_proc_start_time "$$")" || start="-"
+  if [[ -n "$saved" ]] && printf '%s %s %s %s %s %s\n' "$$" "$start" "$DISPLAY" \
+    "${LARP_IDLE_XSET_TIMEOUT:--}" "${LARP_IDLE_XSET_CYCLE:--}" "$LARP_IDLE_XSET_DPMS" \
+    > "$saved" 2>/dev/null; then
+    LARP_IDLE_XSET_SAVED="$saved"
+  fi
+
+  if [[ -n "$LARP_IDLE_XSET_TIMEOUT" ]] && ! xset s off 2>/dev/null; then
+    LARP_IDLE_XSET_TIMEOUT=""
+  fi
+  if [[ "$LARP_IDLE_XSET_DPMS" -eq 1 ]] && ! xset -dpms 2>/dev/null; then
+    LARP_IDLE_XSET_DPMS=0
+  fi
+  if [[ -n "$LARP_IDLE_XSET_TIMEOUT" || "$LARP_IDLE_XSET_DPMS" -eq 1 ]]; then
+    printf 'info: keeping the screen awake while the game runs (xset; restored on exit).\n' >&2
+  fi
+}
+
+# Call as `larp_inhibit_idle_start || true`: a failure here (a closed standard
+# error, say) must not stop the game from starting.
+larp_inhibit_idle_start() {
+  # Settings a killed launcher left changed are put back first, also when
+  # this launch will not change them (turned off, or an inhibitor is held).
+  local saved="" saved_owned=0
+  if saved="$(larp_xset_saved_file)"; then
+    larp_xset_restore_saved "$saved" || saved_owned=1
+  fi
+  larp_inhibit_idle_enabled || return 0
+
+  local desktop=":${XDG_CURRENT_DESKTOP:-}:" tool=""
+  desktop="${desktop^^}"
+  local -a inhibitor=()
+  case "$desktop" in
+    *:GNOME:*)
+      tool="gnome-session-inhibit"
+      inhibitor=(gnome-session-inhibit --inhibit idle --reason "larp is running")
+      ;;
+    *:KDE:*)
+      tool="kde-inhibit"
+      inhibitor=(kde-inhibit --power --screenSaver)
+      ;;
+  esac
+  if [[ -n "$tool" ]] && command -v "$tool" >/dev/null 2>&1; then
+    # shellcheck disable=SC2016 # expanded by the inner bash
+    "${inhibitor[@]}" bash -c 'while kill -0 "$1" 2>/dev/null; do sleep 1; done' _ "$$" \
+      >/dev/null 2>&1 &
+    LARP_IDLE_HOLDER_PID=$!
+    # Without a session bus the tool fails at once.
+    sleep 0.5
+    if larp_idle_holder_running; then
+      printf 'info: keeping the screen awake while the game runs (%s).\n' "$tool" >&2
+    else
+      LARP_IDLE_HOLDER_PID=""
+      printf 'info: %s exited at once, so it is not keeping the screen awake.\n' "$tool" >&2
+    fi
+  elif [[ -n "$tool" ]]; then
+    printf 'info: %s is not installed, so the desktop may blank the screen mid-game (gamepad input is not idle input).\n' "$tool" >&2
+  fi
+
+  # A desktop that holds an inhibitor manages the X server's settings itself;
+  # a launcher still running on this display has already changed them.
+  if [[ -z "$LARP_IDLE_HOLDER_PID" && "$saved_owned" -eq 0 ]] && larp_xset_applies; then
+    larp_xset_idle_start "$saved"
+  fi
+  return 0
+}
+
+# Undoes larp_inhibit_idle_start; safe to call more than once.
+larp_inhibit_idle_stop() {
+  if larp_idle_holder_running; then
+    # Not waited for: an inhibitor that ignored SIGTERM must not keep the
+    # launcher from exiting; its watchdog ends within a second of that.
+    kill "$LARP_IDLE_HOLDER_PID" 2>/dev/null || true
+  fi
+  LARP_IDLE_HOLDER_PID=""
+  if [[ -n "$LARP_IDLE_XSET_TIMEOUT" ]]; then
+    xset s "$LARP_IDLE_XSET_TIMEOUT" "$LARP_IDLE_XSET_CYCLE" 2>/dev/null || true
+    LARP_IDLE_XSET_TIMEOUT=""
+  fi
+  if [[ "$LARP_IDLE_XSET_DPMS" -eq 1 ]]; then
+    xset +dpms 2>/dev/null || true
+    LARP_IDLE_XSET_DPMS=0
+  fi
+  if [[ -n "$LARP_IDLE_XSET_SAVED" ]]; then
+    rm -f "$LARP_IDLE_XSET_SAVED"
+    LARP_IDLE_XSET_SAVED=""
+  fi
+  return 0
+}
+
+export LARP_LINUX_INHIBIT_IDLE="${LARP_LINUX_INHIBIT_IDLE:-$KEEP_AWAKE}"
+
+run_game() {
+  "$PROTONPATH/proton" run cmd /c "$(win "$CACHE_DIR/start.cmd")"
+  # keep the AppImage mounted until Wine is done
+  WINEPREFIX="$PREFIX/pfx" "$PROTONPATH/files/bin/wineserver" -w 2>/dev/null || true
+}
+
+trap 'larp_inhibit_idle_stop' EXIT
+trap 'exit 143' TERM HUP
+trap 'exit 130' INT
+larp_inhibit_idle_start || true
+if [[ -z "$BENCH" ]]; then run_game; exit $?; fi
+
+# --- measuring run ---
+run_game > "$BASE/logs/bench-$BENCH.out" 2>&1 &
+draws() { sed 's/\x1b\[[0-9;]*m//g' "$LOG" 2>/dev/null | grep ' fps, ' | tail -1 | grep -o '[0-9]* draws/frame' | cut -d' ' -f1; }
+for _ in $(seq 1 120); do sleep 5; W=$(xdotool search --name LarpCity 2>/dev/null | head -1); [[ -n "$W" ]] && break; done
+sleep 20
+t0=$(date +%s)
+until [[ "$(draws)" -gt 300 ]] 2>/dev/null; do
+  (( $(date +%s) - t0 > 600 )) && { say "no game scene after 10 min"; pkill -f '[Ll]arp\\bin\\larp\.exe'; exit 1; }
+  W=$(xdotool search --name LarpCity 2>/dev/null | head -1); [[ -n "$W" ]] && xdotool key --window "$W" Return
+  sleep 8
+done
+start=$(date -u +%H:%M:%S); say "in game at $start UTC, measuring $BENCH_SECS s"
+sleep $((BENCH_SECS / 2)); spectacle -b -n -f -o "$BASE/logs/shot-$BENCH.png" >/dev/null 2>&1; sleep $((BENCH_SECS - BENCH_SECS / 2))
+pkill -f '[Ll]arp\\bin\\larp\.exe'; sleep 8
+cp "$LOG" "$BASE/logs/play-$BENCH.log"
+"$HERE/leonuesen/sum.sh" "$BASE/logs/play-$BENCH.log" | awk -v s="$start" '$1 >= s' > "$BASE/logs/$BENCH.txt"
+say "summary: $BASE/logs/$BENCH.txt ($(wc -l < "$BASE/logs/$BENCH.txt") windows)"
