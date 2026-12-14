@@ -287,3 +287,24 @@ kdialog-Menü zurück.
 - Stand larpcity main: Die Linux-Arbeit zieht nach main (#6100, #6132). rc.5 wird erwartet, dann neu aufsetzen statt
   einzeln zu picken. Darin u. a. FSR-FG-Proxy-Swapchain (#3624), RDNA2-ISA-Fixes (#2095), abgesicherter Modus
   (#1879), GE-Proton-Erkennung (#6379).
+
+## test.19 (14.12.2026): neu aufgesetzt auf larpcity v1.4-rc.1
+
+- Basis: das offizielle `v1.4-rc.1` (`5bbbfdb6`, 14.12. 06:07 UTC, 513 Änderungen seit v1.3.1, Linux ganz in main).
+  Paket `larp-v1.4-linux-rc.1-linux-FULL.zip`, sha256 `7807fa14…7998`, gleicher Aufbau wie rc.4.
+- Alle 30 Picks der 1.3.1-Linie (#5488 … #6204) sind in v1.4 enthalten (per `cherry picked from` geprüft) und fallen weg.
+- Mitgenommen:
+  - PR #4132 (FSR-3.1-FG: Auto-, Schatten- und Rand-Fix, Fahrzeug-Pass), Head `eb8743e6` vom 14.12., per Merge.
+    10 Konflikte mit v1.4 gelöst: Kontext-Erstellung behält die Versions-Rückfallebene von #5617 und tauscht unsere
+    Pässe in jedem Versuch ein; Distortion-Feld, Auto- und Fahrzeug-Pass nur auf dem manuellen Weg (der AMD-Proxy
+    #3624 ist nur nativ unter Windows und nie unter Wine an); der Schatten-Hinweis vor dem Zähler pro Liste.
+  - Wasserkanten-Schalter `LARP_ALIAS_OVERLAP_LIMIT` (#1816), `poolheap.rs` ohne Konflikt.
+  - `leonuesen/` (Launcher, AppImage, Profile inkl. legiongos), Workflow mit neuer Basis, README-Kopf, `.gitignore`.
+- Nicht lokal kompiliert (der `cc`-Linker fehlt seit dem SteamOS-Update), nur in CI.
+- Erster Start: v1.4 übersetzt alle 1.110 Shader neu (einmal langsam).
+- Neu in v1.4 für uns: Fix für Ruckler über 1 s auf 8-GB-Karten (#6659), Wine-Speicher-Race (#6090), Partikel-Flackern
+  auf 32er-Wellen (#6131), Streaming-Budget in Ladepausen (#2203), Pipelines vom Weltladen behalten (#6458),
+  Proton-Auswahl ohne vkd3d mit Shader-Fehler (#6412; unser Experimental hat vkd3d `91320c71` vom 07.12., passt).
+- VODKA v0.7.2 hat jetzt ein Linux-Paket (Tk-Launcher, braucht umu-run). Zum Vergleich liegt es unter
+  `vodka/v0.7.2/` im Projektordner, gestartet mit `vodka/start-vodka.sh` (Proton Experimental direkt, eigener Prefix
+  und Daten unter `~/.local/share/leonuesen/vodka`, Kopie der Spielstände). Keine Code-Übernahme.
