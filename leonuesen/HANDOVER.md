@@ -308,3 +308,14 @@ kdialog-Menü zurück.
 - VODKA v0.7.2 hat jetzt ein Linux-Paket (Tk-Launcher, braucht umu-run). Zum Vergleich liegt es unter
   `vodka/v0.7.2/` im Projektordner, gestartet mit `vodka/start-vodka.sh` (Proton Experimental direkt, eigener Prefix
   und Daten unter `~/.local/share/leonuesen/vodka`, Kopie der Spielstände). Keine Code-Übernahme.
+
+## test.20 (14.12.2026): Profil 9070-s (RX 9070, Series S), von Hand wählbar
+
+- Wunsch des Besitzers: Die 9070 startet automatisch mit Series X (Profil `9070`), daneben gibt es eine wählbare
+  Series-S-Variante für mehr fps. Die Wahl bleibt in `larp.conf` (`PROFILE=9070-s`) und gilt beim Start.
+- `9070-s` ist `9070` mit `CONSOLE=series-s`: FSR Qualität, alle Effekte, Speicher-Teilen, kein Kartenbudget
+  (anders als `6600xt`, das auf der 9070 den Speicher auf 7 GB deckeln würde).
+- Eingetragen im Launcher (Grafik → Profil, "9070 Series S" mit Hilfetext), im kdialog-Menü, in der Fehlermeldung
+  und in der CI-Schleife. Headless-Trockenlauf: `--console series-s`, `alias=1`, `scale=quality`.
+- Schätzung Stadt (Log 12.12.: 6600 XT 98 % ausgelastet, ~24 fps bei ~8.300 Draws): 9070 Series X ~35–45 fps nativ,
+  9070-s ~50–60. Noch nicht gemessen, die Karte kommt ~15.12. (RX 9070 ohne XT, XFX Swift).

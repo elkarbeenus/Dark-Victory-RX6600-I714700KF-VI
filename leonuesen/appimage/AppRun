@@ -12,7 +12,7 @@
 #   ... --print                               only show what would start
 #   ... -- <larp args>                        extra arguments for larp run
 #
-# larp.conf (all optional): PROFILE=auto|6600xt|6600xt-low|9060xt|9070|legiongos  FG=off|fsr|mvfg|lsfg2|lsfg3  CAP=auto|off|30|40|60
+# larp.conf (all optional): PROFILE=auto|6600xt|6600xt-low|9060xt|9070|9070-s|legiongos  FG=off|fsr|mvfg|lsfg2|lsfg3  CAP=auto|off|30|40|60
 #   MENU=1|0  OVERLAY=small|off  GAME=/path/game_scarlett_master.exe  PROTONPATH=/path/to/Proton
 #   VPASS=0|1 (LARP_FG_VEHICLE_PASS, the car pass after FSR frame generation; test)
 #   BVH4=auto|on|off (RADV_DEBUG=bvh4 against RDNA 4 ray-tracing device loss, larp #1761; auto = on with an
@@ -179,6 +179,7 @@ setup_dialogs() { # profile, frame generation, frame cap
       6600xt-low "RX 6600 XT Low (wie 6600 XT, weniger ferne Objekte, mehr fps)" "$(on "$PROFILE" 6600xt-low)" \
       9060xt "RX 9060 XT (16 GB, Series X, FSR Balanced)" "$(on "$PROFILE" 9060xt)" \
       9070 "RX 9070 (16 GB, Series X)" "$(on "$PROFILE" 9070)" \
+      9070-s "RX 9070 Series S (16 GB, mehr fps, etwas gröbere Details)" "$(on "$PROFILE" 9070-s)" \
       legiongos "Legion Go S / Handheld (geteilter Speicher, FSR Performance auf 1080p)" "$(on "$PROFILE" legiongos)") || return 0
   PROFILE="$p"
   f=$(kdialog --title "Leonuesen larp" --radiolist "Frame Generation:" \
@@ -256,7 +257,7 @@ if [[ -n "$SHOW_MENU" ]] && gui; then
   done
 fi
 [[ "$PROFILE" == auto ]] && PROFILE="$AUTO_PROFILE"
-[[ -f "$HERE/profiles/$PROFILE.env" ]] || die "Profil $PROFILE gibt es nicht (auto, 6600xt, 6600xt-low, 9060xt, 9070, legiongos)"
+[[ -f "$HERE/profiles/$PROFILE.env" ]] || die "Profil $PROFILE gibt es nicht (auto, 6600xt, 6600xt-low, 9060xt, 9070, 9070-s, legiongos)"
 
 # --- profile: CONSOLE, SCALE, LARP_ARGS, CAP_FG, CAP_NOFG and the settings file profiles/<name>.ini ---
 CONSOLE="" SCALE="" LARP_ARGS="" CAP_FG=60 CAP_NOFG=60 LSFG_FLOW=0.8 LSFG_PERF=0 RADV_BVH4=off ALIAS_SHARE=""
