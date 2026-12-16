@@ -30,7 +30,10 @@ env:
   RELEASE_TAG: ${{ github.event.inputs.release_tag || github.ref_name }}
   BASE_TAG: v1.4-rc.1
   BASE_ZIP: larp-v1.4-linux-rc.1-linux-FULL.zip
-  BASE_SHA256: 7807fa14937991a44f9e96b7eb61b0417cf3be34449be4745d59f75603347998
+  # larpcity/larp is blocked since 2026-12-16 (HTTP 451), so its v1.4-rc.1 Linux zip comes from our own test.20
+  # release, which is that zip with our larp.exe and launcher files (all replaced below).
+  BASE_URL: https://github.com/elkarbeenus/Dark-Victory-RX6600-I714700KF-VI/releases/download/larp-v1.4-rc.1-test.20/Leonuesen-larp-larp-v1.4-rc.1-test.20.zip
+  BASE_SHA256: 1ff657af3d0ee2e0d1c0b9d86f60d07325d66794f821bdfc05ed22586c6827d3
   BASE_COMMIT: 5bbbfdb640449938b346cba9bf7888d7ef223085
 
 jobs:
@@ -160,7 +163,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          curl -fsSL -o base.zip "https://github.com/larpcity/larp/releases/download/$BASE_TAG/$BASE_ZIP"
+          curl -fsSL -o base.zip "$BASE_URL"
           echo "$BASE_SHA256  base.zip" | sha256sum -c -
           mkdir pkg && (cd pkg && 7z x -y ../base.zip >/dev/null)
           test -f pkg/Larp/bin/larp.exe
@@ -181,7 +184,7 @@ jobs:
           {
             echo "Leonuesen larp ${RELEASE_TAG}"
             echo "Commit: ${GITHUB_SHA}"
-            echo "Base: larpcity/larp ${BASE_TAG} (${BASE_ZIP}, sha256 ${BASE_SHA256})"
+            echo "Base: larpcity/larp ${BASE_TAG} (${BASE_ZIP}, from our test.20 release, sha256 ${BASE_SHA256})"
             echo "larp.exe SHA-256: $(sha256sum pkg/Larp/bin/larp.exe | cut -d' ' -f1)"
             echo "Shaders: $(find pkg/Larp/bin/shader-replace -type f | wc -l) files, ${SHADERS}"
             echo "License: GPL-3.0 (LICENSE.txt); source: https://github.com/${GITHUB_REPOSITORY}/tree/${GITHUB_SHA}"

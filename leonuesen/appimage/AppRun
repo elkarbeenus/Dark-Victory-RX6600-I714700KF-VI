@@ -23,6 +23,8 @@
 #   BACKUP_ON_START=1|0 (saves/ and storage/ as BACKUP_DIR/saves-<time>-auto.tar.gz before each start,
 #     default on, keeps the newest BACKUP_KEEP=10; LEONUESEN_BACKUP=0|1 overrides)  BACKUP_DIR=... (default
 #     ~/.local/share/leonuesen/larp/backups)
+#   DEFER=1|auto|0 (LARP_DEFER_LISTS: list calls translated by threads of ours, from VODKA; default 1;
+#     LEONUESEN_DEFER overrides)
 #   WATERFIX=0|1 (LARP_ALIAS_OVERLAP_LIMIT=1: water edge fix, larpcity #1816, cards under 10 GB; test)
 #   KEPT_MIPS=<MiB> (LARP_KEPT_MIPS_MB: unused texture mips kept in VRAM; empty = larp's default)
 #   KEEP_AWAKE=1|0 (keeps the screen from blanking while the game runs: kde-inhibit / gnome-session-inhibit,
@@ -59,7 +61,7 @@ done
 
 # --- saved choices (environment wins over the file) ---
 conf_get() { [[ -f "$CONF" ]] && sed -n "s/^[[:space:]]*$1=\"\{0,1\}\([^\"]*\)\"\{0,1\}[[:space:]]*$/\1/p" "$CONF" | tail -n 1; }
-CONF_KEYS="PROFILE FG CAP MENU OVERLAY GAME PROTONPATH HOME_DIR CACHE_DIR VPASS BVH4 PACK BACKUP_ON_START BACKUP_DIR BACKUP_KEEP GUI WATERFIX KEPT_MIPS KEEP_AWAKE"
+CONF_KEYS="PROFILE FG CAP MENU OVERLAY GAME PROTONPATH HOME_DIR CACHE_DIR VPASS BVH4 PACK BACKUP_ON_START BACKUP_DIR BACKUP_KEEP GUI WATERFIX KEPT_MIPS KEEP_AWAKE DEFER"
 ENV_KEYS=" "
 for k in $CONF_KEYS; do [[ -n "${!k:-}" ]] && ENV_KEYS+="$k "; done
 load_conf() { # the file's values for every key the environment does not set (again after the window)
@@ -362,6 +364,18 @@ export AMD_VULKAN_ICD=RADV LARP_AMD_GLASS_PREPASS=1 VKD3D_CONFIG="${VKD3D_CONFIG
 [[ "$USE_BVH4" == 1 && ",${RADV_DEBUG:-}," != *,bvh4,* ]] && export RADV_DEBUG="${RADV_DEBUG:+$RADV_DEBUG,}bvh4"
 [[ "${LEONUESEN_PACK_COPIES:-$PACK}" == 1 ]] && export LARP_PACK_COPIES="${LARP_PACK_COPIES:-1}"
 [[ "$WATERFIX" == 1 ]] && export LARP_ALIAS_OVERLAP_LIMIT="${LARP_ALIAS_OVERLAP_LIMIT:-1}"
+# larp v1.4 starts in Safe Mode after an unclean exit (crash marker, #6366): frame generation off, windowed,
+# an empty pipeline cache. A hard stop (bench, pkill, the owner closing a hung run) is not a crash we want that
+# for, and it turned FG off unseen. Off by default; LARP_SAFE_MODE=1 (or larp's --safe) still asks for it.
+export LARP_SAFE_MODE="${LARP_SAFE_MODE:-0}"
+# Deferred command lists (LARP_DEFER_LISTS, from VODKA / larp #3863): the title's list calls are written down and
+# translated by up to 8 threads of ours instead of its render threads, which were the limit in the city on the
+# 6600 XT and the 9070 alike. DEFER=1 (default) | auto (larp chooses while running) | 0; LEONUESEN_DEFER overrides.
+case "${LEONUESEN_DEFER:-${DEFER:-1}}" in
+  0|off) unset LARP_DEFER_LISTS ;;
+  auto) export LARP_DEFER_LISTS=auto ;;
+  *) export LARP_DEFER_LISTS="${LARP_DEFER_LISTS:-1}" ;;
+esac
 [[ "$KEPT_MIPS" =~ ^[0-9]+$ ]] && export LARP_KEPT_MIPS_MB="${LARP_KEPT_MIPS_MB:-$KEPT_MIPS}"
 export LARP_DSTORAGE_WORKERS="${LARP_DSTORAGE_WORKERS:-$DS_WORKERS}" LARP_DSTORAGE_STAGING_MB="${LARP_DSTORAGE_STAGING_MB:-128}" LARP_DSTORAGE_CACHE_GB="${LARP_DSTORAGE_CACHE_GB:-$DS_CACHE_GB}"
 # The profile's ALIAS_SHARE (1|0) says whether larp shares its alias pool's heaps (LARP_ALIAS_SHARE); empty leaves
@@ -406,7 +420,7 @@ LOG="$HOME_DIR/play.log"
 printf '@echo off\r\n"%s" run "%s" --execute %s > "%s" 2>&1\r\necho [larp exited with code %%ERRORLEVEL%%] >> "%s"\r\n' \
   "$(win "$LARP_DIR/bin/larp.exe")" "$(win "$GAME")" "${ARGS[*]}" "$(win "$LOG")" "$(win "$LOG")" > "$CACHE_DIR/start.cmd"
 {
-  echo "$(date '+%F %T') profile=$PROFILE card=$CARD_LABEL vram=${CARD_VRAM_MB}MB fg=$FG vpass=$VPASS bvh4=$USE_BVH4${MESA_VER:+ (mesa $MESA_VER)} pack=${LARP_PACK_COPIES:-0} water=${LARP_ALIAS_OVERLAP_LIMIT:-0} alias=${LARP_ALIAS_SHARE:-auto} mips=${LARP_KEPT_MIPS_MB:-auto} cap=${RATE:-none} scale=${LARP_UPSCALER_SCALE} args=${ARGS[*]}"
+  echo "$(date '+%F %T') profile=$PROFILE card=$CARD_LABEL vram=${CARD_VRAM_MB}MB fg=$FG vpass=$VPASS bvh4=$USE_BVH4${MESA_VER:+ (mesa $MESA_VER)} pack=${LARP_PACK_COPIES:-0} water=${LARP_ALIAS_OVERLAP_LIMIT:-0} alias=${LARP_ALIAS_SHARE:-auto} mips=${LARP_KEPT_MIPS_MB:-auto} defer=${LARP_DEFER_LISTS:-0} cap=${RATE:-none} scale=${LARP_UPSCALER_SCALE} args=${ARGS[*]}"
   [[ -n "$DEVICE" ]] && echo "  device=$DEVICE ram=${RAM_MB}MB swap=${SWAP_MB}MB uma=${LARP_UMA:-auto} dstorage=${LARP_DSTORAGE_WORKERS}x/${LARP_DSTORAGE_CACHE_GB}GB"
   echo "  game=$GAME proton=$PROTONPATH home=$HOME_DIR cache=$CACHE_DIR"
   [[ -n "$SWAP_LOW" ]] && echo "  WARNUNG: $SWAP_LOW"

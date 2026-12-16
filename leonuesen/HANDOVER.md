@@ -319,3 +319,15 @@ kdialog-Menü zurück.
   und in der CI-Schleife. Headless-Trockenlauf: `--console series-s`, `alias=1`, `scale=quality`.
 - Schätzung Stadt (Log 12.12.: 6600 XT 98 % ausgelastet, ~24 fps bei ~8.300 Draws): 9070 Series X ~35–45 fps nativ,
   9070-s ~50–60. Noch nicht gemessen, die Karte kommt ~15.12. (RX 9070 ohne XT, XFX Swift).
+
+## test.21 (16.12.2026): Deferred Lists aus VODKA, kein Abgesicherter Modus, eigene Build-Basis
+
+- RX 9070 seit 16.12. drin. Messung: Stadt Series X nativ 23–29 fps bei 5–11k Draws, 4K und 1080p gleich, das Spiel wartet
+  0,0 ms auf die GPU. Gebremst haben die Render-Threads des Spiels, die jeden Zeichenbefehl selbst übersetzen
+  (~2,4 ms je 1.000 Draws, wie auf der 6600 XT). Series S + FSR-FG am Startpunkt: 40 nativ, 80 gezeigt.
+- Deferred Lists (`LARP_DEFER_LISTS`, VODKA a6ec2224 / larp #3863) auf v1.4 portiert: Die Aufrufe werden nur aufgeschrieben
+  und von bis zu 8 eigenen Threads übersetzt. Konflikte in list.rs gelöst (v1.4s Listen-Splitting, PIX-Stack, mark_title
+  bleiben); VODKAs AVX2-safecopy und 250-µs-Spin weggelassen. Launcher: `DEFER=1|auto|0` in larp.conf, Standard 1.
+- `LARP_SAFE_MODE=0` als Standard: v1.4 startete nach jedem harten Beenden (Bench, pkill) still im Abgesicherten Modus
+  (FG aus, Fenster, leerer Pipeline-Cache). Die erste 9070-Fahrt des Besitzers lief so.
+- larpcity/larp ist seit 16.12. gesperrt (DMCA, HTTP 451). Die CI holt die v1.4-rc.1-Basis jetzt aus unserem test.20-Zip.
