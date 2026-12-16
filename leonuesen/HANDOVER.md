@@ -331,3 +331,11 @@ kdialog-Menü zurück.
 - `LARP_SAFE_MODE=0` als Standard: v1.4 startete nach jedem harten Beenden (Bench, pkill) still im Abgesicherten Modus
   (FG aus, Fenster, leerer Pipeline-Cache). Die erste 9070-Fahrt des Besitzers lief so.
 - larpcity/larp ist seit 16.12. gesperrt (DMCA, HTTP 451). Die CI holt die v1.4-rc.1-Basis jetzt aus unserem test.20-Zip.
+
+## test.22 (16.12.2026): Deferred Lists halten ihre Objekte fest
+
+- test.21 mit `DEFER=1`: Karte öffnen (M) → GPU-Page-Fault (SQC data), device removed 0x887A0005, in Series X und S;
+  mit `DEFER=0` kein Absturz (automatischer M-Test, beides nachgestellt). Beim Besitzer bis zum Fix `DEFER=0`.
+- Fix aus VODKA 9ce1d88 (nur der thin.rs-Teil): jedes COM-Objekt, das ein aufgeschriebener Aufruf nennt (Pipeline,
+  Ressource, Heap, Barrieren, Kopien), bekommt ein AddRef, bis die Aufnahme übersetzt ist; das Spiel kann es vorher
+  nicht mehr freigeben. Konflikt in `Recording::run` von Hand gelöst (Freigabe beim CLOSE).
