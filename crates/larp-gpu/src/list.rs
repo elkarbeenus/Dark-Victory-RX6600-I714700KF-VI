@@ -198,10 +198,19 @@ fn with_state_raw(
     mark_used: bool,
     f: impl FnOnce(&crate::host::HostList, &mut crate::draw::State),
 ) {
-    let Some(list) = host_list(this) else { return };
+    // A title list written down (`thin`, from outside its stream: an
+    // upscaler's dispatch): the list of ours, translated so far. Its host
+    // list and its state go together: the state told of a foreign dispatch
+    // (`after_foreign`) must be the one the next draws are translated with.
+    let this = thin::for_external(this);
+    if this.is_null() {
+        return;
+    }
+    // SAFETY: the title passes one of our lists.
+    let Some(list) = (unsafe { (*this.cast::<List>()).host.as_ref() }) else { return };
     #[cfg(feature = "diagnostics")]
     let started = std::time::Instant::now();
-    // SAFETY: the title passes one of our lists.
+    // SAFETY: as above.
     let state = unsafe { &(*this.cast::<List>()).state };
     let mut guard = state.lock().unwrap_or_else(|e| e.into_inner());
     if mark_used {

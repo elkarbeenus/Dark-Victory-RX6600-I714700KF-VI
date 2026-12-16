@@ -339,3 +339,14 @@ kdialog-Menü zurück.
 - Fix aus VODKA 9ce1d88 (nur der thin.rs-Teil): jedes COM-Objekt, das ein aufgeschriebener Aufruf nennt (Pipeline,
   Ressource, Heap, Barrieren, Kopien), bekommt ein AddRef, bis die Aufnahme übersetzt ist; das Spiel kann es vorher
   nicht mehr freigeben. Konflikt in `Recording::run` von Hand gelöst (Freigabe beim CLOSE).
+
+## test.23 (16.12.2026): Upscaler-Dispatch trifft mit Deferred Lists den richtigen Zustand
+
+- test.21 = **STABLE** (Ordner `STABLE-test21/`, Release-Titel "(STABLE)"): DEFER=0, PACK=0.
+- DEFER=1 stürzte nicht nur bei M ab, sondern zufällig an schweren Stellen (auch ~13 s nach dem Laden ohne Eingabe),
+  test.21 wie test.22, PACK an wie aus.
+- Ursache (Portierungsfehler): `with_state_raw` (v1.4, VODKA hat es nicht) nahm die Host-Liste über `host_list`
+  (→ `thin::for_external`, die Liste von uns), den `State` aber von der Titel-Liste. FSR/DLSS (`with_state` von
+  außen) meldeten `after_foreign` also dem falschen Zustand; die übersetzte Liste zeichnete danach mit den Heaps
+  und Root-Signaturen des Upscalers weiter → GPU-Page-Fault. Jetzt wird zuerst gemappt, Liste und Zustand kommen
+  aus derselben Liste (wie VODKAs `with_state`).
