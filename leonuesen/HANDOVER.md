@@ -366,3 +366,12 @@ kdialog-Menü zurück.
   die Karte hat Luft (CPU-gebunden). x3 bei 60 braucht 180 Hz für vsync-Pacing.
 - "Ungelockt" gibt es im Spiel nicht: die Bildraten-Einstellung kennt 15–60; ohne Vorgabe läuft es mit den 30 der Konsole
   (Log: "frame_rate 60 (the title's 30)"). `CAP=off` ("Keine") ergab deshalb 30; jetzt 60, das Maximum.
+
+## test.25 (17.12.2026): Übersetzer der Deferred Lists auf VODKA-Stand (vodka-rdna main)
+
+- `crates/larp-gpu/src/list/thin.rs` = vodka-rdna main (VGLALALA/vodka-rdna, GPL-3.0; skuza-oss VODKA Waves 1–8 und
+  v1.4.1-pre.3): TLS-Wortpuffer, Wecken nur bei Wartenden, ein Lock pro Chunk, Batch-Stealing in `submitted`,
+  Übersetzer-Priorität nach Bedarf (`LARP_THIN_PRIORITY`, Standard demand), COM-Pinning wie test.22.
+- Angepasst: `back_list` wie bisher (alle Host-Listen hier sind direct, keine Typprüfung nötig), Throttling-Helfer lokal,
+  Hitch-Zähler von VODKA weggelassen. `translators_awaited` exportiert (VODKAs dstorage-Yield ist aus, nicht portiert).
+- Lokale Prüfung: `leonuesen-xmem/tools/cc-shim/check.sh larp-gpu` (ohne C-Compiler, ~20 s).

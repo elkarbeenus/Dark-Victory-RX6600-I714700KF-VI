@@ -3642,6 +3642,10 @@ pub(crate) fn thin_submitted(lists: &[This]) -> Vec<This> {
     thin::submitted(lists)
 }
 
+/// Whether a title thread is blocked on list translators right now
+/// (`thin`): for work that should leave them the processors.
+pub use thin::translators_awaited;
+
 /// Before the title rewrites a global block's table (the caller lets one
 /// rewrite run at a time): while the returned guard lives, the persistent
 /// tables this thread writes are kept from draws being translated (none unless
