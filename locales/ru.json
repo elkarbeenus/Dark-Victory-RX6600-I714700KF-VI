@@ -284,6 +284,8 @@
     "look.start.graphics_preset.label": "Режим производительности",
     "look.start.haptics_gain.about": "Уровень тактильной отдачи DualSense по USB в децибелах. По умолчанию +8 дБ. Применяется сразу.",
     "look.start.haptics_gain.label": "Усиление отдачи DualSense",
+    "look.start.pad_look.about": "Насколько быстро камера поворачивается правым стиком (100% — стик так, как его передаёт геймпад; меньше — медленнее). Применяется сразу.",
+    "look.start.pad_look.label": "Чувствительность камеры (геймпад)",
     "look.start.invert_y.about": "Движение мыши вперёд опускает камеру вниз.",
     "look.start.invert_y.label": "Инверсия оси Y мыши",
     "look.start.mfg_unlocker.about": "Включает встроенный разблокировщик мультигенерации кадров (от 2x до 6x на RTX 40/50) и загружает внешнюю DLL из папки mfg\\, если она есть (RTX 30/20, нужны файлы NVIDIA Streamline в папке streamline).",

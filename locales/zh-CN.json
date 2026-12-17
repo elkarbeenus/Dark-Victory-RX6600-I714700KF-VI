@@ -290,6 +290,8 @@
         "look.start.graphics_preset.label": "性能预设",
         "look.start.haptics_gain.about": "DualSense USB PadHaptics 致动器的实时增益（dB）。默认 +8 dB。",
         "look.start.haptics_gain.label": "DualSense 触觉增益",
+        "look.start.pad_look.about": "右摇杆转动视角的速度（100% 为手柄报告的原始摇杆值；越低越慢）。立即生效。",
+        "look.start.pad_look.label": "手柄视角灵敏度",
         "look.start.invert_y.about": "向前移动鼠标会向下看。",
         "look.start.invert_y.label": "反转鼠标 Y 轴",
         "look.start.mfg_unlocker.about": "启用内置的多帧生成解锁器（RTX 40/50 上为 2x 到 6x）；若存在外部 mfg\\ DLL 也会加载（RTX 30/20，需要在 streamline 文件夹中放入 NVIDIA Streamline 的文件）。",

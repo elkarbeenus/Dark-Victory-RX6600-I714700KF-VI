@@ -287,6 +287,8 @@
         "look.start.graphics_preset.label": "Performans profili",
         "look.start.haptics_gain.about": "USB DualSense PadHaptics aktüatörleri için canlı ses kazancı (dB). Varsayılan +8 dB’dir.",
         "look.start.haptics_gain.label": "DualSense haptics kazancı",
+        "look.start.pad_look.about": "Sağ çubukla kameranın ne kadar hızlı döndüğü (%100, kumandanın bildirdiği haliyle çubuktur; daha az, daha yavaştır). Hemen uygulanır.",
+        "look.start.pad_look.label": "Kamera hassasiyeti (kumanda)",
         "look.start.invert_y.about": "Fareyi ileri itmek aşağı bakar.",
         "look.start.invert_y.label": "Fare Y eksenini ters çevir",
         "look.start.mfg_unlocker.about": "Dahili çoklu kare üretimi kilit açıcıyı etkinleştirir (RTX 40/50 üzerinde 2x–6x) ve varsa harici bir mfg\\ DLL dosyası yükler (RTX 30/20; streamline klasöründe NVIDIA Streamline dosyaları gerekir).",

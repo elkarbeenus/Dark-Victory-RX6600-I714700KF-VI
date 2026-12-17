@@ -290,6 +290,8 @@
         "look.start.graphics_preset.label": "Préréglage de performances",
         "look.start.haptics_gain.about": "Gain en direct (en dB) pour l’haptique USB PadHaptics de la DualSense. Par défaut +8 dB.",
         "look.start.haptics_gain.label": "Gain haptique DualSense",
+        "look.start.pad_look.about": "Vitesse de rotation de la caméra avec le stick droit (100 % : le stick tel que la manette le signale ; moins, c'est plus lent). Appliqué immédiatement.",
+        "look.start.pad_look.label": "Sensibilité de la caméra (manette)",
         "look.start.invert_y.about": "Pousser la souris vers l’avant regarde vers le bas.",
         "look.start.invert_y.label": "Inverser l’axe Y de la souris",
         "look.start.mfg_unlocker.about": "Charge le déblocage de génération multi-images (winmm.dll dans le dossier mfg), pour les cartes sans génération multi-images DLSS. Nécessite les fichiers NVIDIA Streamline (sl.interposer.dll et ses plugins) dans le dossier streamline.",

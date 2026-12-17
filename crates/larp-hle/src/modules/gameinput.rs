@@ -127,6 +127,91 @@ pub fn set_dualsense_haptics_gain_db(db: f32) {
     haptics::set_gain_db(db);
 }
 
+/// The scales a pad's look sensitivity takes ([`pad_look`]).
+const PAD_LOOK_RANGE: std::ops::RangeInclusive<f32> = 0.1..=2.0;
+
+/// The pads' look sensitivity as `f32` bits ([`pad_look`]); 0 until the
+/// first read or setting (no scale in [`PAD_LOOK_RANGE`] has bits 0).
+static PAD_LOOK: AtomicU32 = AtomicU32::new(0);
+
+/// The pads' look sensitivity from `LARP_PAD_LOOK`'s text: 1 (the stick as
+/// the pad reports it) when unset or not a number, else clamped to
+/// [`PAD_LOOK_RANGE`].
+fn pad_look_from_text(text: Option<&str>) -> f32 {
+    let scale = text.and_then(|v| v.trim().parse::<f32>().ok()).filter(|s| s.is_finite());
+    static SAID: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    if let Some(scale) = scale.filter(|s| !PAD_LOOK_RANGE.contains(s))
+        && !SAID.swap(true, Ordering::Relaxed)
+    {
+        tracing::warn!(scale, "input: LARP_PAD_LOOK is outside 0.1..2; clamped (said once)");
+    }
+    scale.map_or(1.0, |s| s.clamp(*PAD_LOOK_RANGE.start(), *PAD_LOOK_RANGE.end()))
+}
+
+/// The scale on the pads' right stick, the camera's ([`look_scaled`]): the
+/// F10 menu's row (`pad_look`), else `LARP_PAD_LOOK`, else 1.
+fn pad_look() -> f32 {
+    let bits = PAD_LOOK.load(Ordering::Relaxed);
+    if bits != 0 {
+        return f32::from_bits(bits);
+    }
+    let start = pad_look_from_text(std::env::var("LARP_PAD_LOOK").ok().as_deref()).to_bits();
+    // A setting made meanwhile wins over the start value.
+    match PAD_LOOK.compare_exchange(0, start, Ordering::Relaxed, Ordering::Relaxed) {
+        Ok(_) => f32::from_bits(start),
+        Err(set) => f32::from_bits(set),
+    }
+}
+
+/// Sets the pads' look sensitivity live from the F10 menu, clamped to
+/// [`PAD_LOOK_RANGE`]; a value that is not a number is ignored.
+pub fn set_pad_look(scale: f32) {
+    if scale.is_finite() {
+        PAD_LOOK.store(scale.clamp(*PAD_LOOK_RANGE.start(), *PAD_LOOK_RANGE.end()).to_bits(), Ordering::Relaxed);
+    }
+}
+
+/// A pad's reading with its right stick, which turns the title's camera,
+/// scaled by `scale` and kept within -1..1; everything else as it was.
+fn look_scaled(pad: PadState, scale: f32) -> PadState {
+    PadState {
+        right_x: (pad.right_x * scale).clamp(-1.0, 1.0),
+        right_y: (pad.right_y * scale).clamp(-1.0, 1.0),
+        ..pad
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn the_look_sensitivity_scales_the_right_stick_alone_within_its_range() {
+    let pad = PadState {
+        buttons: A,
+        left_trigger: 0.5,
+        right_trigger: 0.25,
+        left_x: 0.8,
+        left_y: -0.6,
+        right_x: 0.8,
+        right_y: -0.5,
+    };
+    let half = look_scaled(pad, 0.5);
+    assert_eq!(half, PadState { right_x: 0.4, right_y: -0.25, ..pad });
+    // Faster than the pad reports: a stick past its end stays at the end.
+    let fast = look_scaled(pad, 1.5);
+    assert_eq!((fast.right_x, fast.right_y), (1.0, -0.75));
+    assert_eq!(look_scaled(pad, 1.0), pad);
+}
+
+#[cfg(test)]
+#[test]
+fn the_look_sensitivity_variable_is_one_unless_a_number_and_kept_within_its_range() {
+    assert_eq!(pad_look_from_text(None), 1.0);
+    assert_eq!(pad_look_from_text(Some(" 0.5 ")), 0.5);
+    assert_eq!(pad_look_from_text(Some("slow")), 1.0);
+    assert_eq!(pad_look_from_text(Some("NaN")), 1.0);
+    assert_eq!(pad_look_from_text(Some("0")), 0.1);
+    assert_eq!(pad_look_from_text(Some("5")), 2.0);
+}
+
 /// Updates the DualSense adaptive trigger effect intensity live from the F10 menu
 /// (`"strong"`, `"medium"`, `"weak"`, or `"off"`).
 pub fn set_dualsense_trigger_intensity(spec: &str) {
@@ -1168,6 +1253,12 @@ impl State {
         }
         if !keys.is_empty() {
             note_input(LastInput::KeyboardMouse);
+        }
+        // The pads' own sticks only: the mouse's and the keys' stand-in
+        // stick are added below, with their own sensitivity.
+        let look = pad_look();
+        if look != 1.0 {
+            pads = pads.map(|p| p.map(|p| look_scaled(p, look)));
         }
         let any_pad = pads.iter().any(Option::is_some);
         // While the pad in use is gone, no stand-in: the title shows its own

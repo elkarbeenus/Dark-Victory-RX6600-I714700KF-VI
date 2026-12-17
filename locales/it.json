@@ -287,6 +287,8 @@
         "look.start.graphics_preset.label": "Preset prestazioni",
         "look.start.haptics_gain.about": "Guadagno degli attuatori in tempo reale (in dB) per il feedback aptico PadHaptics del DualSense via USB. Il valore predefinito è +8 dB.",
         "look.start.haptics_gain.label": "Guadagno del feedback aptico DualSense",
+        "look.start.pad_look.about": "Quanto velocemente ruota la telecamera con la levetta destra (100% è la levetta come la riporta il controller; meno è più lento). Applicata subito.",
+        "look.start.pad_look.label": "Sensibilità telecamera (controller)",
         "look.start.invert_y.about": "Muovendo il mouse in avanti si guarda in basso.",
         "look.start.invert_y.label": "Inverti l'asse Y del mouse",
         "look.start.mfg_unlocker.about": "Attiva lo sblocco integrato della generazione multi-frame (da 2x a 6x su RTX 40/50) e carica una DLL mfg\\ esterna se presente (RTX 30/20, richiede i file di NVIDIA Streamline nella cartella streamline).",

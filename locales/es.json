@@ -288,6 +288,8 @@
         "look.start.graphics_preset.label": "Perfil de rendimiento",
         "look.start.haptics_gain.about": "Ganancia en vivo (en dB) para la háptica USB PadHaptics del DualSense. Por defecto +8 dB.",
         "look.start.haptics_gain.label": "Ganancia háptica DualSense",
+        "look.start.pad_look.about": "Qué tan rápido gira la cámara con el stick derecho (100 % es el stick tal como lo informa el mando; menos es más lento). Se aplica al instante.",
+        "look.start.pad_look.label": "Sensibilidad de cámara del mando",
         "look.start.invert_y.about": "Mover el ratón hacia delante mira hacia abajo.",
         "look.start.invert_y.label": "Invertir el eje Y del ratón",
         "look.start.mfg_unlocker.about": "Carga el desbloqueador de generación multifotograma (winmm.dll en la carpeta mfg), para tarjetas sin generación multifotograma de DLSS. Necesita los archivos de NVIDIA Streamline (sl.interposer.dll y sus plugins) en la carpeta streamline.",

@@ -143,6 +143,8 @@
     "look.start.graphics_preset.label": "پیش‌تنظیم عملکرد",
     "look.start.haptics_gain.about": "بهرهٔ عملگرهای لرزشی دستهٔ DualSense (PadHaptics از طریق USB) را در حین بازی تنظیم می‌کند. مقدار پیش‌فرض +8 dB است.",
     "look.start.haptics_gain.label": "بهرهٔ بازخورد لمسی DualSense",
+    "look.start.pad_look.about": "سرعت چرخش دوربین با استیک راست (۱۰۰٪ همان مقداری است که دسته گزارش می‌دهد؛ کمتر یعنی کندتر). بلافاصله اعمال می‌شود.",
+    "look.start.pad_look.label": "حساسیت دوربین دسته",
     "look.start.invert_y.about": "با حرکت ماوس به جلو، دوربین به پایین نگاه می‌کند.",
     "look.start.invert_y.label": "معکوس‌کردن محور عمودی ماوس",
     "look.start.mfg_unlocker.about": "قفل‌گشای داخلی تولید چند فریم را فعال می‌کند (2x تا 6x در RTX 40/50) و اگر DLL خارجی در mfg\\ وجود داشته باشد آن را بارگذاری می‌کند (برای RTX 30/20 به فایل‌های NVIDIA Streamline در پوشهٔ streamline نیاز است).",

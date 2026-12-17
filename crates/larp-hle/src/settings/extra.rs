@@ -118,6 +118,23 @@ pub(super) const STARTS: &[Start] = &[
         ],
         first: Some("LARP_HAPTICS_GAIN_DB"),
     },
+    Start {
+        key: "pad_look",
+        store: Store::Menu,
+        values: &[
+            ("1", "100 %"),
+            ("0.3", "30 %"),
+            ("0.4", "40 %"),
+            ("0.5", "50 %"),
+            ("0.6", "60 %"),
+            ("0.7", "70 %"),
+            ("0.8", "80 %"),
+            ("0.9", "90 %"),
+            ("1.25", "125 %"),
+            ("1.5", "150 %"),
+        ],
+        first: Some("LARP_PAD_LOOK"),
+    },
     Start { key: "mfg_unlocker", store: Store::Menu, values: OFF_ON, first: Some("LARP_MFG_UNLOCKER") },
     Start {
         key: "fg_backend",
@@ -215,7 +232,7 @@ pub(super) fn live_now(o: &Start) -> bool {
         Store::Sensitivity | Store::InvertY | Store::WheelInvert => true,
         Store::Menu => matches!(
             o.key,
-            "display_mode" | "graphics_preset" | "ds_trigger_strength" | "ds_lightbar" | "haptics_gain"
+            "display_mode" | "graphics_preset" | "ds_trigger_strength" | "ds_lightbar" | "haptics_gain" | "pad_look"
         ) || o.key.starts_with("panel_")
             || (o.key == "ds_haptics" && crate::modules::gameinput::dualsense_haptics_live()),
     }
@@ -462,6 +479,13 @@ pub(super) fn set(s: &mut State, i: usize, to: usize) {
             crate::modules::gameinput::set_dualsense_haptics_gain_db(db);
         }
         println!("settings       menu: haptics_gain -> {}", name(o.values[to].1));
+        return;
+    }
+    if o.key == "pad_look" {
+        if let Ok(scale) = value.parse::<f32>() {
+            crate::modules::gameinput::set_pad_look(scale);
+        }
+        println!("settings       menu: pad_look -> {}", name(o.values[to].1));
         return;
     }
     println!("settings       menu: {} at the next start -> {}", o.key, name(o.values[to].1));
