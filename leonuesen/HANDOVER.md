@@ -358,3 +358,11 @@ kdialog-Menü zurück.
 
 - Meldung des Besitzers: mit FG ~40 fps, Stadt 25–30. Beim schnellen Fahren schmiert das Heck, und die Schatten zittern.
 - Ideen und Testplan (erst Schalter, kein Build): `leonuesen/IDEEN-FG-Heck-Schatten.md`. Ergebnisse dort eintragen.
+
+## test.24 (17.12.2026): Lossless auf der 9070 ohne 40er-Grenze
+
+- Besitzer: mit Lossless x2 schmiert das Heck nicht und die Autoschatten flackern nicht (anders als FSR FG); Wunsch: ungelockt.
+- 9070 / 9070-s: `CAP_FG=60` (vorher 40, von der 6600 XT übernommen) und `LSFG_FLOW=1.0` (vorher 0.8): besseres Bild,
+  die Karte hat Luft (CPU-gebunden). x3 bei 60 braucht 180 Hz für vsync-Pacing.
+- "Ungelockt" gibt es im Spiel nicht: die Bildraten-Einstellung kennt 15–60; ohne Vorgabe läuft es mit den 30 der Konsole
+  (Log: "frame_rate 60 (the title's 30)"). `CAP=off` ("Keine") ergab deshalb 30; jetzt 60, das Maximum.

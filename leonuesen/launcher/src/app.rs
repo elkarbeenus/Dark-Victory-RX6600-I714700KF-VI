@@ -1088,7 +1088,7 @@ impl App {
 }
 
 const FG_OPTIONS: &[(&str, &str)] = &[("off", "Aus"), ("fsr", "FSR 2×"), ("mvfg", "MVFG 2×"), ("lsfg2", "Lossless 2×"), ("lsfg3", "Lossless 3×")];
-const CAP_OPTIONS: &[(&str, &str)] = &[("auto", "Automatisch"), ("30", "30"), ("40", "40"), ("60", "60"), ("off", "Keine")];
+const CAP_OPTIONS: &[(&str, &str)] = &[("auto", "Automatisch"), ("30", "30"), ("40", "40"), ("60", "60"), ("off", "Keine (60)")];
 
 fn fg_help(fg: &str) -> &'static str {
     match fg {

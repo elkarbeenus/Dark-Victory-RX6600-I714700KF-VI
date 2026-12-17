@@ -191,10 +191,10 @@ setup_dialogs() { # profile, frame generation, frame cap
       fsr "FSR Frame Generation 2x (larp, am flüssigsten)" "$(on "$FG" fsr)" \
       mvfg "MVFG 2x (larp, kein Schmieren am Auto)" "$(on "$FG" mvfg)") || return 0
   FG="$f"
-  c=$(kdialog --title "Leonuesen larp" --radiolist "Bildraten-Grenze (Auto: 30 mit Lossless auf der 6600 XT, sonst 60):" \
+  c=$(kdialog --title "Leonuesen larp" --radiolist "Bildraten-Grenze (Auto: mit Lossless 30 auf der 6600 XT, 40 auf der 9060 XT, sonst 60):" \
       auto "Auto" "$(on "$CAP" auto)" \
       30 "30" "$(on "$CAP" 30)" 40 "40" "$(on "$CAP" 40)" 60 "60" "$(on "$CAP" 60)" \
-      off "keine (larp-Standard)" "$(on "$CAP" off)") || return 0
+      off "keine (60, mehr kennt das Spiel nicht)" "$(on "$CAP" off)") || return 0
   CAP="$c"
 }
 fov_label() { [[ -n "$1" && "$1" != default ]] && echo "$1°" || echo "Spiel-Standard"; }
@@ -289,7 +289,8 @@ for kv in $PROFILE_ENV; do
 done
 if [[ "$CAP" == auto ]]; then
   case "$FG" in lsfg*) RATE="$CAP_FG" ;; *) RATE="$CAP_NOFG" ;; esac
-elif [[ "$CAP" == off ]]; then RATE=""
+# off: the most the title knows (its frame-rate setting stops at 60); with none it keeps its console 30.
+elif [[ "$CAP" == off ]]; then RATE=60
 else RATE="$CAP"; fi
 
 # --- game, Proton, folders ---
