@@ -110,6 +110,9 @@ kdialog-Menü zurück.
 - Push nur auf `larp` (neu, 08.12. freigegeben), `xmem` und `6600xt`. Nie auf `main`. Backup: `git push -f https://github.com/elkarbeenus/test HEAD:larp`.
 - Wenn der Besitzer nach dem Spielen „done“ schreibt: larp sofort beenden (`pkill -f 'Larp\\bin\\larp\.exe'`), bevor das Spiel neu speichert. Eigene larp-Läufe darf ich selbst beenden.
 - Immer nur ein Spiel gleichzeitig. Keine Paketinstallation (umu, winetricks), kein sudo, nichts unter /sys schreiben.
+- Seit 17.12. gilt: nur noch optimieren, und zwar in diesem Repo.
+  - Nicht mehr eigenständig fremde Repos (larpcity, VODKA, vodka-rdna …) nach Übernehmbarem durchsuchen.
+  - Nichts im Netz suchen, was der Besitzer nicht ausdrücklich sagt.
 
 ## Offen
 
@@ -350,3 +353,8 @@ kdialog-Menü zurück.
   außen) meldeten `after_foreign` also dem falschen Zustand; die übersetzte Liste zeichnete danach mit den Heaps
   und Root-Signaturen des Upscalers weiter → GPU-Page-Fault. Jetzt wird zuerst gemappt, Liste und Zustand kommen
   aus derselben Liste (wie VODKAs `with_state`).
+
+## Offen ab 17.12.2026: Heck schmiert, Schatten zittern (9070, FG)
+
+- Meldung des Besitzers: mit FG ~40 fps, Stadt 25–30. Beim schnellen Fahren schmiert das Heck, und die Schatten zittern.
+- Ideen und Testplan (erst Schalter, kein Build): `leonuesen/IDEEN-FG-Heck-Schatten.md`. Ergebnisse dort eintragen.
