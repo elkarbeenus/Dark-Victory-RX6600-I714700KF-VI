@@ -144,8 +144,21 @@ pub fn install(rel: &Release, target: &Path, done: Arc<AtomicU64>) -> Result<Pat
     Ok(target.to_path_buf())
 }
 
-/// "2026-12-11T05:40:12Z" → "11.12.2026 05:40" (UTC as given).
+/// A GitHub time ("2026-12-11T05:40:12Z") in the PC's local time ("11.12.2026 06:40" in
+/// Germany in winter), read with `date`; where that fails, as given with "UTC" after it.
 pub fn short_date(iso: &str) -> String {
+    local_date(iso).unwrap_or_else(|| format!("{} UTC", utc_date(iso)))
+}
+
+fn local_date(iso: &str) -> Option<String> {
+    let out = std::process::Command::new("date").args(["-d", iso, "+%d.%m.%Y %H:%M"]).output().ok()?;
+    let text = String::from_utf8(out.stdout).ok()?;
+    let text = text.trim();
+    (out.status.success() && !text.is_empty()).then(|| text.to_string())
+}
+
+/// "2026-12-11T05:40:12Z" → "11.12.2026 05:40" (UTC as given).
+fn utc_date(iso: &str) -> String {
     let (d, t) = iso.split_once('T').unwrap_or((iso, ""));
     let p: Vec<&str> = d.split('-').collect();
     if p.len() == 3 {
@@ -191,6 +204,6 @@ mod tests {
     #[test]
     fn api_errors_are_told() {
         assert_eq!(parse_releases(r#"{"message":"API rate limit exceeded"}"#, "larp").unwrap_err(), "API rate limit exceeded");
-        assert_eq!(short_date("2026-12-11T05:40:12Z"), "11.12.2026 05:40");
+        assert_eq!(utc_date("2026-12-11T05:40:12Z"), "11.12.2026 05:40");
     }
 }
