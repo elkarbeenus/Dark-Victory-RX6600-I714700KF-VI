@@ -157,7 +157,18 @@ jobs:
       - uses: Swatinem/rust-cache@v2
 
       - name: Build larp.exe and the replacement shaders
-        run: cargo build --release -p larp
+        # cargo rustc (larp's own crate only) adds a linker map: function addresses for a
+        # profile of the running game (perf on Linux sees larp.exe as nameless memory).
+        shell: bash
+        run: cargo rustc --release -p larp --bin larp -- -C "link-arg=/MAP:$(cygpath -w "$GITHUB_WORKSPACE")\\larp.map"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: larp-symbols
+          path: |
+            larp.map
+            target/release/larp.pdb
+          retention-days: 30
 
       - name: Package on the official base
         shell: bash
