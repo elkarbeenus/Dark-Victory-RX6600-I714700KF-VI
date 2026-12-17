@@ -10019,6 +10019,69 @@ fn inline_small_copies(host: &Host) -> bool {
     *ASKED.get_or_init(|| larp_core::switch::on("LARP_INLINE_SMALL_COPIES")) && host.is_uma()
 }
 
+/// The most bytes of copies one graphics submission sends inline on the
+/// graphics queue ([`Host::copy_send_inline_graphics`]), on any host:
+/// `LARP_INLINE_COPIES_MB` megabytes (1 to 1024; unset, 0 or not a number:
+/// none), else [`INLINE_COPY_MAX_BYTES`] with [`inline_small_copies`],
+/// else none. On a discrete card the copy queue is the card's DMA engine,
+/// and a submission that waits for it stands still for its latency; on the
+/// graphics queue the copies run in the queue's order, behind every list
+/// sent before them, so no older reader sees their bytes. The copy queue
+/// goes behind them before its next copies ([`Host::copies_behind_inline`]),
+/// and the compute queue behind their signal ([`INLINE_AT`]).
+fn inline_copies_max(host: &Host) -> Option<u64> {
+    static ASKED: OnceLock<u64> = OnceLock::new();
+    let asked = *ASKED.get_or_init(|| {
+        let bytes = inline_copies_bytes(std::env::var("LARP_INLINE_COPIES_MB").ok().as_deref());
+        if bytes > 0 {
+            tracing::info!(
+                "host copies: a graphics submission's copies of up to {} MB in all go on the graphics queue ahead of its \
+                 lists, not on the copy queue (LARP_INLINE_COPIES_MB)",
+                bytes >> 20
+            );
+        }
+        bytes
+    });
+    if asked > 0 {
+        Some(asked)
+    } else {
+        inline_small_copies(host).then_some(INLINE_COPY_MAX_BYTES)
+    }
+}
+
+/// `LARP_INLINE_COPIES_MB`'s text as bytes: whole megabytes, at most 1024;
+/// 0 for unset, 0 or anything not a whole number.
+fn inline_copies_bytes(text: Option<&str>) -> u64 {
+    text.and_then(|v| v.trim().parse::<u64>().ok()).map_or(0, |mb| mb.min(1024) << 20)
+}
+
+#[cfg(test)]
+#[test]
+fn inline_copies_take_whole_megabytes_up_to_a_gigabyte() {
+    assert_eq!(inline_copies_bytes(None), 0);
+    assert_eq!(inline_copies_bytes(Some("0")), 0);
+    assert_eq!(inline_copies_bytes(Some(" 64 ")), 64 << 20);
+    assert_eq!(inline_copies_bytes(Some("4096")), 1024 << 20);
+    assert_eq!(inline_copies_bytes(Some("1.5")), 0);
+    assert_eq!(inline_copies_bytes(Some("lots")), 0);
+}
+
+/// The graphics queue's fence value signalled behind the last submission
+/// that sent copies inline on it ([`Host::sends_signal`]): the copy queue
+/// ([`Host::copies_behind_inline`]) and every compute submission
+/// ([`Host::compute_lists`]) go behind it, as both would go behind the copy
+/// queue had the copies gone there. 0 before any.
+static INLINE_AT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Copies went inline on the graphics queue in the submission being
+/// prepared ([`Host::copy_send_inline_graphics`]); taken by
+/// [`Host::sends_signal`] under the same submission lock.
+static INLINE_MADE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The highest [`INLINE_AT`] the copy queue was told to wait for, or found
+/// reached ([`Host::copies_behind_inline`]).
+static INLINE_WAITED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
 /// `LARP_SWEEP_SETTLE=1`: space `sweep()` calls 5 s apart behind flights
 /// instead of 1 s (spacing only, no drain; see [`sweep_due`]).
 fn sweep_settle() -> bool {
@@ -10392,7 +10455,8 @@ impl Host {
         let total = pieces.len() + up.len() + heap.as_ref().map_or(0, |(q, _)| q.len());
         if total > 0 {
             // The switch first: with it off (the default) nothing else is read.
-            let can_inline = queue == crate::queues::GRAPHICS && inline_small_copies(self) && {
+            let inline_max = if queue == crate::queues::GRAPHICS { inline_copies_max(self) } else { None };
+            let can_inline = inline_max.is_some() && {
                 let total_bytes: u64 = pieces
                     .iter()
                     .map(|c| c.len)
@@ -10405,7 +10469,7 @@ impl Host {
                             <= self.copy_waited.lock().unwrap_or_else(|e| e.into_inner())
                                 [crate::queues::GRAPHICS]
                 };
-                total_bytes <= INLINE_COPY_MAX_BYTES && copy_queue_idle()
+                inline_max.is_some_and(|max| total_bytes <= max) && copy_queue_idle()
             };
 
             if !pieces.is_empty() {
@@ -10694,8 +10758,9 @@ impl Host {
         self.copy_send_refs(number, &refs);
     }
 
-    /// Records small non-readback copies directly onto the `GRAPHICS` queue
-    /// on UMA hosts so no SDMA copy queue submission or cross-queue fence is needed.
+    /// Records non-readback copies directly onto the `GRAPHICS` queue
+    /// ([`inline_copies_max`]) so no copy queue submission or cross-queue
+    /// fence is needed.
     fn copy_send_inline_graphics(&self, number: u64, copies: &[CopyRef<'_>]) -> bool {
         if copies.is_empty() {
             return true;
@@ -10728,7 +10793,8 @@ impl Host {
             return false;
         };
         self.graphics_send(crate::queues::SEND_COPIES, |_| false);
-        crate::cardzones::layer(&list, true, "layer: inline UMA small buffer copies");
+        INLINE_MADE.store(true, Ordering::Relaxed);
+        crate::cardzones::layer(&list, true, "layer: inline buffer copies");
         let opt = crate::perf_flags::opt_copy_batch();
         let copy_between = D3D12_GLOBAL_BARRIER {
             SyncBefore: D3D12_BARRIER_SYNC_COPY,
@@ -10781,7 +10847,7 @@ impl Host {
             })
         };
         if let Err(e) = sent {
-            fail(format_args!("inline UMA copies could not be sent on the graphics queue ({e})"));
+            fail(format_args!("inline copies could not be sent on the graphics queue ({e})"));
         }
         self.card_sent(crate::queues::GRAPHICS);
         keep_small(number, (lease, list), Vec::new());
@@ -10795,6 +10861,7 @@ impl Host {
         if copies.is_empty() {
             return;
         }
+        self.copies_behind_inline();
         let opt = crate::perf_flags::opt_copy_batch();
         let info = |i: usize| {
             let c = &copies[i];
@@ -12982,12 +13049,23 @@ impl Host {
     /// what every compute queue submission from here on goes behind
     /// ([`Host::compute_lists`]), whatever ran on the graphics queue after
     /// it.
+    ///
+    /// Inline copies ([`Host::copy_send_inline_graphics`]) are signalled
+    /// behind in any submission, and the value is [`INLINE_AT`].
     fn sends_signal(&self, submitted: &mut [u64; 2], late: bool) {
-        if !self.sends_made.swap(false, Ordering::Relaxed) || !late {
+        let inline = INLINE_MADE.swap(false, Ordering::Relaxed);
+        if !self.sends_made.swap(false, Ordering::Relaxed) || !(late || inline) {
             return;
         }
         match self.signal(submitted, crate::queues::GRAPHICS) {
-            Ok(value) => self.sends_at.store(value, Ordering::Release),
+            Ok(value) => {
+                if late {
+                    self.sends_at.store(value, Ordering::Release);
+                }
+                if inline {
+                    INLINE_AT.store(value, Ordering::Release);
+                }
+            }
             Err(e) => fail(format_args!("the sends to the graphics queue could not be followed by a signal ({e})")),
         }
     }
@@ -13071,6 +13149,34 @@ impl Host {
         }
     }
 
+    /// The copy queue runs nothing sent to it from here on before the
+    /// graphics queue has run the copies sent inline on it so far
+    /// ([`INLINE_AT`]): a copy of a later submission to the same bytes must
+    /// not land first and be overwritten by the older inline one. A wait on
+    /// the copy queue for the graphics queue's fence, unless it waits for
+    /// that much already or the fence has reached it. Under the submission
+    /// lock, as the sends are. No cycle: the value's signal is on the
+    /// graphics queue before this wait is on the copy queue, and the graphics
+    /// queue's waits for the copy queue ([`Host::behind_copies`]) are for
+    /// signals the copy queue got before this wait or gets behind it.
+    fn copies_behind_inline(&self) {
+        let value = INLINE_AT.load(Ordering::Acquire);
+        if value <= INLINE_WAITED.load(Ordering::Relaxed) {
+            return;
+        }
+        INLINE_WAITED.store(value, Ordering::Relaxed);
+        let graphics = &self.fences[crate::queues::GRAPHICS];
+        // SAFETY: a plain query.
+        if unsafe { graphics.GetCompletedValue() } >= value {
+            return;
+        }
+        // SAFETY: our queue and a fence of ours, at a value whose signal is
+        // on the graphics queue.
+        if let Err(e) = unsafe { self.copy_queue.Wait(graphics, value) } {
+            fail(format_args!("the copy queue could not be told to wait for the inline copies ({e})"));
+        }
+    }
+
     /// The title's waits put a submission to host queue `queue` behind the
     /// flights `after` names (per host queue, [`Host::execute_late`]): the
     /// other queue's fence value its work is behind by the title's waits,
@@ -13135,6 +13241,7 @@ impl Host {
             raise(self.signalled[GRAPHICS].load(Ordering::Acquire), crate::queues::WHY_SETUP);
         }
         raise(self.sends_at.load(Ordering::Acquire), crate::queues::WHY_SEND);
+        raise(INLINE_AT.load(Ordering::Acquire), crate::queues::WHY_SEND);
         let mut found = [0; 2];
         if let Some((shared, untold)) = self.flights(GRAPHICS, floor, |flights, waited| across(COMPUTE, c, flights, waited, floor)) {
             raise(shared, crate::queues::WHY_SHARED);
@@ -13164,6 +13271,7 @@ impl Host {
             raise(self.signalled[GRAPHICS].load(Ordering::Acquire), crate::queues::WHY_SETUP);
         }
         raise(self.sends_at.load(Ordering::Acquire), crate::queues::WHY_SEND);
+        raise(INLINE_AT.load(Ordering::Acquire), crate::queues::WHY_SEND);
         self.order(COMPUTE, need.0, need.1);
     }
 

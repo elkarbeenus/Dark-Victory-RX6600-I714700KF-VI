@@ -88,6 +88,7 @@ const RUNTIME_ONLY: &[&str] = &[
     "LARP_FG_MIDFRAME",
     "LARP_SWEEP_SETTLE",
     "LARP_INLINE_SMALL_COPIES",
+    "LARP_INLINE_COPIES_MB",
     "LARP_UMA_SINGLE_COPY",
     // How many unused mip levels are kept (`mips` `kept_cap`): a residency
     // ceiling. A texture is made with the same description at any ceiling,
@@ -127,6 +128,7 @@ const RUNTIME_ONLY: &[&str] = &[
     "LARP_CONTROLS",
     "LARP_PROMPTS",
     "LARP_MOUSE_CAMERA",
+    "LARP_PAD_LOOK",
     "LARP_KEYBOARD_DRIVING",
     "LARP_VEHICLE_AUTO_CENTER",
     "LARP_SMOOTH_STEERING",
@@ -1272,6 +1274,8 @@ mod tests {
             ("LARP_EVEN_PACING", "1"),
             ("LARP_SWEEP_SETTLE", "1"),
             ("LARP_INLINE_SMALL_COPIES", "1"),
+            ("LARP_INLINE_COPIES_MB", "64"),
+            ("LARP_PAD_LOOK", "0.5"),
             ("LARP_UMA_SINGLE_COPY", "1"),
             ("LARP_FSR_VERSION", "3.1"),
         ] {
