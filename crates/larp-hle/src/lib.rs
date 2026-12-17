@@ -51,6 +51,7 @@ macro_rules! eprintln {
 mod achievements;
 pub mod firstperson;
 pub mod fov;
+pub mod joinwake;
 mod host;
 pub mod mousehook;
 pub mod screenfx;

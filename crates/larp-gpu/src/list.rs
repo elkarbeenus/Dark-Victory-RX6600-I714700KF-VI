@@ -3749,6 +3749,7 @@ mod pix_table_tests {
             syncs: std::sync::atomic::AtomicU32::new(0),
             open_events: std::sync::Mutex::new(OpenEvents::default()),
             cut_units: 0,
+            thin: thin::Front::default(),
         })
     }
 

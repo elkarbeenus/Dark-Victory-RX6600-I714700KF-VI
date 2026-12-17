@@ -90,6 +90,15 @@ const RUNTIME_ONLY: &[&str] = &[
     "LARP_INLINE_SMALL_COPIES",
     "LARP_INLINE_COPIES_MB",
     "LARP_UMA_SINGLE_COPY",
+    // How many translator threads there are, where and at what priority
+    // they run, and how the title's waits and job workers wait: none of it
+    // reaches what a translation or a host pipeline is.
+    "LARP_THIN_THREADS",
+    "LARP_THIN_CORES",
+    "LARP_THIN_PRIORITY",
+    "LARP_THIN_BOOST",
+    "LARP_WAIT_SPIN_US",
+    "LARP_JOIN_WAKE",
     // How many unused mip levels are kept (`mips` `kept_cap`): a residency
     // ceiling. A texture is made with the same description at any ceiling,
     // so no pipeline's description or translation follows from it.
@@ -1276,6 +1285,12 @@ mod tests {
             ("LARP_INLINE_SMALL_COPIES", "1"),
             ("LARP_INLINE_COPIES_MB", "64"),
             ("LARP_PAD_LOOK", "0.5"),
+            ("LARP_THIN_THREADS", "6"),
+            ("LARP_THIN_CORES", "fast"),
+            ("LARP_THIN_PRIORITY", "normal"),
+            ("LARP_THIN_BOOST", "highest"),
+            ("LARP_WAIT_SPIN_US", "50"),
+            ("LARP_JOIN_WAKE", "1"),
             ("LARP_UMA_SINGLE_COPY", "1"),
             ("LARP_FSR_VERSION", "3.1"),
         ] {

@@ -10066,17 +10066,52 @@ fn inline_copies_take_whole_megabytes_up_to_a_gigabyte() {
     assert_eq!(inline_copies_bytes(Some("lots")), 0);
 }
 
-/// The graphics queue's fence value signalled behind the last submission
-/// that sent copies inline on it ([`Host::sends_signal`]): the copy queue
+/// The graphics queue's fence value signalled first behind the last copies
+/// sent inline on it ([`Host::signal`]): the copy queue
 /// ([`Host::copies_behind_inline`]) and every compute submission
 /// ([`Host::compute_lists`]) go behind it, as both would go behind the copy
 /// queue had the copies gone there. 0 before any.
 static INLINE_AT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
-/// Copies went inline on the graphics queue in the submission being
-/// prepared ([`Host::copy_send_inline_graphics`]); taken by
-/// [`Host::sends_signal`] under the same submission lock.
-static INLINE_MADE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// The inline copies' list of the submission being prepared
+/// ([`Host::copy_send_inline_graphics`]), not sent yet: it goes to the
+/// graphics queue first in the call that sends the submission's lists
+/// ([`Host::execute_scoped`]), one submission to the card with them, or
+/// alone ahead of anything else sent to the graphics queue before that
+/// ([`Host::with_queue`]), so the queue's order is as if it had been sent
+/// at once. Set and sent under the submission lock; the pacer thread's
+/// sends to the graphics queue send it too.
+static INLINE_PENDING: Mutex<Option<ID3D12CommandList>> = Mutex::new(None);
+
+/// [`INLINE_PENDING`] holds a list: the check on every send to the graphics
+/// queue without the lock.
+static INLINE_WAITING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Inline copies went to the graphics queue and no signal of its fence has
+/// followed yet: the next ([`Host::signal`]) is [`INLINE_AT`].
+static INLINE_SENT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Sends [`INLINE_PENDING`]'s list to the graphics queue `queue` if one
+/// waits: called inside the graphics turn, before anything else goes to it.
+fn inline_flush(queue: &ID3D12CommandQueue) {
+    if !INLINE_WAITING.load(Ordering::Acquire) {
+        return;
+    }
+    let Some(copies) = inline_take() else {
+        return;
+    };
+    // SAFETY: a closed list of ours, its buffers kept until its submission
+    // is done ([`keep_small`]).
+    unsafe { queue.ExecuteCommandLists(&[Some(copies)]) };
+    INLINE_SENT.store(true, Ordering::Release);
+}
+
+/// Takes [`INLINE_PENDING`]'s list.
+fn inline_take() -> Option<ID3D12CommandList> {
+    let mut pending = INLINE_PENDING.lock().unwrap_or_else(|e| e.into_inner());
+    INLINE_WAITING.store(false, Ordering::Release);
+    pending.take()
+}
 
 /// The highest [`INLINE_AT`] the copy queue was told to wait for, or found
 /// reached ([`Host::copies_behind_inline`]).
@@ -10792,8 +10827,10 @@ impl Host {
             keep_small(number, (lease, list), Vec::new());
             return false;
         };
-        self.graphics_send(crate::queues::SEND_COPIES, |_| false);
-        INLINE_MADE.store(true, Ordering::Relaxed);
+        // Behind every compute flight in the air, as a send. Not marked as
+        // one ([`Host::sends_signal`]): the compute queue goes behind the
+        // copies' own signal ([`INLINE_AT`]).
+        self.graphics_order(crate::queues::SEND_COPIES, |_| false);
         crate::cardzones::layer(&list, true, "layer: inline buffer copies");
         let opt = crate::perf_flags::opt_copy_batch();
         let copy_between = D3D12_GLOBAL_BARRIER {
@@ -10838,18 +10875,19 @@ impl Host {
                 crate::cardzones::layer_close(&list);
                 list.Close()?;
                 let cmd: ID3D12CommandList = list.cast()?;
-                // Under the graphics queue's lock, as every submission there
-                // (the pacer thread presents on it).
-                self.with_queue(crate::queues::GRAPHICS, |q| {
-                    q.ExecuteCommandLists(&[Some(cmd)])
-                });
+                // Sent with the submission's lists ([`INLINE_PENDING`]);
+                // a list still waiting goes first, alone.
+                if INLINE_WAITING.load(Ordering::Acquire) {
+                    self.with_queue(crate::queues::GRAPHICS, |_| ());
+                }
+                *INLINE_PENDING.lock().unwrap_or_else(|e| e.into_inner()) = Some(cmd);
+                INLINE_WAITING.store(true, Ordering::Release);
                 Ok(())
             })
         };
         if let Err(e) = sent {
-            fail(format_args!("inline copies could not be sent on the graphics queue ({e})"));
+            fail(format_args!("inline copies could not be made for the graphics queue ({e})"));
         }
-        self.card_sent(crate::queues::GRAPHICS);
         keep_small(number, (lease, list), Vec::new());
         record_copy_stats(local, 0);
         true
@@ -12911,15 +12949,44 @@ impl Host {
         // SAFETY: our queue and its fence.
         self.with_queue(queue, |q| unsafe { q.Signal(&self.fences[queue], value) })?;
         self.signalled[queue].store(value, Ordering::Release);
+        // (`with_queue` sent a waiting inline list ahead of the signal.)
+        if queue == crate::queues::GRAPHICS && INLINE_SENT.swap(false, Ordering::AcqRel) {
+            INLINE_AT.store(value, Ordering::Release);
+        }
         Ok(value)
     }
 
     /// Sends closed lists in execution scopes, without a signal between cuts.
+    ///
+    /// The inline copies' list waiting ([`INLINE_PENDING`]) goes first in
+    /// the first call to the graphics queue: one submission to the card
+    /// with the lists, not one more ahead of them.
     fn execute_scoped(&self, queue: usize, lists: &[Option<ID3D12CommandList>], scopes: &scopes::Scopes, base: usize) {
+        let mut copies = if queue == crate::queues::GRAPHICS && INLINE_WAITING.load(Ordering::Acquire) {
+            inline_take()
+        } else {
+            None
+        };
         scopes.execute(lists, base, |call| {
             // SAFETY: closed lists and our queue.
-            self.with_queue(queue, |q| unsafe { q.ExecuteCommandLists(call) });
+            self.with_queue(queue, |q| unsafe {
+                match copies.take() {
+                    Some(first) => {
+                        let mut all = Vec::with_capacity(call.len() + 1);
+                        all.push(Some(first));
+                        all.extend_from_slice(call);
+                        q.ExecuteCommandLists(&all);
+                        INLINE_SENT.store(true, Ordering::Release);
+                    }
+                    None => q.ExecuteCommandLists(call),
+                }
+            });
         });
+        // No call made: it waits again, for the signal behind.
+        if let Some(first) = copies {
+            *INLINE_PENDING.lock().unwrap_or_else(|e| e.into_inner()) = Some(first);
+            INLINE_WAITING.store(true, Ordering::Release);
+        }
     }
 
     /// Sends a submission's `lists` to host queue `queue` and signals its
@@ -13031,6 +13098,12 @@ impl Host {
     /// marked for the compute queue's lists ([`Host::sends_signal`]).
     fn graphics_send(&self, kind: usize, touches: impl Fn(&Touch) -> bool) {
         self.sends_made.store(true, Ordering::Relaxed);
+        self.graphics_order(kind, touches);
+    }
+
+    /// [`Host::graphics_send`]'s order alone: the graphics queue behind
+    /// every compute flight in the air, the send not marked.
+    fn graphics_order(&self, kind: usize, touches: impl Fn(&Touch) -> bool) {
         let decided = self.flights(crate::queues::COMPUTE, 0, |flights, waited| {
             let live: Vec<_> = flights.iter().filter(|f| f.0 > waited).collect();
             let latest = live.last()?.0;
@@ -13049,23 +13122,12 @@ impl Host {
     /// what every compute queue submission from here on goes behind
     /// ([`Host::compute_lists`]), whatever ran on the graphics queue after
     /// it.
-    ///
-    /// Inline copies ([`Host::copy_send_inline_graphics`]) are signalled
-    /// behind in any submission, and the value is [`INLINE_AT`].
     fn sends_signal(&self, submitted: &mut [u64; 2], late: bool) {
-        let inline = INLINE_MADE.swap(false, Ordering::Relaxed);
-        if !self.sends_made.swap(false, Ordering::Relaxed) || !(late || inline) {
+        if !self.sends_made.swap(false, Ordering::Relaxed) || !late {
             return;
         }
         match self.signal(submitted, crate::queues::GRAPHICS) {
-            Ok(value) => {
-                if late {
-                    self.sends_at.store(value, Ordering::Release);
-                }
-                if inline {
-                    INLINE_AT.store(value, Ordering::Release);
-                }
-            }
+            Ok(value) => self.sends_at.store(value, Ordering::Release),
             Err(e) => fail(format_args!("the sends to the graphics queue could not be followed by a signal ({e})")),
         }
     }
@@ -13160,6 +13222,18 @@ impl Host {
     /// queue's waits for the copy queue ([`Host::behind_copies`]) are for
     /// signals the copy queue got before this wait or gets behind it.
     fn copies_behind_inline(&self) {
+        // Every submission that makes inline copies sends its lists to the
+        // graphics queue and signals behind them before the lock is let go
+        // (`submit_locked`), so none waits here unsignalled.
+        if INLINE_WAITING.load(Ordering::Acquire) || INLINE_SENT.load(Ordering::Acquire) {
+            static SAID: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+            if !SAID.swap(true, Ordering::Relaxed) {
+                tracing::warn!(
+                    "host copies: copies went to the copy queue while inline copies had no signal behind them yet; \
+                     their order is not kept (said once)"
+                );
+            }
+        }
         let value = INLINE_AT.load(Ordering::Acquire);
         if value <= INLINE_WAITED.load(Ordering::Relaxed) {
             return;
@@ -13424,9 +13498,17 @@ impl Host {
     /// when `queue == crate::queues::GRAPHICS` so concurrent frame-generation
     /// `Present` / `run_own` calls on the pacer thread cannot race against
     /// graphics queue submissions or signals inside the display driver.
+    ///
+    /// On the graphics queue the inline copies' list waiting
+    /// ([`INLINE_PENDING`]) goes first.
     #[inline]
     fn with_queue<R>(&self, queue: usize, f: impl FnOnce(&ID3D12CommandQueue) -> R) -> R {
-        with_graphics_turn(&self.graphics_turn, queue, || f(&self.queues[queue]))
+        with_graphics_turn(&self.graphics_turn, queue, || {
+            if queue == crate::queues::GRAPHICS {
+                inline_flush(&self.queues[queue]);
+            }
+            f(&self.queues[queue])
+        })
     }
 
     /// Presents `swap_chain` during a graphics turn so the
