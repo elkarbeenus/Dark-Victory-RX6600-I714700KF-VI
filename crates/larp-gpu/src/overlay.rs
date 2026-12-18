@@ -855,8 +855,15 @@ float4 shade(float4 at : SV_Position) : SV_Target {
             let made = || -> windows::core::Result<Pass> {
                 let vs = crate::host::compile(SOURCE, s!("corner"), s!("vs_5_1"))?;
                 let ps = crate::host::compile(SOURCE, s!("shade"), s!("ps_5_1"))?;
-                // SAFETY: the root signature is inside the pixel shader.
-                let root: ID3D12RootSignature = unsafe { host.device.CreateRootSignature(0, &ps[..])? };
+                // The root signature RS describes, made here: Wine's compiler
+                // (vkd3d-shader) drops `[RootSignature]`, so the shader has none.
+                let root = crate::host::root_signature_from_params(
+                    &host.device,
+                    &[
+                        crate::host::root_param_constants(0, 8),
+                        crate::host::root_param_descriptor(D3D12_ROOT_PARAMETER_TYPE_SRV, 0),
+                    ],
+                )?;
                 Ok(Pass { root, vs, ps, made: Mutex::default() })
             };
             made().inspect_err(|e| tracing::warn!(error = %e, "overlay: no blend pass, the menu is drawn solid")).ok()
