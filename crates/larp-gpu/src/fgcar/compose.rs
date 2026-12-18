@@ -893,6 +893,15 @@ impl Compose {
         // Neither driving nor riding: the card does nothing further, and AMD's
         // frame stays. (Dispatches and copies are skipped, barriers are not.)
         r.to(own::ANCHOR, D3D12_RESOURCE_STATE_COPY_SOURCE);
+        // vkd3d-proton predicates through Vulkan's conditional rendering, which
+        // skips dispatches but not copies: on foot the copy back at the end
+        // would put ours, never written, over AMD's frame (a black picture
+        // every other frame). Ours starts as AMD's frame, so that copy changes
+        // nothing; driving, COMPOSE writes every pixel of it.
+        if crate::host::on_wine() {
+            // SAFETY: an open list; the generated frame in unordered access, ours at rest.
+            unsafe { copy(list, f.generated, WRITE, &self.own[own::OUT].texture) };
+        }
         // SAFETY: an open list; ours, in the states said.
         unsafe { predicate_on(list, &self.own[own::ANCHOR].texture, &self.drives) };
         r.dispatch(
