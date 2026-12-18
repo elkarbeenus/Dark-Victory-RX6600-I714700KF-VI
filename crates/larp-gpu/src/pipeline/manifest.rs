@@ -99,6 +99,7 @@ const RUNTIME_ONLY: &[&str] = &[
     "LARP_THIN_BOOST",
     "LARP_WAIT_SPIN_US",
     "LARP_JOIN_WAKE",
+    "LARP_SUBMIT_AHEAD",
     // How many unused mip levels are kept (`mips` `kept_cap`): a residency
     // ceiling. A texture is made with the same description at any ceiling,
     // so no pipeline's description or translation follows from it.
@@ -1291,6 +1292,7 @@ mod tests {
             ("LARP_THIN_BOOST", "highest"),
             ("LARP_WAIT_SPIN_US", "50"),
             ("LARP_JOIN_WAKE", "1"),
+            ("LARP_SUBMIT_AHEAD", "1"),
             ("LARP_UMA_SINGLE_COPY", "1"),
             ("LARP_FSR_VERSION", "3.1"),
         ] {

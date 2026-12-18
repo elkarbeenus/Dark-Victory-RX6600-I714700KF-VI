@@ -293,6 +293,15 @@ fn submit_cut(this: This, lists: &[This]) {
     let Some(host) = crate::host::host() else {
         return;
     };
+    // `LARP_SUBMIT_AHEAD`: the host sides are detached here, on the title's
+    // thread, and prepared and sent on `larp-submit-ahead` ([`Ahead::run`]).
+    if crate::submitahead::on() {
+        let began = std::time::Instant::now();
+        let ahead = Ahead::take(this, lists);
+        crate::dlssfg::submitted(lists);
+        crate::submitahead::push_lists(ahead, began);
+        return;
+    }
     let first = if lock(&queue(this).held).is_empty() {
         lists
             .iter()
@@ -368,6 +377,80 @@ fn submit_cut(this: This, lists: &[This]) {
     // What ran may be what another queue waits for, and what was just
     // given to the queue may be free to run already.
     release_held(Releaser::Queue);
+}
+
+/// A title submission for `LARP_SUBMIT_AHEAD` (`crate::submitahead`): its
+/// host sides detached on the title's thread, sent on `larp-submit-ahead`
+/// as [`submit_cut`] would have sent them there (the lists before the first
+/// that waits for a memory value at once if the queue holds nothing, the
+/// rest part by part behind what it holds), except that the lists sent at
+/// once go as one late submission, not in `sendprep`'s groups.
+pub(crate) struct Ahead {
+    queue: usize,
+    to: usize,
+    head: Vec<(Vec<crate::list::Detached>, Vec<usize>)>,
+    tail: crate::list::Parts,
+    lists: usize,
+}
+
+// SAFETY: the detached host sides are owned by the call (the title may reset
+// its lists meanwhile, as with a held submission), and the queue stays live
+// until its `release`, which drains `crate::submitahead` first.
+unsafe impl Send for Ahead {}
+
+impl Ahead {
+    fn take(this: This, lists: &[This]) -> Ahead {
+        let cut = lists.iter().position(|&l| crate::list::cut_list(l)).unwrap_or(lists.len());
+        let head = if cut > 0 { vec![crate::list::detach(&lists[..cut])] } else { Vec::new() };
+        let tail = if cut < lists.len() { crate::list::detach_parts(&lists[cut..]) } else { Vec::new() };
+        Ahead {
+            queue: this as usize,
+            to: crate::queues::for_kind(queue(this).kind),
+            head,
+            tail,
+            lists: lists.len(),
+        }
+    }
+
+    pub(crate) fn lists(&self) -> usize {
+        self.lists
+    }
+
+    pub(crate) fn run(self) {
+        let this = self.queue as This;
+        let Some(host) = crate::host::host() else {
+            return;
+        };
+        let (now, behind) = if lock(&queue(this).held).is_empty() {
+            (self.head, Vec::new())
+        } else {
+            (Vec::new(), self.head)
+        };
+        // `crate::submitahead::on` asks for late submission.
+        for (taken, order) in now {
+            host.execute_late(taken, order, self.to, [0; 2]);
+        }
+        let mut pushed = false;
+        {
+            let mut held = lock(&queue(this).held);
+            for (taken, order) in behind {
+                held.push(Held::Run(taken, order, [0; 2]));
+                pushed = true;
+            }
+            for (waits, taken, order) in self.tail {
+                held.extend(waits.into_iter().map(Held::Value));
+                held.push(Held::Run(taken, order, [0; 2]));
+                pushed = true;
+            }
+        }
+        if pushed {
+            let mut waiting = lock(&WAITING);
+            if !waiting.contains(&(this as usize)) {
+                waiting.push(this as usize);
+            }
+        }
+        release_held(Releaser::Queue);
+    }
 }
 
 /// Adds `what()` to what the queue holds, if it holds anything (it waits
@@ -769,6 +852,7 @@ extern "system" fn query(this: This, iid: *const Iid, out: *mut This) -> HRESULT
 extern "system" fn release(this: This) -> u32 {
     let mut held_releasing = false;
     let count = object::release_boxed_held::<Queue, _>(this, || {
+        crate::submitahead::drain(crate::submitahead::Drain::Release);
         let one = releasing(Releaser::Queue);
         held_releasing = true;
         let mut waiting = lock(&WAITING);
@@ -813,6 +897,7 @@ extern "system" fn execute(this: This, count: u32, lists: *const This) {
             submit_cut(this, lists);
             return;
         }
+        crate::submitahead::drain(crate::submitahead::Drain::Other);
         let kept = hold(this, || {
             let (taken, order) = crate::list::detach(lists);
             Held::Run(taken, order, [0; 2])
@@ -994,6 +1079,19 @@ extern "system" fn signal(this: This, fence: This, value: u64) -> HRESULT {
     let _zones = crate::submitzones::enter(crate::submitzones::Place::Signal);
     let _timed = crate::framewaits::call(crate::framewaits::Call::Signal);
     crate::framewaits::signalled(fence as usize, value);
+    // Behind the title's calls `larp-submit-ahead` has not run yet.
+    if !this.is_null() && crate::submitahead::busy() {
+        let (queue, fence) = (this as usize, crate::fence::FenceRef::retain(fence));
+        crate::submitahead::push_call(move || {
+            let _ = signal_now(queue as This, fence.as_this(), value);
+        });
+        return S_OK;
+    }
+    signal_now(this, fence, value)
+}
+
+/// [`signal`] in its turn.
+fn signal_now(this: This, fence: This, value: u64) -> HRESULT {
     // A queue that waits signals after what it holds.
     if hold(this, || Held::Signal(crate::fence::FenceRef::retain(fence), value)) {
         return S_OK;
@@ -1019,6 +1117,18 @@ extern "system" fn wait(this: This, fence: This, value: u64) -> HRESULT {
     }
     let _zones = crate::submitzones::enter(crate::submitzones::Place::Wait);
     let _timed = crate::framewaits::call(crate::framewaits::Call::Wait);
+    // Behind the title's calls `larp-submit-ahead` has not run yet.
+    if !this.is_null() && crate::submitahead::busy() {
+        let (queue, fence) = (this as usize, crate::fence::FenceRef::retain(fence));
+        crate::submitahead::push_call(move || wait_now(queue as This, fence.as_this(), value));
+        return S_OK;
+    }
+    wait_now(this, fence, value);
+    S_OK
+}
+
+/// [`wait`] in its turn.
+fn wait_now(this: This, fence: This, value: u64) {
     if !this.is_null() {
         let now = crate::fence::value(fence);
         // Whether the title uses this at all (the first calls).
@@ -1061,7 +1171,6 @@ extern "system" fn wait(this: This, fence: This, value: u64) -> HRESULT {
         }
     }
     let _ = (this, value);
-    S_OK
 }
 /// Ticks per second of GPU timestamps (see [`Written::GpuTimestamp`]).
 extern "system" fn timestamp_frequency(_: This, out: *mut u64) -> HRESULT {
@@ -1212,6 +1321,7 @@ extern "system" fn present(
     larp_tracy::title_thread_name("title: presents");
     let _zones = crate::submitzones::enter(crate::submitzones::Place::Present);
     let _timed = crate::framewaits::call(crate::framewaits::Call::Present);
+    crate::submitahead::drain(crate::submitahead::Drain::Present);
     #[cfg(feature = "diagnostics")]
     crate::copystat::present_begins();
     #[cfg(feature = "diagnostics")]
