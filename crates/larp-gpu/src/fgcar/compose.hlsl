@@ -745,20 +745,25 @@ float2 Front(int2 p)
         down += Apart(column[j], column[j + 1]) ? 1 : 0;
     }
     if (across < 2 && down < 2) return Motion(VecCur, p);
+    // The 13 pixels within two steps of p, row by row. A table and not a loop
+    // over x within a loop over y: the inner loop's bounds hang on the outer
+    // one's, and Wine's compiler (vkd3d-shader) cannot unroll that.
+    static const int2 Diamond[13] = {
+        int2(0, -2),
+        int2(-1, -1), int2(0, -1), int2(1, -1),
+        int2(-2, 0), int2(-1, 0), int2(0, 0), int2(1, 0), int2(2, 0),
+        int2(-1, 1), int2(0, 1), int2(1, 1),
+        int2(0, 2),
+    };
     float z[13];
     int2 at[13];
-    int n = 0;
     int front = 0;
     int back = 0;
-    [unroll] for (int y = -2; y <= 2; y++) {
-        const int reach = 2 - abs(y);
-        [unroll] for (int x = -reach; x <= reach; x++) {
-            at[n] = ClampRender(p + int2(x, y));
-            z[n] = ViewZ(DepthCur.Load(int3(at[n], 0)));
-            if (z[n] < z[front]) front = n;
-            if (z[n] > z[back]) back = n;
-            n++;
-        }
+    [unroll] for (int n = 0; n < 13; n++) {
+        at[n] = ClampRender(p + Diamond[n]);
+        z[n] = ViewZ(DepthCur.Load(int3(at[n], 0)));
+        if (z[n] < z[front]) front = n;
+        if (z[n] > z[back]) back = n;
     }
     int near_ones = 0;
     [unroll] for (int k = 0; k < 13; k++) near_ones += Apart(z[k], z[front]) ? 0 : 1;

@@ -359,6 +359,12 @@ ini_keys "$USER_INI" > "$USER_KEYS"
 # --- environment for larp ---
 export WINEDLLOVERRIDES="dxgi=n,b"
 export LARP_CACHE_DIR="$(win "$CACHE_DIR")" LARP_DATA_DIR="$(win "$HOME_DIR/data")"
+# F10 -> Steuerung saves to controls.ini; by default larp puts it next to larp.exe, which is inside the read-only
+# AppImage ("Zugriff verweigert"), so the camera's auto-center and the like were lost each start. Next to settings.ini.
+export LARP_CONTROLS_INI="${LARP_CONTROLS_INI:-$(win "$HOME_DIR/data/$TITLE_ID/controls.ini")}"
+# Sound: Wine's stream otherwise runs at PipeWire's 256-frame period (5.3 ms at 48 kHz); with every core busy in the
+# city a late period is heard as a crackle. 60 ms of buffer is the usual Proton cure; PULSE_LATENCY_MSEC overrides.
+export PULSE_LATENCY_MSEC="${PULSE_LATENCY_MSEC:-60}"
 export LARP_SHADER_REPLACE="${LARP_SHADER_REPLACE:-$(win "$LARP_DIR/bin/shader-replace")}"
 export LARP_FSR_PATH="$(win "$LARP_DIR/bin/fsr")" LARP_UPSCALER="${LARP_UPSCALER:-fsr}" LARP_UPSCALER_SCALE="${LARP_UPSCALER_SCALE:-$SCALE}"
 export AMD_VULKAN_ICD=RADV LARP_AMD_GLASS_PREPASS=1 VKD3D_CONFIG="${VKD3D_CONFIG:-pipeline_library_app_cache}"
