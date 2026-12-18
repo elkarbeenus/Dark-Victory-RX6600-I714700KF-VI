@@ -100,6 +100,10 @@ const RUNTIME_ONLY: &[&str] = &[
     "LARP_WAIT_SPIN_US",
     "LARP_JOIN_WAKE",
     "LARP_SUBMIT_AHEAD",
+    // How many pedestrians and vehicles the title spawns (`larp_hle`
+    // `population`): what is drawn, never how a pipeline is described.
+    "LARP_CROWD_DENSITY",
+    "LARP_TRAFFIC_DENSITY",
     // How many unused mip levels are kept (`mips` `kept_cap`): a residency
     // ceiling. A texture is made with the same description at any ceiling,
     // so no pipeline's description or translation follows from it.
@@ -1293,6 +1297,8 @@ mod tests {
             ("LARP_WAIT_SPIN_US", "50"),
             ("LARP_JOIN_WAKE", "1"),
             ("LARP_SUBMIT_AHEAD", "1"),
+            ("LARP_CROWD_DENSITY", "50%"),
+            ("LARP_TRAFFIC_DENSITY", "0.5"),
             ("LARP_UMA_SINGLE_COPY", "1"),
             ("LARP_FSR_VERSION", "3.1"),
         ] {

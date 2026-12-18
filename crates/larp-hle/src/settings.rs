@@ -371,6 +371,15 @@ fn env_with(
             t if t.eq_ignore_ascii_case("off") => Some(0.0),
             t => t.parse::<f64>().ok().filter(|v| (-2.0..=2.0).contains(v)),
         },
+        // One of the option's own values ("65%"), or a fraction from 0 to 1.5.
+        Target::CrowdDensity | Target::TrafficDensity => {
+            let t = text.trim();
+            s.choices
+                .iter()
+                .find(|c| c.text.eq_ignore_ascii_case(t))
+                .map(|c| c.value)
+                .or_else(|| t.parse::<f64>().ok().filter(|v| (0.0..=1.5).contains(v)))
+        }
         // One of the option's own values, by its text.
         Target::HudPlacement | Target::HudScale | Target::Reflex | Target::Fov(_) | Target::DrawScale => s.choices.iter().find(|c| c.text.eq_ignore_ascii_case(text.trim())).map(|c| c.value),
         // The same, or the variable's numbers: 0 none, 1 or 2 one picture
@@ -466,6 +475,7 @@ fn env_values(s: &Setting) -> String {
         Target::Sharpening => "off, or a number from 0 to 1".to_owned(),
         Target::Exposure => "off, or a number from -2 to 2".to_owned(),
         Target::HudPlacement | Target::HudScale | Target::Reflex | Target::Fov(_) | Target::DrawScale => names(),
+        Target::CrowdDensity | Target::TrafficDensity => format!("{}, or a number from 0 to 1.5", names()),
         Target::FrameGeneration => format!("{}, or 0 to 6", names()),
         Target::OutputSize { .. } => {
             format!("{}, 4k, 2160p, 1440p, 1080p, 936p, 720p", names())
@@ -538,6 +548,8 @@ fn ours(target: Target, value: Option<f64>) {
             };
             larp_core::i18n::set_language(tag);
         }
+        Target::CrowdDensity => crate::population::set_crowd(value.map(|v| v as f32)),
+        Target::TrafficDensity => crate::population::set_traffic(value.map(|v| v as f32)),
         Target::Field { .. } | Target::OutputSize { .. } | Target::DrawScale => {}
     }
 }
@@ -588,6 +600,8 @@ fn ours_status(target: Target) -> String {
         Target::TextureDetail => larp_gpu::cardmem::texture_drop_status(),
         Target::NvapiCvv => larp_gpu::nvapi::status(),
         Target::WeatherFix => crate::weather::status(),
+        Target::CrowdDensity => crate::population::crowd_status(),
+        Target::TrafficDensity => crate::population::traffic_status(),
         Target::Language
         | Target::FirstPerson
         | Target::Vignette
@@ -1246,7 +1260,10 @@ unsafe fn get(block: *const u8, target: Target) -> Option<f64> {
             | Target::HdrPaperWhite
             | Target::HdrPeakNits
             | Target::Fov(_)
-            | Target::Language | Target::DrawScale => None,
+            | Target::Language
+            | Target::DrawScale
+            | Target::CrowdDensity
+            | Target::TrafficDensity => None,
         }
     }
 }
@@ -1301,7 +1318,10 @@ unsafe fn put(block: *mut u8, target: Target, v: f64) {
             | Target::HdrPaperWhite
             | Target::HdrPeakNits
             | Target::Fov(_)
-            | Target::Language | Target::DrawScale => {}
+            | Target::Language
+            | Target::DrawScale
+            | Target::CrowdDensity
+            | Target::TrafficDensity => {}
         }
     }
 }

@@ -91,6 +91,12 @@ pub enum Target {
     OutputSize { width_at: usize, height_at: usize },
     /// A composite scale of object LOD, grass LOD and small-object culling.
     DrawScale,
+    /// Live ambient and scenario pedestrian density multiplier
+    /// (`larp_hle::population`): 0 to 1.5.
+    CrowdDensity,
+    /// Live road and parked vehicle density multiplier
+    /// (`larp_hle::population`): 0 to 1.5.
+    TrafficDensity,
 }
 
 impl Target {
@@ -108,7 +114,7 @@ impl Target {
             Target::HdrPaperWhite => Some("150 nits"),
             Target::HdrPeakNits => Some("the display's own"),
             Target::HudPlacement => Some("centered"),
-            Target::HudScale | Target::DrawScale => Some("100%"),
+            Target::HudScale | Target::DrawScale | Target::CrowdDensity | Target::TrafficDensity => Some("100%"),
             Target::Reflex => Some("on"),
             Target::AntiLag2 => Some("off"),
             Target::FrameGeneration => Some("off"),
@@ -149,7 +155,9 @@ impl Target {
             | Target::FilmGrain
             | Target::LensFlares
             | Target::Fov(_)
-            | Target::Language => false,
+            | Target::Language
+            | Target::CrowdDensity
+            | Target::TrafficDensity => false,
         }
     }
 }
@@ -247,6 +255,19 @@ const SWITCH: &[Choice] = &[c("off", 0.0), c("on", 1.0)];
 /// being offered as selectable choices.
 const QUALITY: &[Choice] = &[c("low", 0.0), c("medium", 1.0), c("high", 2.0), c("ultra", 3.0)];
 const QUALITY_EXTRA: &[Choice] = &[c("custom", 4.0), c("special", 5.0)];
+const DENSITY_SCALE: &[Choice] = &[
+    c("0%", 0.0),
+    c("10%", 0.10),
+    c("25%", 0.25),
+    c("40%", 0.40),
+    c("50%", 0.50),
+    c("65%", 0.65),
+    c("75%", 0.75),
+    c("85%", 0.85),
+    c("100%", 1.0),
+    c("125%", 1.25),
+    c("150%", 1.50),
+];
 const DRAW_SCALE: &[Choice] = &[
     c("20%", 0.20), c("30%", 0.30), c("40%", 0.40), c("50%", 0.50),
     c("60%", 0.60), c("70%", 0.70), c("80%", 0.80), c("90%", 0.90),
@@ -626,6 +647,26 @@ pub const SETTINGS: &[Setting] = &[
         choices: DRAW_SCALE,
         when: When::Now,
         env: None,
+    },
+    Setting {
+        key: "crowd_density",
+        page: Page::Picture,
+        label: "Crowd density",
+        about: "Scales how many pedestrians the title spawns, ambient and in scenarios, live. Fewer people means less work for the CPU in busy streets. Default 100% leaves the title's own density.",
+        target: Target::CrowdDensity,
+        choices: DENSITY_SCALE,
+        when: When::Now,
+        env: Some("LARP_CROWD_DENSITY"),
+    },
+    Setting {
+        key: "traffic_density",
+        page: Page::Picture,
+        label: "Traffic density",
+        about: "Scales how many driving and parked vehicles the title spawns, live. Fewer vehicles means less work for the CPU in busy streets. Default 100% leaves the title's own density.",
+        target: Target::TrafficDensity,
+        choices: DENSITY_SCALE,
+        when: When::Now,
+        env: Some("LARP_TRAFFIC_DENSITY"),
     },
     Setting {
         key: "nvapi_cvv",
