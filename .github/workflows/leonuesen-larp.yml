@@ -145,9 +145,6 @@ jobs:
     runs-on: windows-latest
     env:
       CARGO_TERM_COLOR: always
-      # AVX2, FMA and BMI2 everywhere (every CPU this line runs on has them: Zen 2 and later,
-      # Intel since Haswell), not only in the hand-written AVX2 paths.
-      RUSTFLAGS: -C target-cpu=x86-64-v3
     steps:
       - uses: actions/checkout@v4
         with:
