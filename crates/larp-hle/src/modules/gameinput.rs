@@ -171,12 +171,26 @@ pub fn set_pad_look(scale: f32) {
     }
 }
 
-/// A pad's reading with its right stick, which turns the title's camera,
-/// scaled by `scale` and kept within -1..1; everything else as it was.
+/// How far the right stick goes from its centre before a title commonly
+/// turns the camera: XInput's right-stick dead zone
+/// (`XINPUT_GAMEPAD_RIGHT_THUMB_DEADZONE`, 8689 of 32767). The look
+/// sensitivity scales only the travel past it, so a low setting turns the
+/// camera slower instead of keeping a full push inside the title's dead zone.
+const LOOK_DEAD_ZONE: f32 = 8689.0 / 32767.0;
+
+/// A pad's reading with its right stick, which turns the title's camera: the
+/// stick's travel past [`LOOK_DEAD_ZONE`] scaled by `scale`, its direction
+/// kept and each axis within -1..1. A stick inside the dead zone, a scale of
+/// 1 and everything else stay as they were.
 fn look_scaled(pad: PadState, scale: f32) -> PadState {
+    let length = pad.right_x.hypot(pad.right_y);
+    if scale == 1.0 || length <= LOOK_DEAD_ZONE {
+        return pad;
+    }
+    let by = (LOOK_DEAD_ZONE + (length - LOOK_DEAD_ZONE) * scale) / length;
     PadState {
-        right_x: (pad.right_x * scale).clamp(-1.0, 1.0),
-        right_y: (pad.right_y * scale).clamp(-1.0, 1.0),
+        right_x: (pad.right_x * by).clamp(-1.0, 1.0),
+        right_y: (pad.right_y * by).clamp(-1.0, 1.0),
         ..pad
     }
 }
@@ -184,6 +198,8 @@ fn look_scaled(pad: PadState, scale: f32) -> PadState {
 #[cfg(test)]
 #[test]
 fn the_look_sensitivity_scales_the_right_stick_alone_within_its_range() {
+    let near = |a: f32, b: f32| (a - b).abs() < 1e-4;
+    // The right stick pushed all the way (length 1).
     let pad = PadState {
         buttons: A,
         left_trigger: 0.5,
@@ -191,13 +207,26 @@ fn the_look_sensitivity_scales_the_right_stick_alone_within_its_range() {
         left_x: 0.8,
         left_y: -0.6,
         right_x: 0.8,
-        right_y: -0.5,
+        right_y: -0.6,
     };
+    // Worked by hand: the dead zone 8689 / 32767 = 0.265175; half the travel
+    // past it gives a length of 0.265175 + 0.734825 * 0.5 = 0.632588, along
+    // (0.8, -0.6).
     let half = look_scaled(pad, 0.5);
-    assert_eq!(half, PadState { right_x: 0.4, right_y: -0.25, ..pad });
-    // Faster than the pad reports: a stick past its end stays at the end.
+    assert!(near(half.right_x, 0.506070) && near(half.right_y, -0.379553), "{half:?}");
+    assert_eq!(half, PadState { right_x: half.right_x, right_y: half.right_y, ..pad });
+    // The lowest menu value still takes a full push well past a title's dead
+    // zone: 0.265175 + 0.734825 * 0.3 = 0.485623 (scaling the whole stick
+    // gave 0.3, which titles barely read).
+    let slow = look_scaled(PadState { right_x: 1.0, right_y: 0.0, ..pad }, 0.3);
+    assert!(near(slow.right_x, 0.485623) && slow.right_y == 0.0, "{slow:?}");
+    // Inside the dead zone the stick is left for the title's own dead zone.
+    let rest = PadState { right_x: 0.2, right_y: 0.1, ..pad };
+    assert_eq!(look_scaled(rest, 0.3), rest);
+    // Faster than the pad reports: 0.265175 + 0.734825 * 1.5 = 1.367412
+    // along (0.8, -0.6), and an axis past its end stays at the end.
     let fast = look_scaled(pad, 1.5);
-    assert_eq!((fast.right_x, fast.right_y), (1.0, -0.75));
+    assert!(fast.right_x == 1.0 && near(fast.right_y, -0.820447), "{fast:?}");
     assert_eq!(look_scaled(pad, 1.0), pad);
 }
 
