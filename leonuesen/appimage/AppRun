@@ -27,6 +27,8 @@
 #     LEONUESEN_DEFER overrides)
 #   WATERFIX=0|1 (LARP_ALIAS_OVERLAP_LIMIT=1: water edge fix, larpcity #1816, cards under 10 GB; test)
 #   KEPT_MIPS=<MiB> (LARP_KEPT_MIPS_MB: unused texture mips kept in VRAM; empty = larp's default)
+#   AUDIO_MS=<ms>|off (PULSE_LATENCY_MSEC: sound buffer between Wine and PipeWire, default off =
+#     Wine's own, PipeWire's period; PULSE_LATENCY_MSEC overrides)
 #   KEEP_AWAKE=1|0 (keeps the screen from blanking while the game runs: kde-inhibit / gnome-session-inhibit,
 #     else xset; not under gamescope; from larp's linux/common.sh, #1726; LARP_LINUX_INHIBIT_IDLE=0|1 overrides)
 #   GUI=1|0 (the launcher window; 0 = kdialog menu)  UPDATE_CHECK, GUI_SCALE: only the window reads them
@@ -61,7 +63,7 @@ done
 
 # --- saved choices (environment wins over the file) ---
 conf_get() { [[ -f "$CONF" ]] && sed -n "s/^[[:space:]]*$1=\"\{0,1\}\([^\"]*\)\"\{0,1\}[[:space:]]*$/\1/p" "$CONF" | tail -n 1; }
-CONF_KEYS="PROFILE FG CAP MENU OVERLAY GAME PROTONPATH HOME_DIR CACHE_DIR VPASS BVH4 PACK BACKUP_ON_START BACKUP_DIR BACKUP_KEEP GUI WATERFIX KEPT_MIPS KEEP_AWAKE DEFER"
+CONF_KEYS="PROFILE FG CAP MENU OVERLAY GAME PROTONPATH HOME_DIR CACHE_DIR VPASS BVH4 PACK BACKUP_ON_START BACKUP_DIR BACKUP_KEEP GUI WATERFIX KEPT_MIPS KEEP_AWAKE DEFER AUDIO_MS"
 ENV_KEYS=" "
 for k in $CONF_KEYS; do [[ -n "${!k:-}" ]] && ENV_KEYS+="$k "; done
 load_conf() { # the file's values for every key the environment does not set (again after the window)
@@ -362,9 +364,10 @@ export LARP_CACHE_DIR="$(win "$CACHE_DIR")" LARP_DATA_DIR="$(win "$HOME_DIR/data
 # F10 -> Steuerung saves to controls.ini; by default larp puts it next to larp.exe, which is inside the read-only
 # AppImage ("Zugriff verweigert"), so the camera's auto-center and the like were lost each start. Next to settings.ini.
 export LARP_CONTROLS_INI="${LARP_CONTROLS_INI:-$(win "$HOME_DIR/data/$TITLE_ID/controls.ini")}"
-# Sound: Wine's stream otherwise runs at PipeWire's 256-frame period (5.3 ms at 48 kHz); with every core busy in the
-# city a late period is heard as a crackle. 60 ms of buffer is the usual Proton cure; PULSE_LATENCY_MSEC overrides.
-export PULSE_LATENCY_MSEC="${PULSE_LATENCY_MSEC:-60}"
+# Sound: AUDIO_MS (larp.conf) is the buffer Wine's stream asks PipeWire for; off leaves Wine's own, PipeWire's
+# period (256 frames, 5.3 ms at 48 kHz). PULSE_LATENCY_MSEC overrides.
+AUDIO_MS="${AUDIO_MS:-off}"
+if [[ -z "${PULSE_LATENCY_MSEC:-}" && "$AUDIO_MS" =~ ^[1-9][0-9]*$ ]]; then export PULSE_LATENCY_MSEC="$AUDIO_MS"; fi
 export LARP_SHADER_REPLACE="${LARP_SHADER_REPLACE:-$(win "$LARP_DIR/bin/shader-replace")}"
 export LARP_FSR_PATH="$(win "$LARP_DIR/bin/fsr")" LARP_UPSCALER="${LARP_UPSCALER:-fsr}" LARP_UPSCALER_SCALE="${LARP_UPSCALER_SCALE:-$SCALE}"
 export AMD_VULKAN_ICD=RADV LARP_AMD_GLASS_PREPASS=1 VKD3D_CONFIG="${VKD3D_CONFIG:-pipeline_library_app_cache}"
