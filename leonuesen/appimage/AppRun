@@ -30,8 +30,6 @@
 #   AUDIO_MS=<ms>|off (PULSE_LATENCY_MSEC: sound buffer between Wine and PipeWire, default off =
 #     Wine's own, PipeWire's period; PULSE_LATENCY_MSEC overrides)
 #   LOG=<filter> (LARP_LOG for a diagnostic run, e.g. larp_hle::modules::audio=debug,info; LARP_LOG overrides)
-#   DSTORAGE=auto|off|<n> (LARP_DSTORAGE_WORKERS: DirectStorage decompression threads; auto = 4 on a CPU of 8 cores
-#     and 16 threads, else the profile's; off = the profile's; LARP_DSTORAGE_WORKERS in the environment overrides)
 #   FSR4=auto|1|0 (FSR4_UPGRADE=1: Proton's FSR 4 runs the upscaler in place of FSR 3.1; auto = on with an
 #     RDNA 4 card; frame generation stays FSR 3.1; FSR4_UPGRADE in the environment overrides)
 #   KEEP_AWAKE=1|0 (keeps the screen from blanking while the game runs: kde-inhibit / gnome-session-inhibit,
@@ -68,7 +66,7 @@ done
 
 # --- saved choices (environment wins over the file) ---
 conf_get() { [[ -f "$CONF" ]] && sed -n "s/^[[:space:]]*$1=\"\{0,1\}\([^\"]*\)\"\{0,1\}[[:space:]]*$/\1/p" "$CONF" | tail -n 1; }
-CONF_KEYS="PROFILE FG CAP MENU OVERLAY GAME PROTONPATH HOME_DIR CACHE_DIR VPASS BVH4 PACK BACKUP_ON_START BACKUP_DIR BACKUP_KEEP GUI WATERFIX KEPT_MIPS KEEP_AWAKE DEFER AUDIO_MS LOG FSR4 DSTORAGE"
+CONF_KEYS="PROFILE FG CAP MENU OVERLAY GAME PROTONPATH HOME_DIR CACHE_DIR VPASS BVH4 PACK BACKUP_ON_START BACKUP_DIR BACKUP_KEEP GUI WATERFIX KEPT_MIPS KEEP_AWAKE DEFER AUDIO_MS LOG FSR4"
 ENV_KEYS=" "
 for k in $CONF_KEYS; do [[ -n "${!k:-}" ]] && ENV_KEYS+="$k "; done
 load_conf() { # the file's values for every key the environment does not set (again after the window)
@@ -397,15 +395,6 @@ case "${LEONUESEN_DEFER:-${DEFER:-1}}" in
   *) export LARP_DEFER_LISTS="${LARP_DEFER_LISTS:-1}" ;;
 esac
 [[ "$KEPT_MIPS" =~ ^[0-9]+$ ]] && export LARP_KEPT_MIPS_MB="${LARP_KEPT_MIPS_MB:-$KEPT_MIPS}"
-# DirectStorage workers (DSTORAGE): on 8 cores / 16 threads, 10 decompression threads at normal priority compete
-# with the title's and larp's list threads for the cores and the L3 while the city streams; 4 leave them room.
-DSTORAGE="${DSTORAGE:-auto}"
-if [[ "$DSTORAGE" =~ ^[1-9][0-9]?$ ]]; then
-  DS_WORKERS="$DSTORAGE"
-elif [[ "$DSTORAGE" == auto && "$(nproc)" == 16 ]] \
-  && [[ "$(awk -F': ' '/^physical id/ { p = $2 } /^core id/ { print p "-" $2 }' /proc/cpuinfo | sort -u | wc -l)" == 8 ]]; then
-  DS_WORKERS=4
-fi
 export LARP_DSTORAGE_WORKERS="${LARP_DSTORAGE_WORKERS:-$DS_WORKERS}" LARP_DSTORAGE_STAGING_MB="${LARP_DSTORAGE_STAGING_MB:-128}" LARP_DSTORAGE_CACHE_GB="${LARP_DSTORAGE_CACHE_GB:-$DS_CACHE_GB}"
 # The profile's ALIAS_SHARE (1|0) says whether larp shares its alias pool's heaps (LARP_ALIAS_SHARE); empty leaves
 # larp's own rule (shared under 10 GiB). larpcity main #6148 shares under 16 GiB under Wine: ~1.5-2.5 GB less VRAM.
