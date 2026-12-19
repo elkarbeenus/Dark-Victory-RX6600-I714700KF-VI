@@ -30,6 +30,8 @@
 #   AUDIO_MS=<ms>|off (PULSE_LATENCY_MSEC: sound buffer between Wine and PipeWire, default off =
 #     Wine's own, PipeWire's period; PULSE_LATENCY_MSEC overrides)
 #   LOG=<filter> (LARP_LOG for a diagnostic run, e.g. larp_hle::modules::audio=debug,info; LARP_LOG overrides)
+#   FSR4=auto|1|0 (FSR4_UPGRADE=1: Proton's FSR 4 runs the upscaler in place of FSR 3.1; auto = on with an
+#     RDNA 4 card; frame generation stays FSR 3.1; FSR4_UPGRADE in the environment overrides)
 #   KEEP_AWAKE=1|0 (keeps the screen from blanking while the game runs: kde-inhibit / gnome-session-inhibit,
 #     else xset; not under gamescope; from larp's linux/common.sh, #1726; LARP_LINUX_INHIBIT_IDLE=0|1 overrides)
 #   GUI=1|0 (the launcher window; 0 = kdialog menu)  UPDATE_CHECK, GUI_SCALE: only the window reads them
@@ -64,7 +66,7 @@ done
 
 # --- saved choices (environment wins over the file) ---
 conf_get() { [[ -f "$CONF" ]] && sed -n "s/^[[:space:]]*$1=\"\{0,1\}\([^\"]*\)\"\{0,1\}[[:space:]]*$/\1/p" "$CONF" | tail -n 1; }
-CONF_KEYS="PROFILE FG CAP MENU OVERLAY GAME PROTONPATH HOME_DIR CACHE_DIR VPASS BVH4 PACK BACKUP_ON_START BACKUP_DIR BACKUP_KEEP GUI WATERFIX KEPT_MIPS KEEP_AWAKE DEFER AUDIO_MS LOG"
+CONF_KEYS="PROFILE FG CAP MENU OVERLAY GAME PROTONPATH HOME_DIR CACHE_DIR VPASS BVH4 PACK BACKUP_ON_START BACKUP_DIR BACKUP_KEEP GUI WATERFIX KEPT_MIPS KEEP_AWAKE DEFER AUDIO_MS LOG FSR4"
 ENV_KEYS=" "
 for k in $CONF_KEYS; do [[ -n "${!k:-}" ]] && ENV_KEYS+="$k "; done
 load_conf() { # the file's values for every key the environment does not set (again after the window)
@@ -370,6 +372,10 @@ export LARP_CONTROLS_INI="${LARP_CONTROLS_INI:-$(win "$HOME_DIR/data/$TITLE_ID/c
 AUDIO_MS="${AUDIO_MS:-off}"
 if [[ -z "${PULSE_LATENCY_MSEC:-}" && "$AUDIO_MS" =~ ^[1-9][0-9]*$ ]]; then export PULSE_LATENCY_MSEC="$AUDIO_MS"; fi
 [[ -n "${LOG:-}" && -z "${LARP_LOG:-}" ]] && export LARP_LOG="$LOG"
+# FSR 4: Wine's amdxc64 hands the FidelityFX loader Proton's amdxcffx64 (FSR 4.1) when FSR4_UPGRADE=1; the
+# loader then runs it for the title's upscaler (log: runs="4.1.1 *"). On the 9070 at the bench spot it cost no fps.
+FSR4="${FSR4:-auto}"
+if [[ -z "${FSR4_UPGRADE:-}" ]] && [[ "$FSR4" == 1 || ( "$FSR4" == auto && -n "$RDNA4" ) ]]; then export FSR4_UPGRADE=1; fi
 export LARP_SHADER_REPLACE="${LARP_SHADER_REPLACE:-$(win "$LARP_DIR/bin/shader-replace")}"
 export LARP_FSR_PATH="$(win "$LARP_DIR/bin/fsr")" LARP_UPSCALER="${LARP_UPSCALER:-fsr}" LARP_UPSCALER_SCALE="${LARP_UPSCALER_SCALE:-$SCALE}"
 export AMD_VULKAN_ICD=RADV LARP_AMD_GLASS_PREPASS=1 VKD3D_CONFIG="${VKD3D_CONFIG:-pipeline_library_app_cache}"
