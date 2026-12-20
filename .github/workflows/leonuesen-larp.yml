@@ -17,6 +17,10 @@ on:
       release_tag:
         description: 'larp-v<version>-test.<n>: build and publish this pre-release'
         required: true
+      features:
+        description: 'cargo features of larp.exe, e.g. diagnostics (LARP_FG_SHADOW_CHECK and the other debugging switches); empty for a plain release build'
+        required: false
+        default: ''
 
 permissions:
   contents: write
@@ -159,8 +163,11 @@ jobs:
       - name: Build larp.exe and the replacement shaders
         # cargo rustc (larp's own crate only) adds a linker map: function addresses for a
         # profile of the running game (perf on Linux sees larp.exe as nameless memory).
+        # FEATURES (the manual run's `features`, e.g. diagnostics) is empty on every other run.
         shell: bash
-        run: cargo rustc --release -p larp --bin larp -- -C "link-arg=/MAP:$(cygpath -w "$GITHUB_WORKSPACE")\\larp.map"
+        env:
+          FEATURES: ${{ github.event.inputs.features }}
+        run: cargo rustc --release -p larp --bin larp ${FEATURES:+--features "$FEATURES"} -- -C "link-arg=/MAP:$(cygpath -w "$GITHUB_WORKSPACE")\\larp.map"
 
       - uses: actions/upload-artifact@v4
         with:
