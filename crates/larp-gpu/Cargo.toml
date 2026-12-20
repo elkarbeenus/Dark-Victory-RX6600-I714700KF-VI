@@ -46,7 +46,10 @@ larp-gpu = { path = ".", features = ["test-shim"] }
 
 [features]
 # Debugging switches (frame capture, the host debug layer, per-draw data).
-diagnostics = []
+diagnostics = ["fgcapture"]
+# Frame generation's capture alone (`fgcar::shadowcheck`, `LARP_FG_SHADOW_CHECK`), without the per-draw
+# data of `diagnostics`, so the title runs at its usual frame rate while the vehicle pass's inputs are taken.
+fgcapture = []
 # NVIDIA's Aftermath (`aftermath.rs`): off in every build unless asked for.
 aftermath = []
 # Test support only: compiles `d3d12ma/test_shim.cpp` (heaps on virtual blocks for

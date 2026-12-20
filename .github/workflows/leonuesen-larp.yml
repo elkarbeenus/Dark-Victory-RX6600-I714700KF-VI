@@ -18,7 +18,7 @@ on:
         description: 'larp-v<version>-test.<n>: build and publish this pre-release'
         required: true
       features:
-        description: 'cargo features of larp.exe, e.g. diagnostics (LARP_FG_SHADOW_CHECK and the other debugging switches); empty for a plain release build'
+        description: 'cargo features of larp.exe, e.g. fgcapture (LARP_FG_SHADOW_CHECK at full speed) or diagnostics (every debugging switch, slow); empty for a plain release build'
         required: false
         default: ''
 

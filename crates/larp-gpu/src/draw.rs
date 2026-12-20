@@ -5386,9 +5386,9 @@ impl State {
         use crate::fgcar::compose;
         let Some(stage) = p.stages.first() else { return };
         let to_pass = compose::wants(&stage.shader.hash);
-        #[cfg(feature = "diagnostics")]
+        #[cfg(feature = "fgcapture")]
         let to_check = crate::fgcar::shadowcheck::wants(&stage.shader.hash);
-        #[cfg(not(feature = "diagnostics"))]
+        #[cfg(not(feature = "fgcapture"))]
         let to_check = false;
         if !to_pass && !to_check {
             return;
@@ -5412,13 +5412,13 @@ impl State {
                 if to_pass {
                     compose::shadow_written(&copy);
                 }
-                #[cfg(feature = "diagnostics")]
+                #[cfg(feature = "fgcapture")]
                 if to_check {
                     crate::fgcar::shadowcheck::shadow_written(list, &copy);
                 }
             }
         }
-        #[cfg(not(feature = "diagnostics"))]
+        #[cfg(not(feature = "fgcapture"))]
         let _ = list;
     }
 

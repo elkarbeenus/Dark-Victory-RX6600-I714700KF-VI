@@ -3443,9 +3443,9 @@ pub(crate) fn present(
     let mut vehicle_block = None;
     // The title's sun shadow written for this frame, if it was.
     let shadow_mask = crate::fgcar::compose::take_shadow(inputs.render);
-    #[cfg(feature = "diagnostics")]
+    #[cfg(feature = "fgcapture")]
     let mut field_given: Option<ID3D12Resource> = None;
-    #[cfg(feature = "diagnostics")]
+    #[cfg(feature = "fgcapture")]
     let mut check = None;
     let ran = p.run(host, CARD_KEPT, |list, zones| {
         if !use_proxy && feature.is_none() {
@@ -3550,7 +3550,7 @@ pub(crate) fn present(
                         } else {
                             None
                         };
-                        #[cfg(feature = "diagnostics")]
+                        #[cfg(feature = "fgcapture")]
                         {
                             field_given = distortion.cloned();
                         }
@@ -3644,7 +3644,7 @@ pub(crate) fn present(
             }
             list.ResourceBarrier(&[transition(&pictures.kept, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE, PICTURE_REST)]);
             // The vehicle pass's capture (`crate::fgcar::shadowcheck`).
-            #[cfg(feature = "diagnostics")]
+            #[cfg(feature = "fgcapture")]
             if matches!(feature.as_deref().map(|f| &f.of), Some(Of::Fsr(_)))
                 && failure.is_none()
                 && crate::fgcar::shadowcheck::on()
@@ -3683,7 +3683,7 @@ pub(crate) fn present(
     // What the list names, until it has run.
     p.retire(Box::new((pictures.clone(), inputs.copies.clone(), feature.clone(), hudless.clone(), car_old, car_table)));
     p.retire(Box::new((vehicle_old, vehicle_block, shadow_mask)));
-    #[cfg(feature = "diagnostics")]
+    #[cfg(feature = "fgcapture")]
     p.retire(Box::new(check));
     match made {
         Some(Some(new)) => {

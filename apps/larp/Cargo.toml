@@ -37,6 +37,8 @@ diagnostics = [
     "larp-loader/diagnostics",
     "larp-shader/diagnostics",
 ]
+# Frame generation's capture for the vehicle pass alone (larp-gpu `fgcapture`), at full speed.
+fgcapture = ["larp-gpu/fgcapture"]
 # A Tracy profiler client (`larp-tracy`): zones, frame marks, plots and
 # thread names for `tracy-profiler` or `tracy-capture` to read. Off in the
 # release and diag builds.

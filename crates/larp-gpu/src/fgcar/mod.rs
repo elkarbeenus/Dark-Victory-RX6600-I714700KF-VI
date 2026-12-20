@@ -22,7 +22,7 @@
 
 pub(crate) mod compose;
 pub(crate) mod mask;
-#[cfg(feature = "diagnostics")]
+#[cfg(feature = "fgcapture")]
 pub(crate) mod shadowcheck;
 pub(crate) mod swap;
 
