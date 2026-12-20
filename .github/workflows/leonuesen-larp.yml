@@ -44,6 +44,9 @@ jobs:
   # Seconds, before the expensive build: the scripts parse, the launcher's dry run and the AppDir assembly
   # work on a stand-in package. Runs on every push to larp; the build below only for a tag.
   check:
+    # A push of the private backup copy (elkarbeenus/test) builds nothing there: it would only spend the
+    # account's private Actions minutes on a copy of this repo's own run. By hand it still runs.
+    if: github.event_name != 'push' || github.repository != 'elkarbeenus/test'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -115,6 +118,8 @@ jobs:
   # The launcher window (Rust, egui; leonuesen/launcher): tests, then the binary for the AppImage. Built on
   # Ubuntu 22.04 so it needs no newer glibc than 2.35.
   launcher:
+    # Same as check: nothing on a push of the backup copy.
+    if: github.event_name != 'push' || github.repository != 'elkarbeenus/test'
     runs-on: ubuntu-22.04
     env:
       CARGO_TERM_COLOR: always
